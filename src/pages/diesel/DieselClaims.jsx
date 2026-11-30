@@ -274,8 +274,13 @@ export default function DieselClaims() {
         </Modal>
       )}
 
-      {!loading && <FuelDashboard lines={liveLines} />}
+      {/* Fuel Claims turned off for this person (User setting → Pages): only Claims Approval */}
+      {!access.can('claims', 'view') && (
+        <Card className="p-8 text-center text-sm text-slate-500">You do not submit fuel claims here. Open Claims Approval with the button above.</Card>
+      )}
+      {access.can('claims', 'view') && !loading && <FuelDashboard lines={liveLines} />}
 
+      {access.can('claims', 'view') && (
       <Card className="overflow-hidden">
         <h3 className="border-b border-slate-200 px-5 py-3 font-semibold text-slate-800">My Claims</h3>
         {loading ? (
@@ -378,6 +383,7 @@ export default function DieselClaims() {
           </div>
         )}
       </Card>
+      )}
     </div>
   )
 }

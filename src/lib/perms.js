@@ -187,7 +187,7 @@ export function fuelRole(perms) {
 export function withFuelRole(perms, role) {
   const claims = new Set(perms?.claims || [])
   const topup = new Set(perms?.topup || [])
-  for (const a of ['view', 'add', 'edit', 'delete']) claims.add(a)
+  if (!fuelOff(perms).includes('claims')) for (const a of ['view', 'add', 'edit', 'delete']) claims.add(a)
   for (const a of ['view_all', 'pay']) claims.delete(a)
   topup.delete('process')
   const next = { ...perms, fuel_role: [role] }
@@ -202,6 +202,92 @@ export function withFuelRole(perms, role) {
   next.claims = [...claims]
   next.topup = [...topup]
   if (!next.topup.length) delete next.topup
+  return next
+}
+
+// User setting → Pages: which Fuel Manage pages a person can see, and how much
+// they can do there. Each level is the set of rights it gives in the section(s).
+// Fuel Claims "Off" also sets perms.fuel_off = ['claims'] so the MJM Intranet
+// Fuel icon does not give it back (migration 20270111).
+// Claims Approval (approvers) and the all-claims list (accountants) are not
+// set here: they follow "Claims approved by" and the Accountant role.
+export const FUEL_PAGES = [
+  {
+    key: 'claims',
+    label: 'Fuel Claims',
+    sections: ['claims'],
+    levels: [
+      ['off', 'Off', []],
+      ['own', 'Own claims', ['view', 'add', 'edit', 'delete']]
+    ],
+    hint: 'Submit, edit and delete their own fuel claims'
+  },
+  {
+    key: 'fuel_record',
+    label: 'Estate Fuel Record',
+    sections: ['fuel_record'],
+    levels: [
+      ['off', 'Off', []],
+      ['view', 'View', ['view']],
+      ['add', 'Add', ['view', 'add']],
+      ['full', 'Full', ['view', 'add', 'edit', 'delete']]
+    ],
+    hint: 'Diesel issued to machines from the company tank. Add = key in records; Full = also edit and delete'
+  },
+  {
+    key: 'cards',
+    label: 'Fleet Card Manage',
+    sections: ['cards'],
+    levels: [
+      ['off', 'Off', []],
+      ['view', 'View', ['view']],
+      ['manage', 'Manage', ['view', 'add', 'edit', 'delete']]
+    ],
+    hint: 'Fleet cards, drivers, balances and reloads. Manage = add / edit cards and reloads'
+  },
+  {
+    key: 'usage',
+    label: 'Reports',
+    sections: ['usage', 'report'],
+    levels: [
+      ['off', 'Off', []],
+      ['view', 'View', ['view']],
+      ['manage', 'Manage', ['view', 'add', 'delete']]
+    ],
+    hint: 'Monthly fuel usage reports. Manage = also record / delete fleet card fill-ups'
+  }
+]
+const PAGE_ACTIONS = { claims: ['view', 'add', 'edit', 'delete'], fuel_record: ['view', 'add', 'edit', 'delete'], cards: ['view', 'add', 'edit', 'delete'], usage: ['view', 'add', 'delete'], report: ['view'] }
+export const fuelOff = (perms) => (Array.isArray(perms?.fuel_off) ? perms.fuel_off : [])
+/** A person's level on a page ('off', 'view', …). iconClaims: the Intranet Fuel icon gives own claims. */
+export function pageLevel(perms, page, iconClaims = false) {
+  if (page.key === 'claims') {
+    if (fuelOff(perms).includes('claims')) return 'off'
+    return iconClaims || has(perms, 'claims', 'add') ? 'own' : 'off'
+  }
+  const sec = page.sections[0]
+  let best = page.key === 'usage' && has(perms, 'report', 'view') ? 'view' : 'off' // old "Report" right
+  for (const [k, , acts] of page.levels) if (acts.length && acts.every((a) => has(perms, sec, a))) best = k
+  return best
+}
+/** perms with a page set to a level (other rights in the section, e.g. approve / pay, stay). */
+export function withPageLevel(perms, page, level) {
+  const acts = page.levels.find(([k]) => k === level)?.[2] || []
+  const next = { ...perms }
+  for (const sec of page.sections) {
+    const keep = (perms?.[sec] || []).filter((a) => !PAGE_ACTIONS[sec].includes(a))
+    const give = sec === 'report' ? acts.filter((a) => a === 'view') : acts.filter((a) => PAGE_ACTIONS[sec].includes(a))
+    const list = [...new Set([...keep, ...give])]
+    if (list.length) next[sec] = list
+    else delete next[sec]
+  }
+  if (page.key === 'claims') {
+    const off = new Set(fuelOff(perms))
+    if (level === 'off') off.add('claims')
+    else off.delete('claims')
+    if (off.size) next.fuel_off = [...off]
+    else delete next.fuel_off
+  }
   return next
 }
 

@@ -5,11 +5,16 @@ import { IconX } from '../../components/icons.jsx'
 import { Empty, ErrorBox, Loading, inputCls } from '../../components/diesel/shared.jsx'
 import { EMBEDDED } from '../../components/Shell.jsx'
 import { listPortalPeople, userLabel } from '../../lib/cmms.js'
-import { FUEL_ROLES, approveFor, fuelRole, has, listCompanyPerms, savePerms, topupApproveFor, withFuelRole } from '../../lib/perms.js'
+import { FUEL_PAGES, FUEL_ROLES, approveFor, fuelOff, fuelRole, has, listCompanyPerms, pageLevel, savePerms, topupApproveFor, withFuelRole, withPageLevel } from '../../lib/perms.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
 
 // Fuel Manage → User setting. For every person of the company:
 //   Role                 Normal user / Accountant / Procurement
+//   Pages                which pages the person sees: Fuel Claims, Estate Fuel
+//                        Record, Fleet Card Manage, Reports (Off / View / …),
+//                        set in a pop-up (Edit). Claims Approval (approvers and
+//                        accountants) and All claims (accountants) follow the
+//                        approver lists and the role, shown in blue.
 //   Claims approved by   who approves this person's claims
 //   Top-up requests      who approves this person's fleet card top-up requests
 //   approved by          (shown for Procurement, who request the top-ups)
@@ -82,7 +87,7 @@ export default function DieselUsers() {
     // Approves only the people named; with nobody left the approve right goes too
     // (an empty list would mean "approves everyone").
     if (list.size) {
-      claims.add('view')
+      if (!fuelOff(cur).includes('claims')) claims.add('view')
       claims.add('approve')
     } else claims.delete('approve')
     const next = { ...cur, claims: [...claims], approve_for: [...list] }
@@ -120,6 +125,23 @@ export default function DieselUsers() {
   }
   const changeRole = (p, role) => edit(p.user_id, withFuelRole(perms[p.user_id] || {}, role))
   const [picking, setPicking] = useState(null) // { person, kind: 'claims' | 'topup' }
+  const [paging, setPaging] = useState(null) // person whose pages are being set
+  const setPage = (uid, page, level) => edit(uid, withPageLevel(perms[uid] || {}, page, level))
+  // What a person gets without a page tick: Claims Approval / All claims
+  const autoPages = (p) => {
+    const out = []
+    const role = fuelRole(perms[p.user_id])
+    const nClaims = approves(p.user_id).length
+    const nTopup = approvesTopup(p.user_id).length
+    if (nClaims || nTopup || role === 'accountant')
+      out.push([
+        'Claims Approval',
+        [nClaims && `approves claims of ${nClaims} ${nClaims === 1 ? 'person' : 'people'}`, nTopup && `approves top-up requests of ${nTopup}`, role === 'accountant' && 'Accountant: To pay'].filter(Boolean).join(' · ')
+      ])
+    if (role === 'accountant') out.push(['All claims', 'Accountant: every user’s submitted claims'])
+    if (role === 'procurement') out.push(['Top-up requests', 'Procurement: request fleet card top-ups'])
+    return out
+  }
 
   async function update() {
     setSaving(true)
@@ -181,10 +203,11 @@ export default function DieselUsers() {
             <table className="w-full table-fixed text-sm">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  <th className="w-[23%] px-4 py-2.5">User</th>
-                  <th className="w-[18%] px-3 py-2.5">Role</th>
-                  <th className="w-[24%] px-3 py-2.5">Claims approved by</th>
-                  <th className="w-[22%] px-3 py-2.5">Top-up requests approved by</th>
+                  <th className="w-[18%] px-4 py-2.5">User</th>
+                  <th className="w-[13%] px-3 py-2.5">Role</th>
+                  <th className="w-[21%] px-3 py-2.5">Pages</th>
+                  <th className="w-[18%] px-3 py-2.5">Claims approved by</th>
+                  <th className="w-[17%] px-3 py-2.5">Top-up requests approved by</th>
                   <th className="w-[13%] px-3 py-2.5" title="Litres per month. A change counts from this month; earlier months keep the limit they had.">
                     Fuel limit <span className="whitespace-nowrap">(Litre / month)</span>
                   </th>
@@ -232,6 +255,16 @@ export default function DieselUsers() {
                           <Badge color={role === 'user' ? 'slate' : 'blue'}>{roleInfo[1]}</Badge>
                         )}
                         {!p.is_super_admin && role === 'accountant' && <p className="mt-1.5 text-xs text-slate-500">Can see all users&apos; submitted claims</p>}
+                      </td>
+                                      <td className="px-3 py-3">
+                        <PageChips
+                          person={p}
+                          perms={perms[p.user_id] || {}}
+                          auto={autoPages(p)}
+                          canEdit={canEdit && !isMe(p.user_id) && !p.is_super_admin}
+                          saving={saving}
+                          onEdit={() => setPaging(p)}
+                        />
                       </td>
                       <td className="px-3 py-3">
                         <ApproverChips
@@ -286,6 +319,22 @@ export default function DieselUsers() {
         )}
       </Card>
       {!canEdit && <p className="text-xs text-slate-500">Only super admins and Fuel Manage admins can change this.</p>}
+      {paging && (
+        <PagesModal
+          person={paging}
+          perms={perms[paging.user_id] || {}}
+          role={fuelRole(perms[paging.user_id])}
+          topupApprover={approvesTopup(paging.user_id).length > 0}
+          auto={autoPages(paging)}
+          onSet={(page, level) => setPage(paging.user_id, page, level)}
+          onClose={() => setPaging(null)}
+          saving={saving}
+          onUpdate={async () => {
+            if (dirty) await update()
+            setPaging(null)
+          }}
+        />
+      )}
       {picking && (
         <ApproverPicker
           title={`Add ${picking.kind === 'claims' ? '' : 'top-up '}approver for ${userLabel(picking.person)}`}
@@ -360,6 +409,95 @@ function ApproverPicker({ title, people, added, onAdd, onClose, onUpdate, saving
         })}
       </div>
       <div className="mt-3 flex justify-end gap-2">
+        <Button variant="secondary" size="sm" onClick={onClose} disabled={saving}>
+          Close
+        </Button>
+        <Button size="sm" onClick={onUpdate} disabled={saving}>
+          {saving ? 'Updating…' : 'Update'}
+        </Button>
+      </div>
+    </Modal>
+  )
+}
+
+// Pages column: one small chip per page the person sees (with the level when
+// it is more than View), the automatic ones in blue, and "Edit pages".
+function PageChips({ person, perms, auto, canEdit, saving, onEdit }) {
+  if (person.is_super_admin) return <span className="text-sm text-slate-500">All pages</span>
+  const on = FUEL_PAGES.map((pg) => [pg, pageLevel(perms, pg, person.intranet_fuel)]).filter(([, l]) => l !== 'off')
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      {on.length === 0 && auto.length === 0 && <span className="text-sm text-slate-400">No page</span>}
+      {on.map(([pg, l]) => (
+        <span key={pg.key} className="inline-flex h-6 items-center rounded-full bg-emerald-50 px-2 text-xs font-medium text-emerald-800" title={pg.hint}>
+          {pg.label}
+          {!['own', 'view'].includes(l) && <span className="ml-1 text-emerald-600">· {pg.levels.find(([k]) => k === l)[1]}</span>}
+        </span>
+      ))}
+      {auto.map(([label, why]) => (
+        <span key={label} className="inline-flex h-6 items-center rounded-full bg-sky-50 px-2 text-xs font-medium text-sky-800" title={why}>
+          {label}
+        </span>
+      ))}
+      {canEdit && (
+        <button type="button" disabled={saving} onClick={onEdit} className="inline-flex h-6 items-center px-1 text-xs font-semibold text-brand hover:underline">
+          Edit pages
+        </button>
+      )}
+    </div>
+  )
+}
+
+// Pop-up: each page with its levels (Off / View / …). The changes stay on the
+// page until Update (here or on the page's bar).
+function PagesModal({ person, perms, role, topupApprover, auto, onSet, onClose, onUpdate, saving }) {
+  // Fleet Card Manage is needed by Procurement and top-up approvers: no Off for them
+  const locked = (pg, k) => pg.key === 'cards' && k === 'off' && (role === 'procurement' || topupApprover)
+  return (
+    <Modal open onClose={onClose} title={`Pages for ${userLabel(person)}`}>
+      <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+        {FUEL_PAGES.map((pg) => {
+          const cur = pageLevel(perms, pg, person.intranet_fuel)
+          return (
+            <div key={pg.key} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2.5">
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-semibold text-slate-800">{pg.label}</span>
+                <span className="block text-xs text-slate-500">{pg.hint}</span>
+              </span>
+              <span className="inline-flex shrink-0 overflow-hidden rounded-lg border border-slate-200">
+                {pg.levels.map(([k, label]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    disabled={saving || locked(pg, k)}
+                    onClick={() => onSet(pg, k)}
+                    title={locked(pg, k) ? 'Procurement and top-up approvers need this page' : undefined}
+                    className={`px-2.5 py-1 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${
+                      cur === k ? (k === 'off' ? 'bg-slate-600 text-white' : 'bg-brand text-white') : 'bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </span>
+            </div>
+          )
+        })}
+      </div>
+      <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-slate-400">Given automatically</p>
+      {auto.length === 0 ? (
+        <p className="mt-1 text-sm text-slate-500">None. Claims Approval comes with being named in &quot;Claims approved by&quot; (or top-up requests); All claims comes with the Accountant role.</p>
+      ) : (
+        <ul className="mt-1 space-y-1">
+          {auto.map(([label, why]) => (
+            <li key={label} className="text-sm text-slate-700">
+              <span className="mr-1.5 inline-flex h-6 items-center rounded-full bg-sky-50 px-2 text-xs font-medium text-sky-800">{label}</span>
+              {why}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="mt-4 flex justify-end gap-2">
         <Button variant="secondary" size="sm" onClick={onClose} disabled={saving}>
           Close
         </Button>

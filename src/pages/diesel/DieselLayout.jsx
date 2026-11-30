@@ -14,7 +14,7 @@ import { EMBEDDED } from '../../components/Shell.jsx'
 // gets depends on their Diesel access for the selected company (set under
 // Settings → User setting).
 export const DIESEL_MODULES = [
-  { to: '/diesel/claims', label: 'Fuel Claims', Icon: IconReceipt, need: (a) => a.can('claims', 'view'), hint: 'Cash fuel claims with receipt photos; review and payment' },
+  { to: '/diesel/claims', label: 'Fuel Claims', Icon: IconReceipt, need: (a) => a.can('claims', 'view') || a.admin || a.pay || a.topupApprover, hint: 'Cash fuel claims with receipt photos; review and payment' },
   {
     to: '/diesel/records',
     label: 'Estate Fuel Record',
