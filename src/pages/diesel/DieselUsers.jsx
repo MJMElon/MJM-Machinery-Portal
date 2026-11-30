@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import { Badge, Button, Card, Modal } from '../../components/ui.jsx'
-import { IconX } from '../../components/icons.jsx'
+import { IconPencil, IconX } from '../../components/icons.jsx'
 import { Empty, ErrorBox, Loading, inputCls } from '../../components/diesel/shared.jsx'
 import { EMBEDDED } from '../../components/Shell.jsx'
 import { listPortalPeople, userLabel } from '../../lib/cmms.js'
@@ -12,7 +12,7 @@ import { useAuth } from '../../auth/AuthContext.jsx'
 //   Role                 Normal user / Accountant / Procurement
 //   Pages                which pages the person sees: Fuel Claims, Estate Fuel
 //                        Record, Fleet Card Manage, Reports (Off / View / …),
-//                        set in a pop-up (Edit). Claims Approval (approvers and
+//                        set in a pop-up (pencil). Claims Approval (approvers and
 //                        accountants) and All claims (accountants) follow the
 //                        approver lists and the role, shown in blue.
 //   Claims approved by   who approves this person's claims
@@ -325,7 +325,6 @@ export default function DieselUsers() {
           perms={perms[paging.user_id] || {}}
           role={fuelRole(perms[paging.user_id])}
           topupApprover={approvesTopup(paging.user_id).length > 0}
-          auto={autoPages(paging)}
           onSet={(page, level) => setPage(paging.user_id, page, level)}
           onClose={() => setPaging(null)}
           saving={saving}
@@ -440,8 +439,15 @@ function PageChips({ person, perms, auto, canEdit, saving, onEdit }) {
         </span>
       ))}
       {canEdit && (
-        <button type="button" disabled={saving} onClick={onEdit} className="inline-flex h-6 items-center px-1 text-xs font-semibold text-brand hover:underline">
-          Edit pages
+        <button
+          type="button"
+          disabled={saving}
+          onClick={onEdit}
+          className="inline-flex h-6 w-6 items-center justify-center rounded-md text-brand hover:bg-brand/10"
+          title="Edit user access"
+          aria-label={`Edit user access of ${userLabel(person)}`}
+        >
+          <IconPencil width={14} height={14} />
         </button>
       )}
     </div>
@@ -450,20 +456,17 @@ function PageChips({ person, perms, auto, canEdit, saving, onEdit }) {
 
 // Pop-up: each page with its levels (Off / View / …). The changes stay on the
 // page until Update (here or on the page's bar).
-function PagesModal({ person, perms, role, topupApprover, auto, onSet, onClose, onUpdate, saving }) {
+function PagesModal({ person, perms, role, topupApprover, onSet, onClose, onUpdate, saving }) {
   // Fleet Card Manage is needed by Procurement and top-up approvers: no Off for them
   const locked = (pg, k) => pg.key === 'cards' && k === 'off' && (role === 'procurement' || topupApprover)
   return (
-    <Modal open onClose={onClose} title={`Pages for ${userLabel(person)}`}>
+    <Modal open onClose={onClose} title={`User access · ${userLabel(person)}`}>
       <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
         {FUEL_PAGES.map((pg) => {
           const cur = pageLevel(perms, pg, person.intranet_fuel)
           return (
             <div key={pg.key} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2.5">
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-semibold text-slate-800">{pg.label}</span>
-                <span className="block text-xs text-slate-500">{pg.hint}</span>
-              </span>
+              <span className="min-w-0 flex-1 text-sm font-semibold text-slate-800">{pg.label}</span>
               <span className="inline-flex shrink-0 overflow-hidden rounded-lg border border-slate-200">
                 {pg.levels.map(([k, label]) => (
                   <button
@@ -484,19 +487,6 @@ function PagesModal({ person, perms, role, topupApprover, auto, onSet, onClose, 
           )
         })}
       </div>
-      <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-slate-400">Given automatically</p>
-      {auto.length === 0 ? (
-        <p className="mt-1 text-sm text-slate-500">None. Claims Approval comes with being named in &quot;Claims approved by&quot; (or top-up requests); All claims comes with the Accountant role.</p>
-      ) : (
-        <ul className="mt-1 space-y-1">
-          {auto.map(([label, why]) => (
-            <li key={label} className="text-sm text-slate-700">
-              <span className="mr-1.5 inline-flex h-6 items-center rounded-full bg-sky-50 px-2 text-xs font-medium text-sky-800">{label}</span>
-              {why}
-            </li>
-          ))}
-        </ul>
-      )}
       <div className="mt-4 flex justify-end gap-2">
         <Button variant="secondary" size="sm" onClick={onClose} disabled={saving}>
           Close
