@@ -269,7 +269,8 @@ export default function DieselUsage() {
   const fills = rawFills.map((f) => {
     if (!f.autoVehicle || !f.driver) return f
     const own = defaultCars.get(f.driver)
-    if (!own || own.includes(f.vehicle_id)) return f
+    if (!own) return { ...f, noCar: true } // no vehicle has this driver: it stays on the card's vehicle
+    if (own.includes(f.vehicle_id)) return f
     return { ...f, vehicle_id: own[0], cardVehicle: f.vehicle_id }
   })
   const hqVehicles = vehicles.filter((v) => isHq(v) && v.is_active !== false).sort(byReg)
@@ -474,6 +475,10 @@ export default function DieselUsage() {
             id: d,
             name: d === 'none' ? 'No driver recorded' : who(d),
             cars,
+            // card records left on the card's vehicle because no vehicle has this driver (see `fills`)
+            noCar: mine.some((f) => f.noCar),
+            nameOnly: String(d).startsWith('name:'),
+            email: person.get(d)?.email || '',
             rows: byCar ? mine : mine.map((f) => ({ ...f, payment: f.source === 'card' ? 'fleet_card' : 'cash' })),
             limits: limitsOf(d),
             limitNow: limitsOf(d)[year === Number(today().slice(0, 4)) ? Number(today().slice(5, 7)) - 1 : 11],
@@ -903,7 +908,10 @@ export default function DieselUsage() {
                     {driverRows.map((d) => (
                       <tr key={d.id} className="align-middle">
                         <td className={`px-4 py-2 ${CELL}`}>
-                          <span className="font-semibold text-slate-800">{d.name}</span>
+                          <span className="font-semibold text-slate-800" title={d.nameOnly ? 'A driver without a user account' : d.email || undefined}>
+                            {d.name}
+                          </span>
+                          {d.email && <span className="block break-all text-[11px] text-slate-400" data-noprint>{d.email}</span>}
                           {d.limitNow != null && <span className="block text-[11px] text-slate-500">Limit {num(d.limitNow, 2)} L / month</span>}
                         </td>
                         <td className={`px-3 py-2 ${CELL}`}>
@@ -920,6 +928,13 @@ export default function DieselUsage() {
                                 </span>
                               )
                             })
+                          )}
+                          {d.noCar && (
+                            <span className="mt-1 block text-[11px] leading-4 text-amber-700" data-noprint>
+                              {d.nameOnly
+                                ? 'Fleet card record of a driver without a user account, so it stays on the card\u2019s vehicle. On the fleet card, press \u201cLink to user\u201d beside this name.'
+                                : `Fleet card record left on the card\u2019s vehicle: no vehicle in Machinery Profile has this user (${d.email || d.name}) as its Driver.`}
+                            </span>
                           )}
                         </td>
                         <td className={`px-3 py-1.5 ${CELL}`}>
