@@ -66,7 +66,7 @@ export default function DieselUsage() {
   const { company, access } = useOutletContext()
   const { companies } = useCompany()
   const billName = (id) => (companies || []).find((c) => c.id === id)?.name || 'Another company'
-  const [fills, setFills] = useState([])
+  const [rawFills, setFills] = useState([]) // as saved; `fills` below puts each one on the right vehicle
   const [issued, setIssued] = useState([]) // fuel usage records, shaped like fills (estate tab)
   const [locations, setLocations] = useState([])
   const [prices, setPrices] = useState([]) // diesel price per litre by date, newest first
@@ -166,7 +166,17 @@ export default function DieselUsage() {
         // fuel station statement rows already matched to one of those receipts are that receipt (count once)
         ...cardData.usage
           .filter((u) => !u.claim_line_id || !countedIds.has(u.claim_line_id))
-          .map((u) => ({ ...u, source: 'card', driver: u.driver_id, remark: u.remark ?? (u.source && u.source !== 'manual' ? `Setel statement, not claimed yet${u.driver_name ? ` (${u.driver_name})` : ''}` : u.notes) }))
+          .map((u) => ({
+            ...u,
+            source: 'card',
+            // the driver: a user, else the name typed for a driver without an account (or the name on the statement)
+            driver: u.driver_id || (u.driver_name?.trim() ? `name:${u.driver_name.trim().toUpperCase()}` : null),
+            driverName: u.driver_name?.trim() || '',
+            // no vehicle was chosen for it: a fill-up typed in the card's usage table (it only asks for
+            // the driver), or a statement row without a plate — it was saved on the card's vehicle
+            autoVehicle: !u.vehicle_text && (!u.vehicle_id || u.vehicle_id === cardData.cards.find((c) => c.id === u.card_id)?.vehicle_id),
+            remark: u.remark ?? (u.source && u.source !== 'manual' ? `Setel statement, not claimed yet${u.driver_name ? ` (${u.driver_name})` : ''}` : u.notes)
+          }))
       ])
       setError('')
     } catch (e) {
@@ -191,7 +201,9 @@ export default function DieselUsage() {
   const vById = new Map(vehicles.map((v) => [v.id, v]))
   const person = new Map(people.map((p) => [p.user_id, p]))
   const cardById = new Map(cards.map((c) => [c.id, c]))
-  const who = (id) => (person.get(id) ? personLabel(person.get(id)) : 'Unknown user')
+  // drivers without an account (name only), keyed 'name:THE NAME'
+  const named = new Map(rawFills.filter((f) => f.driverName && String(f.driver).startsWith('name:')).map((f) => [f.driver, f.driverName]))
+  const who = (id) => (person.get(id) ? personLabel(person.get(id)) : named.get(id) || 'Unknown user')
   const regOf = (v) => (v ? v.reg_no || v.name : '')
 
   // Which fleet card a fleet-card receipt belongs to (same rule as the card
@@ -227,6 +239,23 @@ export default function DieselUsage() {
   const anyHq = vehicles.some((v) => v.hq_vehicle)
   const isHq = (v) => (anyHq ? Boolean(v.hq_vehicle) : isRoad(v))
   const byReg = (a, b) => regOf(a).localeCompare(regOf(b))
+  // A fleet card fill-up saved without a vehicle choice sits on the card's vehicle, whoever
+  // fuelled. The report goes by the driver: it counts on the driver's own car (Machinery
+  // Profile: an HQ vehicle with this person as a driver, not a general car), unless the
+  // driver also drives the card's vehicle or has no car of their own.
+  const ownHqCars = new Map()
+  for (const v of [...vehicles].sort(byReg)) {
+    if (v.general_use || !isHq(v) || v.is_active === false) continue
+    for (const d of v.driver_ids?.length ? v.driver_ids : v.driver_id ? [v.driver_id] : []) ownHqCars.set(d, [...(ownHqCars.get(d) || []), v.id])
+  }
+  const fills = rawFills.map((f) => {
+    if (!f.autoVehicle || !f.driver) return f
+    const own = ownHqCars.get(f.driver)
+    if (!own || own.includes(f.vehicle_id)) return f
+    const driversOfSaved = vById.get(f.vehicle_id)
+    if ((driversOfSaved?.driver_ids?.length ? driversOfSaved.driver_ids : [driversOfSaved?.driver_id]).includes(f.driver)) return f
+    return { ...f, vehicle_id: own[0], cardVehicle: f.vehicle_id }
+  })
   const hqVehicles = vehicles.filter((v) => isHq(v) && v.is_active !== false).sort(byReg)
   const estateMachines = vehicles.filter((v) => !isHq(v) && v.is_active !== false).sort(byReg)
 
@@ -428,13 +457,13 @@ export default function DieselUsage() {
     : []
 
   const linesOf = (vid) => rows.filter((f) => (f.vehicle_id || '') === vid).map((f) => ({ ...f, payment: f.source === 'card' ? 'fleet_card' : 'cash' }))
-  // Driver column: the vehicle's driver; with a driver filter, or when the
-  // vehicle has none, the people whose receipts are on it.
+  // Driver column: the vehicle's drivers, then anyone else whose receipts are on it;
+  // with a driver filter, only the people whose receipts are on it.
   const driverOf = (v) => {
     const claimants = [...new Set(rows.filter((f) => (f.vehicle_id || '') === v.id).map((f) => f.driver).filter(Boolean))]
-    const id = v.driver_ids?.[0] || v.driver_id
-    if (claimants.length && (A.driverF.length || !id)) return claimants.map(who).join(', ')
-    return id ? who(id) : '—'
+    const own = (v.driver_ids?.length ? v.driver_ids : [v.driver_id]).filter(Boolean)
+    const ids = A.driverF.length && claimants.length ? claimants : [...new Set([...own, ...claimants])]
+    return ids.length ? ids.map(who).join(', ') : '—'
   }
   // Charts show the 12 months of the year the date range ends in.
   const year = Number((A.to || today()).slice(0, 4))
