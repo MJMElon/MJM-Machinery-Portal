@@ -17,6 +17,8 @@ const METRICS = [
   { key: 'litres', title: 'Fuel usage (Litre)', unit: 'Litre', fmt: (v) => `${num(v, 1)} L` },
   { key: 'amount', title: 'Fuel expenses (RM)', unit: 'RM', fmt: money }
 ]
+const PER_SHEET = 10 // drivers on one printed chart
+const PRINT_W = 700 // about the width of A4 portrait inside the margins
 const GRID = '#e2e8f0'
 const AXIS = '#cbd5e1'
 const INK = '#334155'
@@ -122,8 +124,11 @@ function Tip({ title, sub, rows, style }) {
 }
 
 /** All drivers in one chart: driver name along the bottom, one bar each. */
-function DriversChart({ drivers, metric, year }) {
-  const [box, boxW] = useWidth(700)
+// width: a fixed width (the printout); scaleMax / sumAll: the highest bar and the total of ALL
+// drivers when this chart shows only some of them (the printout puts 10 drivers on a chart).
+function DriversChart({ drivers, metric, year, width, scaleMax, sumAll, part }) {
+  const [box, liveW] = useWidth(700)
+  const boxW = width || liveW
   const [hover, setHover] = useState(null)
   const [seen, setSeen] = useState({ l: 0, w: 700 }) // the part of a wide chart on screen (it scrolls sideways)
   const point = (i) => {
@@ -138,18 +143,21 @@ function DriversChart({ drivers, metric, year }) {
   const slot = Math.max(58, Math.min(120, (boxW - padL - padR) / Math.max(1, drivers.length)))
   const W = Math.max(boxW, padL + padR + slot * drivers.length)
   const innerH = H - padT - padB
-  const { top, step } = niceTop(Math.max(0, ...drivers.map((d) => total(d[metric.key]))))
+  const { top, step } = niceTop(scaleMax ?? Math.max(0, ...drivers.map((d) => total(d[metric.key]))))
   const y = (v) => padT + innerH - (v / top) * innerH
   const barW = Math.min(24, slot * 0.5)
   const ticks = []
   for (let v = 0; v <= top + 1e-9; v += step) ticks.push(v)
-  const sum = drivers.reduce((s, d) => s + total(d[metric.key]), 0)
+  const sum = sumAll ?? drivers.reduce((s, d) => s + total(d[metric.key]), 0)
   const h = hover != null ? drivers[hover] : null
   const hx = hover != null ? padL + hover * slot + slot / 2 : 0
   return (
     <div className="print-keep min-w-0 rounded-xl border border-slate-200 bg-white p-3">
       <div className="mb-1 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <p className="text-sm font-bold text-slate-800">{metric.title}</p>
+        <p className="text-sm font-bold text-slate-800">
+          {metric.title}
+          {part && <span className="ml-2 text-xs font-normal text-slate-500">{part}</span>}
+        </p>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
           {PARTS.map((p) => (
             <span key={p.key} className="inline-flex items-center gap-1.5">
@@ -246,11 +254,32 @@ export default function DriverCharts({ rows, year, nameOf, regOf, always = [] })
   }, [rows, year, always.join('|')]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (drivers.length === 0) return <p className="m-4 rounded-xl border border-dashed border-slate-300 bg-white py-8 text-center text-sm text-slate-500">No fuel receipt in {year} for this filter.</p>
+  // The printout (A4 portrait): 10 drivers on a chart, as many charts as needed, all on the same scale.
+  const sheets = []
+  for (let i = 0; i < drivers.length; i += PER_SHEET) sheets.push(drivers.slice(i, i + PER_SHEET))
+  const all = (key) => ({ scaleMax: Math.max(0, ...drivers.map((d) => total(d[key]))), sumAll: drivers.reduce((t, d) => t + total(d[key]), 0) })
   return (
-    <div className={`dash-grid grid gap-3 p-4 ${drivers.length <= 8 ? 'xl:grid-cols-2' : ''}`}>
-      {METRICS.map((metric) => (
-        <DriversChart key={metric.key} drivers={drivers} metric={metric} year={year} />
-      ))}
-    </div>
+    <>
+      <div className={`dash-screen grid gap-3 p-4 ${drivers.length <= 8 ? 'xl:grid-cols-2' : ''}`}>
+        {METRICS.map((metric) => (
+          <DriversChart key={metric.key} drivers={drivers} metric={metric} year={year} />
+        ))}
+      </div>
+      <div className="dash-print hidden" aria-hidden="true">
+        {METRICS.flatMap((metric) =>
+          sheets.map((some, i) => (
+            <DriversChart
+              key={`${metric.key}${i}`}
+              drivers={some}
+              metric={metric}
+              year={year}
+              width={PRINT_W}
+              {...all(metric.key)}
+              part={sheets.length > 1 ? `drivers ${i * PER_SHEET + 1} – ${i * PER_SHEET + some.length} of ${drivers.length}` : ''}
+            />
+          ))
+        )}
+      </div>
+    </>
   )
 }

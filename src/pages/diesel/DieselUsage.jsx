@@ -56,6 +56,8 @@ import { day, money, num, today } from '../../lib/format.js'
 // one in RM, DriverDashboard.jsx) or Individual driver (the monthly charts,
 // one row per vehicle / driver). Its own Print button prints what is shown.
 const ISSUED_COLOR = '#0d9488'
+// every cell of the monthly-chart table has its own border (clear rows and columns, also on paper)
+const CELL = 'border border-slate-300'
 // a date box only as wide as dd/mm/yyyy
 const dateCls = 'h-9 w-auto rounded-lg border border-slate-300 bg-white px-2 text-sm font-normal text-slate-900 focus:border-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-300'
 /** 'RM 2.95 / L' (up to 3 decimals) */
@@ -339,6 +341,15 @@ export default function DieselUsage() {
     loc: (label = 'Location') => (locations.length ? <MultiPick head label={label} allLabel="All locations" options={locOpts} value={locF} onChange={pickLoc} /> : label)
   }
 
+  // A filter title in the dashboard table: on paper the plain word (a filter button is not
+  // repeated in the table heading of the next printed page).
+  const headCell = (filter, word) => (
+    <>
+      <span data-noprint>{filter}</span>
+      <span className="dash-word hidden">{word}</span>
+    </>
+  )
+
   // ---- Receipts that pass the filters of the tab
   // The dashboard (HQ chart view) is always the whole year of its Year box, not From / To.
   const hqChart = tab === 'hq' && view !== 'table'
@@ -518,16 +529,22 @@ export default function DieselUsage() {
   // or per machine (estate), Jan – Dec litres and RM of the year, and the
   // average fuel price per litre. Table view: the receipts table, then (HQ)
   // every claimed receipt by date, one per page, "Claimed by … on …".
-  // The dashboard as shown (the charts), landscape; the charts are fitted to the paper width.
+  // The dashboard as shown, A4 portrait. All drivers: the charts made for paper (10 drivers
+  // a chart, DriverDashboard.jsx). Individual driver: the rows, with narrower name columns.
   async function printDash() {
     if (!dashBox.current) return
     setDashPrinting(true)
     try {
       await printElement(dashBox.current, {
         title: `Light Vehicle Fuel Usage Dashboard · ${year}`,
-        landscape: true,
         lines: [`${company.name} · ${dash === 'all' ? 'All drivers' : 'Individual driver'} · January – December ${year}`, ...filterLines, `Printed ${day(today())}`],
-        css: '.dash-grid { display: block !important; padding: 0 !important; } .dash-grid > * { margin-bottom: 12px; } .dash-plot { width: auto !important; } .dash-plot svg { width: 100% !important; height: auto !important; }'
+        css: [
+          '.dash-screen { display: none !important; } .dash-print { display: block !important; } .dash-print > * { margin-bottom: 10px; }',
+          '.dash-plot { width: auto !important; } .dash-plot svg { width: 100% !important; height: auto !important; }',
+          '.dash-table-box { padding: 0 !important; } .dash-table { font-size: 11px; } .dash-table th, .dash-table td { padding: 4px 6px !important; }',
+          '.dash-table th:nth-child(1) { width: 92px !important; } .dash-table th:nth-child(2) { width: 104px !important; }',
+          '.dash-word { display: inline !important; } .minibars { min-width: 0 !important; }'
+        ].join('\n')
       })
     } catch (e) {
       setError(e.message)
@@ -622,9 +639,12 @@ export default function DieselUsage() {
                 </button>
               ))}
             </div>
-            <Button variant="secondary" onClick={print} disabled={loading || printing}>
-              <IconPrint width={18} height={18} /> {printing ? 'Preparing…' : 'Print'}
-            </Button>
+            {/* the dashboard (HQ chart view) has its own Print button */}
+            {!hqChart && (
+              <Button variant="secondary" onClick={print} disabled={loading || printing}>
+                <IconPrint width={18} height={18} /> {printing ? 'Preparing…' : 'Print'}
+              </Button>
+            )}
           </div>
         }
       />
@@ -794,20 +814,20 @@ export default function DieselUsage() {
             </div>
 
             {byDriver ? (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[980px] text-sm">
+              <div className="dash-table-box overflow-x-auto px-4 pb-4">
+                <table className="dash-table w-full min-w-[980px] border border-slate-300 text-sm">
                   <thead>
-                    <tr className="border-y border-slate-200 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      <th className="w-44 px-4 py-2">{F.vehicle('Vehicle reg no.')}</th>
-                      <th className="w-40 px-3 py-2">{F.driver()}</th>
-                      <th className="px-3 py-2">Monthly Fuel Usage (Litre)</th>
-                      <th className="px-3 py-2">Monthly Fuel Expenses (RM)</th>
+                    <tr className="bg-slate-100 text-left text-xs font-semibold uppercase tracking-wide text-slate-600">
+                      <th className={`w-44 px-4 py-2 ${CELL}`}>{headCell(F.vehicle('Vehicle reg no.'), 'Vehicle reg no.')}</th>
+                      <th className={`w-40 px-3 py-2 ${CELL}`}>{headCell(F.driver(), 'Driver')}</th>
+                      <th className={`px-3 py-2 ${CELL}`}>Monthly Fuel Usage (Litre)</th>
+                      <th className={`px-3 py-2 ${CELL}`}>Monthly Fuel Expenses (RM)</th>
                     </tr>
                   </thead>
                   <tbody>
                     {driverRows.map((d) => (
-                      <tr key={d.id} className="border-b border-slate-100 align-middle last:border-b-0">
-                        <td className="px-4 py-2">
+                      <tr key={d.id} className="align-middle">
+                        <td className={`px-4 py-2 ${CELL}`}>
                           {d.cars.length === 0 ? (
                             <span className="text-slate-400">—</span>
                           ) : (
@@ -823,11 +843,11 @@ export default function DieselUsage() {
                             })
                           )}
                         </td>
-                        <td className="px-3 py-2 text-slate-700">{d.name}</td>
-                        <td className="px-3 py-1.5">
+                        <td className={`px-3 py-2 text-slate-700 ${CELL}`}>{d.name}</td>
+                        <td className={`px-3 py-1.5 ${CELL}`}>
                           <MiniBars rows={d.rows} year={year} metric="litres" fmt={(x) => `${num(x, 1)} L`} series={d.series} />
                         </td>
-                        <td className="px-3 py-1.5">
+                        <td className={`px-3 py-1.5 ${CELL}`}>
                           <MiniBars rows={d.rows} year={year} metric="amount" fmt={money} series={d.series} />
                         </td>
                       </tr>
@@ -836,20 +856,20 @@ export default function DieselUsage() {
                 </table>
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[980px] text-sm">
+              <div className="dash-table-box overflow-x-auto px-4 pb-4">
+                <table className="dash-table w-full min-w-[980px] border border-slate-300 text-sm">
                   <thead>
-                    <tr className="border-y border-slate-200 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      <th className="w-44 px-4 py-2">{tab === 'hq' ? F.vehicle('Vehicle reg no.') : F.machine()}</th>
-                      <th className="w-40 px-3 py-2">{tab === 'hq' ? F.driver() : F.type()}</th>
-                      <th className="px-3 py-2">Monthly Fuel Usage (Litre)</th>
-                      <th className="px-3 py-2">Monthly Fuel Expenses (RM)</th>
+                    <tr className="bg-slate-100 text-left text-xs font-semibold uppercase tracking-wide text-slate-600">
+                      <th className={`w-44 px-4 py-2 ${CELL}`}>{tab === 'hq' ? headCell(F.vehicle('Vehicle reg no.'), 'Vehicle reg no.') : F.machine()}</th>
+                      <th className={`w-40 px-3 py-2 ${CELL}`}>{tab === 'hq' ? headCell(F.driver(), 'Driver') : F.type()}</th>
+                      <th className={`px-3 py-2 ${CELL}`}>Monthly Fuel Usage (Litre)</th>
+                      <th className={`px-3 py-2 ${CELL}`}>Monthly Fuel Expenses (RM)</th>
                     </tr>
                   </thead>
                   {listed.length === 0 && (
                     <tbody>
                       <tr>
-                        <td colSpan={4}>
+                        <td colSpan={4} className={CELL}>
                           <Empty>
                             {hqFiltered || A.vehicleF.length || A.typeF.length || A.machineF.length || A.locF.length
                               ? 'No vehicle for this filter.'
@@ -1209,16 +1229,16 @@ function BillToSummary({ rows }) {
 function VehicleRow({ v, rows, second, year, issued }) {
   const plain = issued ? ISSUED_COLOR : undefined
   return (
-    <tr className="border-b border-slate-100 align-middle last:border-b-0">
-      <td className="px-4 py-2 font-semibold text-slate-800">
+    <tr className="align-middle">
+      <td className={`px-4 py-2 font-semibold text-slate-800 ${CELL}`}>
         {v.reg_no || v.name}
         {v.reg_no && v.reg_no !== v.name && <span className="block text-xs font-normal text-slate-400">{v.name}</span>}
       </td>
-      <td className="px-3 py-2 text-slate-700">{second}</td>
-      <td className="px-3 py-1.5">
+      <td className={`px-3 py-2 text-slate-700 ${CELL}`}>{second}</td>
+      <td className={`px-3 py-1.5 ${CELL}`}>
         <MiniBars rows={rows} year={year} metric="litres" fmt={(x) => `${num(x, 1)} L`} plain={plain} />
       </td>
-      <td className="px-3 py-1.5">
+      <td className={`px-3 py-1.5 ${CELL}`}>
         <MiniBars rows={rows} year={year} metric="amount" fmt={money} plain={plain} />
       </td>
     </tr>

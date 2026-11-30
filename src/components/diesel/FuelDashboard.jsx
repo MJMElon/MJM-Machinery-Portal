@@ -378,7 +378,7 @@ export function MiniBars({ rows, year, metric, fmt, plain, series }) {
   const y = (v) => padT + innerH - (v / max) * innerH;
   const sum = totals.reduce((s, v) => s + v, 0);
   return (
-    <div className="relative min-w-[220px]">
+    <div className="minibars relative min-w-[220px]">
       <svg
         viewBox={`0 0 ${W} ${H}`}
         className="h-[74px] w-full"
@@ -419,7 +419,7 @@ export function MiniBars({ rows, year, metric, fmt, plain, series }) {
                   x={i * slot + slot / 2}
                   y={Math.max(9, yTop - 2)}
                   textAnchor="middle"
-                  fontSize="8.5"
+                  fontSize="9"
                   fontWeight="600"
                   fill="#334155"
                 >
@@ -430,10 +430,10 @@ export function MiniBars({ rows, year, metric, fmt, plain, series }) {
                 x={i * slot + slot / 2}
                 y={H - 3}
                 textAnchor="middle"
-                fontSize="8.5"
+                fontSize="9"
                 fill="#94a3b8"
               >
-                {MONTHS[i][0]}
+                {MONTHS[i]}
               </text>
             </g>
           );
