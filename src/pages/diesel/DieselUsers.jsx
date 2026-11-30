@@ -13,8 +13,10 @@ import { useAuth } from '../../auth/AuthContext.jsx'
 //   Claims approved by   who approves this person's claims
 //   Top-up requests      who approves this person's fleet card top-up requests
 //   approved by          (shown for Procurement, who request the top-ups)
-//   Fuel limit (Litre)   a number per person (perms.fuel_limit = [litres]),
-//                        for the dashboards and reports
+//   Fuel limit           litres PER MONTH, a number per person (perms.fuel_limit =
+//   (Litre / month)      [litres]). A change counts from the month it is made: the
+//                        reports keep the earlier limit for the earlier months
+//                        (history in machinery_fuel_limits, migration 20270110).
 // "+ Add approver" opens a list of names to add from.
 // Changes stay on the page until Update (Cancel throws them away); Cancel and
 // Update only show while there are changes. The bar with the search, Cancel
@@ -107,7 +109,7 @@ export default function DieselUsers() {
     if (!next.topup.length) delete next.topup
     edit(approverId, next)
   }
-  // Fuel limit (litres): perms.fuel_limit = [n]; empty = no limit
+  // Fuel limit (litres per month): perms.fuel_limit = [n]; empty = no limit
   const fuelLimit = (uid) => (Array.isArray(perms[uid]?.fuel_limit) ? perms[uid].fuel_limit[0] : '')
   function changeLimit(uid, value) {
     const next = { ...(perms[uid] || {}) }
@@ -183,7 +185,9 @@ export default function DieselUsers() {
                   <th className="w-[18%] px-3 py-2.5">Role</th>
                   <th className="w-[24%] px-3 py-2.5">Claims approved by</th>
                   <th className="w-[22%] px-3 py-2.5">Top-up requests approved by</th>
-                  <th className="w-[13%] px-3 py-2.5">Fuel limit (Litre)</th>
+                  <th className="w-[13%] px-3 py-2.5" title="Litres per month. A change counts from this month; earlier months keep the limit they had.">
+                    Fuel limit <span className="whitespace-nowrap">(Litre / month)</span>
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -265,11 +269,12 @@ export default function DieselUsers() {
                             disabled={saving}
                             onChange={(e) => changeLimit(p.user_id, e.target.value)}
                             placeholder="—"
-                            aria-label={`Fuel limit of ${userLabel(p)} in litres`}
+                            aria-label={`Fuel limit of ${userLabel(p)} in litres per month`}
+                            title="Litres per month, from this month on"
                             className={`${inputCls} h-9 w-full max-w-[7rem] px-2 text-right tabular-nums`}
                           />
                         ) : (
-                          <span className="tabular-nums text-slate-700">{fuelLimit(p.user_id) !== '' ? `${fuelLimit(p.user_id)} L` : '—'}</span>
+                          <span className="tabular-nums text-slate-700">{fuelLimit(p.user_id) !== '' ? `${fuelLimit(p.user_id)} L / month` : '—'}</span>
                         )}
                       </td>
                     </tr>
