@@ -7,6 +7,7 @@ import { Empty, ErrorBox, Loading, inputCls } from '../../components/diesel/shar
 import { MultiPick } from '../../components/diesel/MultiPick.jsx'
 import { printUsageDetail, printUsageTable } from '../../components/diesel/UsagePrint.js'
 import { FUEL_COLORS, MiniBars } from '../../components/diesel/FuelDashboard.jsx'
+import DriverDashboard from '../../components/diesel/DriverDashboard.jsx'
 import {
   deleteDieselPrice,
   dieselPriceOn,
@@ -48,6 +49,9 @@ import { day, money, num, today } from '../../lib/format.js'
 // button keeps the price list). A location filter shows when the company has
 // locations.
 // Print prints the charts with the filters in the heading.
+// HQ tab, under the search bar: the driver dashboard (DriverDashboard.jsx) —
+// all drivers in one chart (litres, RM) or one chart per driver, always Jan – Dec
+// of its own year (the From / To dates do not apply to it).
 const ISSUED_COLOR = '#0d9488'
 // a date box only as wide as dd/mm/yyyy
 const dateCls = 'h-9 w-auto rounded-lg border border-slate-300 bg-white px-2 text-sm font-normal text-slate-900 focus:border-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-300'
@@ -660,6 +664,16 @@ export default function DieselUsage() {
                   </p>
                 )}
               </div>
+            )}
+
+            {/* Driver dashboard (HQ): the whole year Jan – Dec, not the From / To dates; the other filters apply */}
+            {tab === 'hq' && (
+              <DriverDashboard
+                rows={fills.filter(passHq)}
+                nameOf={(id) => (id === 'none' ? 'No driver recorded' : who(id))}
+                regOf={(id) => regOf(vById.get(id))}
+                always={A.driverF}
+              />
             )}
 
             {view === 'table' ? (
