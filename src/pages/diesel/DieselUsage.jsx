@@ -7,7 +7,7 @@ import { Empty, ErrorBox, Loading, inputCls } from '../../components/diesel/shar
 import { MultiPick } from '../../components/diesel/MultiPick.jsx'
 import { printUsageDetail, printUsageTable } from '../../components/diesel/UsagePrint.js'
 import { FUEL_COLORS, MiniBars } from '../../components/diesel/FuelDashboard.jsx'
-import DriverDashboard from '../../components/diesel/DriverDashboard.jsx'
+import DriverCharts from '../../components/diesel/DriverDashboard.jsx'
 import {
   deleteDieselPrice,
   dieselPriceOn,
@@ -24,6 +24,7 @@ import {
   vehicleLabel
 } from '../../lib/diesel.js'
 import { listLocations } from '../../lib/companies.js'
+import { printElement } from '../../lib/printFrame.js'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { day, money, num, today } from '../../lib/format.js'
 
@@ -49,9 +50,11 @@ import { day, money, num, today } from '../../lib/format.js'
 // button keeps the price list). A location filter shows when the company has
 // locations.
 // Print prints the charts with the filters in the heading.
-// HQ tab, under the search bar: the driver dashboard (DriverDashboard.jsx) —
-// all drivers in one chart (litres, RM) or one chart per driver, always Jan – Dec
-// of its own year (the From / To dates do not apply to it).
+// HQ tab, Chart view = the "Light Vehicle Fuel Usage Dashboard": a Year box
+// instead of From / To (always January – December of that year), and a switch
+// under the title: All drivers (every driver in one chart, one in litres and
+// one in RM, DriverDashboard.jsx) or Individual driver (the monthly charts,
+// one row per vehicle / driver). Its own Print button prints what is shown.
 const ISSUED_COLOR = '#0d9488'
 // a date box only as wide as dd/mm/yyyy
 const dateCls = 'h-9 w-auto rounded-lg border border-slate-300 bg-white px-2 text-sm font-normal text-slate-900 focus:border-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-300'
@@ -102,6 +105,25 @@ export default function DieselUsage() {
     }
   }
   const report = useRef(null)
+  // HQ chart view (the dashboard): its year, and all drivers in one chart or one row each
+  const [dashYear, setDashYear] = useState(Number(today().slice(0, 4)))
+  const [dash, setDashState] = useState(() => {
+    try {
+      return localStorage.getItem('fuel.usage.dash') === 'each' ? 'each' : 'all'
+    } catch {
+      return 'all'
+    }
+  })
+  const setDash = (v) => {
+    setDashState(v)
+    try {
+      localStorage.setItem('fuel.usage.dash', v)
+    } catch {
+      /* ignore */
+    }
+  }
+  const dashBox = useRef(null)
+  const [dashPrinting, setDashPrinting] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -318,7 +340,10 @@ export default function DieselUsage() {
   }
 
   // ---- Receipts that pass the filters of the tab
-  const A = draft
+  // The dashboard (HQ chart view) is always the whole year of its Year box, not From / To.
+  const hqChart = tab === 'hq' && view !== 'table'
+  const A = hqChart ? { ...draft, from: `${dashYear}-01-01`, to: `${dashYear}-12-31` } : draft
+  const dashYears = [...new Set([Number(today().slice(0, 4)), dashYear, ...fills.map((f) => Number(String(f.fill_date).slice(0, 4))).filter(Boolean)])].sort((a, b) => b - a)
   const inRange = (d) => (!A.from || d >= A.from) && (!A.to || d <= A.to)
   // HQ Vehicle tab: only receipts of vehicles ticked "HQ vehicle" in Machinery Profile
   const hqIds = new Set(vehicles.filter(isHq).map((v) => v.id))
@@ -493,6 +518,23 @@ export default function DieselUsage() {
   // or per machine (estate), Jan – Dec litres and RM of the year, and the
   // average fuel price per litre. Table view: the receipts table, then (HQ)
   // every claimed receipt by date, one per page, "Claimed by … on …".
+  // The dashboard as shown (the charts), landscape; the charts are fitted to the paper width.
+  async function printDash() {
+    if (!dashBox.current) return
+    setDashPrinting(true)
+    try {
+      await printElement(dashBox.current, {
+        title: `Light Vehicle Fuel Usage Dashboard · ${year}`,
+        landscape: true,
+        lines: [`${company.name} · ${dash === 'all' ? 'All drivers' : 'Individual driver'} · January – December ${year}`, ...filterLines, `Printed ${day(today())}`],
+        css: '.dash-grid { display: block !important; padding: 0 !important; } .dash-grid > * { margin-bottom: 12px; } .dash-plot { width: auto !important; } .dash-plot svg { width: 100% !important; height: auto !important; }'
+      })
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setDashPrinting(false)
+    }
+  }
   async function print() {
     setPrinting(true)
     try {
@@ -618,14 +660,29 @@ export default function DieselUsage() {
                 (HQ) or the location (estate), so those sit here too. */}
             <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-2.5" data-noprint>
               {/* date boxes only as wide as the date; the button in the intranet's dark frame colour */}
-              <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
-                From
-                <input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} className={dateCls} />
-              </label>
-              <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
-                To
-                <input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} className={dateCls} />
-              </label>
+              {hqChart ? (
+                <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+                  Year
+                  <select value={dashYear} onChange={(e) => setDashYear(Number(e.target.value))} className={dateCls}>
+                    {dashYears.map((yy) => (
+                      <option key={yy} value={yy}>
+                        {yy}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                <>
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+                    From
+                    <input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} className={dateCls} />
+                  </label>
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+                    To
+                    <input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} className={dateCls} />
+                  </label>
+                </>
+              )}
               <button
                 type="button"
                 onClick={search}
@@ -636,9 +693,9 @@ export default function DieselUsage() {
               >
                 <IconSearch width={17} height={17} className={searching ? 'animate-pulse' : ''} />
               </button>
-              {view !== 'table' && tab === 'hq' && <span className="ml-2">{F.card('Fleet card')}</span>}
-              {/* HQ table view is by vehicle: its filters sit here */}
-              {view === 'table' && tab === 'hq' && (
+              {hqChart && dash === 'each' && <span className="ml-2">{F.card('Fleet card')}</span>}
+              {/* HQ table view is by vehicle, and the all-drivers charts have no column titles: their filters sit here */}
+              {tab === 'hq' && (view === 'table' || dash === 'all') && (
                 <span className="ml-2 flex flex-wrap items-center gap-3">
                   {F.card()}
                   {F.driver()}
@@ -653,31 +710,52 @@ export default function DieselUsage() {
               <div className="space-y-1 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900" data-noprint>
                 {hidden.notHq > 0 && (
                   <p>
-                    {hidden.notHq} receipt{hidden.notHq === 1 ? ' is' : 's are'} in these dates but on a vehicle not ticked <b>HQ vehicle</b> (or with no vehicle), so not shown here. Tick the vehicle in
+                    {hidden.notHq} receipt{hidden.notHq === 1 ? ' is' : 's are'} {hqChart ? `in ${year}` : 'in these dates'} but on a vehicle not ticked <b>HQ vehicle</b> (or with no vehicle), so not shown here. Tick the vehicle in
                     Machinery Profile to include it.
                   </p>
                 )}
                 {rows.length === 0 && hidden.outside > 0 && (
                   <p>
-                    No receipt in these dates. {hidden.outside} HQ vehicle receipt{hidden.outside === 1 ? ' is' : 's are'} outside them
-                    {hidden.latest ? ` (latest ${day(hidden.latest)})` : ''}: change From / To.
+                    No receipt {hqChart ? `in ${year}` : 'in these dates'}. {hidden.outside} HQ vehicle receipt{hidden.outside === 1 ? ' is' : 's are'} outside {hqChart ? 'it' : 'them'}
+                    {hidden.latest ? ` (latest ${day(hidden.latest)})` : ''}: change {hqChart ? 'the Year' : 'From / To'}.
                   </p>
                 )}
               </div>
             )}
 
-            {/* Driver dashboard (HQ): the whole year Jan – Dec, not the From / To dates; the other filters apply */}
-            {tab === 'hq' && (
-              <DriverDashboard
-                rows={fills.filter(passHq)}
-                nameOf={(id) => (id === 'none' ? 'No driver recorded' : who(id))}
-                regOf={(id) => regOf(vById.get(id))}
-                always={A.driverF}
-              />
-            )}
-
             {view === 'table' ? (
               tab === 'hq' ? <VehicleTable groups={detailGroups} total={detailTotal} /> : <DetailTable groups={detailGroups} total={detailTotal} hq={false} F={F} />
+            ) : (
+            <div ref={dashBox}>
+            {tab === 'hq' && (
+              <div className="relative px-4 pb-1 pt-4 text-center" data-noprint>
+                <h2 className="text-lg font-bold text-slate-800">Light Vehicle Fuel Usage Dashboard</h2>
+                <div className="mt-2 inline-flex rounded-xl border border-slate-200 bg-white p-0.5 shadow-sm" role="tablist" aria-label="Dashboard">
+                  {[
+                    ['all', 'All drivers'],
+                    ['each', 'Individual driver']
+                  ].map(([k, label]) => (
+                    <button
+                      key={k}
+                      type="button"
+                      role="tab"
+                      aria-selected={dash === k}
+                      onClick={() => setDash(k)}
+                      className={`inline-flex h-8 items-center rounded-lg px-4 text-xs font-semibold ${dash === k ? 'bg-brand text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <div className="mt-2 sm:absolute sm:right-4 sm:top-4 sm:mt-0">
+                  <Button variant="secondary" onClick={printDash} disabled={dashPrinting}>
+                    <IconPrint width={18} height={18} /> {dashPrinting ? 'Preparing…' : 'Print dashboard'}
+                  </Button>
+                </div>
+              </div>
+            )}
+            {hqChart && dash === 'all' ? (
+              <DriverCharts rows={rows} year={year} nameOf={(id) => (id === 'none' ? 'No driver recorded' : who(id))} regOf={(id) => regOf(vById.get(id))} always={A.driverF} />
             ) : (
             <>
             <div className="flex flex-wrap items-center justify-end gap-3 px-4 py-2 text-[11px] text-slate-600">
@@ -799,6 +877,8 @@ export default function DieselUsage() {
               </div>
             )}
             </>
+            )}
+            </div>
             )}
           </div>
         </Card>
