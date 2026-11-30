@@ -502,6 +502,20 @@ export async function deleteFuelRecord(id) {
 }
 
 // Diesel price per litre by date (company tank): RM of a record = litres x the price in force on its date.
+// ---- fuel limit (Litre / month) of each person, with its history (migration 20270110) ----
+/** Every limit change of a company: [{ user_id, from_month 'YYYY-MM-01', litres | null }]; [] before the migration. */
+export async function listFuelLimits(companyId) {
+  const { data, error } = await supabase.from('machinery_fuel_limits').select('user_id, from_month, litres').eq('company_id', companyId).order('from_month')
+  if (error) return []
+  return data || []
+}
+/** The limit in force in a month ('YYYY-MM'): the newest change dated on or before it (null = no limit). rows: oldest first. */
+export function fuelLimitOn(rows, userId, month) {
+  let out = null
+  for (const r of rows) if (r.user_id === userId && String(r.from_month).slice(0, 7) <= month) out = r.litres == null ? null : Number(r.litres)
+  return out
+}
+
 const DIESEL_PRICES = 'machinery_diesel_prices'
 /** Prices of a company, newest first ([] before the fuel_usage_merge migration). */
 export async function listDieselPrices(companyId) {

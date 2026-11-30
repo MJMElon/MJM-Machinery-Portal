@@ -6,15 +6,17 @@ import { IconChart, IconList, IconPencil, IconPrint, IconSearch, IconTrash } fro
 import { Empty, ErrorBox, Loading, inputCls } from '../../components/diesel/shared.jsx'
 import { MultiPick } from '../../components/diesel/MultiPick.jsx'
 import { printUsageDetail, printUsageTable } from '../../components/diesel/UsagePrint.js'
-import { FUEL_COLORS, MiniBars } from '../../components/diesel/FuelDashboard.jsx'
+import { FUEL_COLORS, LIMIT, MiniBars, OVER } from '../../components/diesel/FuelDashboard.jsx'
 import DriverCharts from '../../components/diesel/DriverDashboard.jsx'
 import {
   deleteDieselPrice,
   dieselPriceOn,
+  fuelLimitOn,
   listCardData,
   listClaimLines,
   listClaims,
   listDieselPrices,
+  listFuelLimits,
   listFuelRecords,
   listPeople,
   listVehicles,
@@ -54,7 +56,7 @@ import { day, money, num, today } from '../../lib/format.js'
 // instead of From / To (always January – December of that year), and a switch
 // under the title: All drivers (every driver in one chart, one in litres and
 // one in RM, DriverDashboard.jsx) or Individual driver (the monthly charts,
-// one row per vehicle / driver). Its own Print button prints what is shown.
+// one row per driver, with the driver's fuel limit of each month as a line). Its own Print button prints what is shown.
 const ISSUED_COLOR = '#0d9488'
 // every cell of the monthly-chart table has its own border (clear rows and columns, also on paper)
 const CELL = 'border border-slate-300'
@@ -74,6 +76,7 @@ export default function DieselUsage() {
   const [vehicles, setVehicles] = useState([])
   const [cards, setCards] = useState([])
   const [people, setPeople] = useState([])
+  const [limits, setLimits] = useState([]) // fuel limit (Litre / month) changes of each person, oldest first
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [tab, setTab] = useState('hq') // hq = HQ vehicles; estate = the other machines
@@ -129,7 +132,7 @@ export default function DieselUsage() {
 
   const load = useCallback(async () => {
     try {
-      const [v, claims, lines, cardData, p, records, locs, priceList] = await Promise.all([
+      const [v, claims, lines, cardData, p, records, locs, priceList, limitRows] = await Promise.all([
         listVehicles(company.id),
         listClaims(company.id),
         listClaimLines(company.id).catch(() => []),
@@ -137,8 +140,10 @@ export default function DieselUsage() {
         listPeople(company.id),
         listFuelRecords(company.id).catch(() => []),
         listLocations(company.id).catch(() => []),
-        listDieselPrices(company.id).catch(() => [])
+        listDieselPrices(company.id).catch(() => []),
+        listFuelLimits(company.id).catch(() => [])
       ])
+      setLimits(limitRows)
       setPrices(priceList)
       // RM of a record = litres x the diesel price on its date (0 while no price covers that date).
       setIssued(
@@ -426,16 +431,23 @@ export default function DieselUsage() {
             (!A.locF.length || A.locF.includes(locKey(v))) &&
             (!A.machineF.length || A.machineF.includes(v.id))
         )
-  // With drivers ticked (HQ): one row per driver, every car they fuelled in
-  // one bar: own car / general car / other car.
-  const byDriver = tab === 'hq' && A.driverF.length > 0
+  // Charts show the 12 months of the year the date range ends in.
+  const year = Number((A.to || today()).slice(0, 4))
+  // HQ, Individual driver: one row per driver, with the cars they fuelled. Everyone with a
+  // receipt in the year: bars split fleet card / cash. With drivers ticked: those drivers,
+  // bars split by car (own car / general car / other car). The litre chart carries the
+  // driver's fuel limit of each month (User setting; the limit that applied in that month).
+  const byDriver = tab === 'hq'
+  const byCar = byDriver && A.driverF.length > 0
+  const shownDrivers = A.driverF.length ? A.driverF : [...new Set(rows.map((f) => f.driver || 'none'))]
+  const limitsOf = (d) => Array.from({ length: 12 }, (_, m) => fuelLimitOn(limits, d, `${year}-${String(m + 1).padStart(2, '0')}`))
   const CAR_PARTS = [
     { key: 'own', color: '#2a78d6', label: 'Own car' },
     { key: 'general', color: '#8a5cd6', label: 'General car' },
     { key: 'other', color: '#94a3b8', label: 'Other / no car' }
   ]
   const driverRows = byDriver
-    ? A.driverF
+    ? shownDrivers
         .map((d) => {
           const mine = rows.filter((f) => (f.driver || 'none') === d)
           const own = new Set(d === 'none' ? [] : ownCarIds(d))
@@ -449,11 +461,14 @@ export default function DieselUsage() {
             id: d,
             name: d === 'none' ? 'No driver recorded' : who(d),
             cars,
-            rows: mine,
-            series: CAR_PARTS.map((p) => ({ ...p, test: (f) => kind(f) === p.key }))
+            rows: byCar ? mine : mine.map((f) => ({ ...f, payment: f.source === 'card' ? 'fleet_card' : 'cash' })),
+            limits: limitsOf(d),
+            limitNow: limitsOf(d)[year === Number(today().slice(0, 4)) ? Number(today().slice(5, 7)) - 1 : 11],
+            series: byCar ? CAR_PARTS.map((p) => ({ ...p, test: (f) => kind(f) === p.key })) : undefined
           }
         })
-        .sort((a, b) => a.name.localeCompare(b.name))
+        // by name, "No driver recorded" last
+        .sort((a, b) => (a.id === 'none') - (b.id === 'none') || a.name.localeCompare(b.name))
     : []
 
   const linesOf = (vid) => rows.filter((f) => (f.vehicle_id || '') === vid).map((f) => ({ ...f, payment: f.source === 'card' ? 'fleet_card' : 'cash' }))
@@ -465,8 +480,6 @@ export default function DieselUsage() {
     const ids = A.driverF.length && claimants.length ? claimants : [...new Set([...own, ...claimants])]
     return ids.length ? ids.map(who).join(', ') : '—'
   }
-  // Charts show the 12 months of the year the date range ends in.
-  const year = Number((A.to || today()).slice(0, 4))
 
   const names = (vals, opts, all) => (vals.length ? vals.map((v) => opts.find((o) => o.value === v)?.label).filter(Boolean).join(', ') : all)
   const filterLines =
@@ -571,7 +584,7 @@ export default function DieselUsage() {
           '.dash-screen { display: none !important; } .dash-print { display: block !important; } .dash-print > * { margin-bottom: 10px; }',
           '.dash-plot { width: auto !important; } .dash-plot svg { width: 100% !important; height: auto !important; }',
           '.dash-table-box { padding: 0 !important; } .dash-table { font-size: 11px; } .dash-table th, .dash-table td { padding: 4px 6px !important; }',
-          '.dash-table th:nth-child(1) { width: 92px !important; } .dash-table th:nth-child(2) { width: 104px !important; }',
+          '.dash-table th:nth-child(1) { width: 108px !important; } .dash-table th:nth-child(2) { width: 104px !important; }',
           '.dash-word { display: inline !important; } .minibars { min-width: 0 !important; }'
         ].join('\n')
       })
@@ -809,11 +822,23 @@ export default function DieselUsage() {
             <>
             <div className="flex flex-wrap items-center justify-end gap-3 px-4 py-2 text-[11px] text-slate-600">
               {byDriver ? (
-                CAR_PARTS.map((p) => (
-                  <span key={p.key} className="inline-flex items-center gap-1.5">
-                    <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: p.color }} /> {p.label}
-                  </span>
-                ))
+                <>
+                  {(byCar ? CAR_PARTS : [{ key: 'card', color: FUEL_COLORS.card, label: 'Fleet card (KPDN)' }, { key: 'cash', color: FUEL_COLORS.cash, label: 'Cash' }]).map((p) => (
+                    <span key={p.key} className="inline-flex items-center gap-1.5">
+                      <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: p.color }} /> {p.label}
+                    </span>
+                  ))}
+                  {driverRows.some((d) => d.limits.some((v) => v != null)) && (
+                    <>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="inline-block h-0.5 w-4" style={{ background: LIMIT }} /> Fuel limit (Litre / month)
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="font-bold" style={{ color: OVER }}>123</span> over the limit
+                      </span>
+                    </>
+                  )}
+                </>
               ) : tab === 'hq' ? (
                 <>
                   <span className="inline-flex items-center gap-1.5">
@@ -847,34 +872,44 @@ export default function DieselUsage() {
                 <table className="dash-table w-full min-w-[980px] border border-slate-300 text-sm">
                   <thead>
                     <tr className="bg-slate-100 text-left text-xs font-semibold uppercase tracking-wide text-slate-600">
-                      <th className={`w-44 px-4 py-2 ${CELL}`}>{headCell(F.vehicle('Vehicle reg no.'), 'Vehicle reg no.')}</th>
-                      <th className={`w-40 px-3 py-2 ${CELL}`}>{headCell(F.driver(), 'Driver')}</th>
+                      <th className={`w-44 px-4 py-2 ${CELL}`}>{headCell(F.driver(), 'Driver')}</th>
+                      <th className={`w-40 px-3 py-2 ${CELL}`}>{headCell(F.vehicle('Vehicle reg no.'), 'Vehicle reg no.')}</th>
                       <th className={`px-3 py-2 ${CELL}`}>Monthly Fuel Usage (Litre)</th>
                       <th className={`px-3 py-2 ${CELL}`}>Monthly Fuel Expenses (RM)</th>
                     </tr>
                   </thead>
                   <tbody>
+                    {driverRows.length === 0 && (
+                      <tr>
+                        <td colSpan={4} className={CELL}>
+                          <Empty>No fuel receipt in {year} for this filter.</Empty>
+                        </td>
+                      </tr>
+                    )}
                     {driverRows.map((d) => (
                       <tr key={d.id} className="align-middle">
                         <td className={`px-4 py-2 ${CELL}`}>
+                          <span className="font-semibold text-slate-800">{d.name}</span>
+                          {d.limitNow != null && <span className="block text-[11px] text-slate-500">Limit {num(d.limitNow, 2)} L / month</span>}
+                        </td>
+                        <td className={`px-3 py-2 ${CELL}`}>
                           {d.cars.length === 0 ? (
                             <span className="text-slate-400">—</span>
                           ) : (
                             d.cars.map((c) => {
                               const part = CAR_PARTS.find((p) => p.key === c.kind)
                               return (
-                                <span key={c.id || 'none'} className="flex items-center gap-1.5 py-0.5">
-                                  <span className="inline-block h-2 w-2 shrink-0 rounded-sm" style={{ background: part.color }} />
-                                  <span className="font-semibold text-slate-800">{c.id ? regOf(vById.get(c.id)) : 'No vehicle'}</span>
+                                <span key={c.id || 'none'} className="flex flex-wrap items-center gap-x-1.5 py-0.5">
+                                  {byCar && <span className="inline-block h-2 w-2 shrink-0 rounded-sm" style={{ background: part.color }} />}
+                                  <span className="whitespace-nowrap font-semibold text-slate-800">{c.id ? regOf(vById.get(c.id)) : 'No vehicle'}</span>
                                   <span className="text-[11px] text-slate-400">{c.kind === 'own' ? 'own' : c.kind === 'general' ? 'general' : ''}</span>
                                 </span>
                               )
                             })
                           )}
                         </td>
-                        <td className={`px-3 py-2 text-slate-700 ${CELL}`}>{d.name}</td>
                         <td className={`px-3 py-1.5 ${CELL}`}>
-                          <MiniBars rows={d.rows} year={year} metric="litres" fmt={(x) => `${num(x, 1)} L`} series={d.series} />
+                          <MiniBars rows={d.rows} year={year} metric="litres" fmt={(x) => `${num(x, 1)} L`} series={d.series} limits={d.limits} />
                         </td>
                         <td className={`px-3 py-1.5 ${CELL}`}>
                           <MiniBars rows={d.rows} year={year} metric="amount" fmt={money} series={d.series} />

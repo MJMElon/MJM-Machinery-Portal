@@ -341,7 +341,12 @@ function niceStep(max) {
  * 'litres' or 'amount'. Hover (or tap) a month to see its fleet card, cash
  * and total.
  */
-export function MiniBars({ rows, year, metric, fmt, plain, series }) {
+// The fuel limit line of a month, and the colour of a month that went over it
+export const LIMIT = "#0f172a";
+export const OVER = "#b91c1c";
+// limits: 12 numbers (or null), the limit of each month in the unit of `metric`: drawn as a
+// line across the month; a month above its limit has its number in red.
+export function MiniBars({ rows, year, metric, fmt, plain, series, limits }) {
   const [hover, setHover] = useState(null);
   // The stacked parts of each bar, bottom first: { key, color, label?, test(row) }.
   // Default: fleet card (blue) and cash (orange); `plain` (a colour): one part.
@@ -367,7 +372,10 @@ export function MiniBars({ rows, year, metric, fmt, plain, series }) {
     return m;
   }, [rows, year, metric, parts]);
   const totals = data.map((d) => parts.reduce((t, p) => t + d[p.key], 0));
-  const max = Math.max(1, ...totals);
+  const lim = (i) => (limits && limits[i] != null ? Number(limits[i]) : null);
+  const over = (i) => lim(i) != null && totals[i] > lim(i) + 0.005;
+  const overCount = totals.filter((_, i) => over(i)).length;
+  const max = Math.max(1, ...totals, ...(limits || []).map((v) => Number(v) || 0));
   const W = 360;
   const H = 74;
   const padT = 12;
@@ -414,14 +422,21 @@ export function MiniBars({ rows, year, metric, fmt, plain, series }) {
               {segs.map(({ p, v, top, h }) =>
                 v > 0 ? <rect key={p.key} x={x} y={top} width={barW} height={h} fill={p.color} rx="2" /> : null,
               )}
+              {lim(i) != null && (
+                <line x1={i * slot} x2={(i + 1) * slot} y1={y(lim(i))} y2={y(lim(i))} stroke={LIMIT} strokeWidth="1.5" />
+              )}
               {totals[i] > 0 && (
                 <text
                   x={i * slot + slot / 2}
                   y={Math.max(9, yTop - 2)}
                   textAnchor="middle"
                   fontSize="9"
-                  fontWeight="600"
-                  fill="#334155"
+                  fontWeight={over(i) ? "700" : "600"}
+                  fill={over(i) ? OVER : "#334155"}
+                  stroke="#fff"
+                  strokeWidth="2.5"
+                  paintOrder="stroke"
+                  strokeLinejoin="round"
                 >
                   {short(totals[i])}
                 </text>
@@ -472,10 +487,21 @@ export function MiniBars({ rows, year, metric, fmt, plain, series }) {
           <p className="font-medium tabular-nums text-slate-800">
             {parts.length > 1 ? <>Total: {fmt(totals[hover])}</> : fmt(totals[hover])}
           </p>
+          {lim(hover) != null && (
+            <p className="tabular-nums text-slate-600">
+              Limit: {fmt(lim(hover))}
+              {over(hover) && <span className="font-semibold" style={{ color: OVER }}> · over by {fmt(totals[hover] - lim(hover))}</span>}
+            </p>
+          )}
         </div>
       )}
       <p className="text-right text-[11px] font-semibold text-slate-700">
         {fmt(sum)} / year
+        {overCount > 0 && (
+          <span style={{ color: OVER }}>
+            {" "}· {overCount} month{overCount === 1 ? "" : "s"} over the limit
+          </span>
+        )}
       </p>
     </div>
   );
