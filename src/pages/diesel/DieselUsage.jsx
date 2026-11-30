@@ -154,6 +154,7 @@ export default function DieselUsage() {
       setCards(cardData.cards)
       setPeople(p)
       const claimById = new Map(claims.map((c) => [c.id, c]))
+      const userByName = new Map(p.filter((x) => x.full_name?.trim()).map((x) => [x.full_name.trim().toUpperCase(), x.user_id]))
       const counted = lines.filter((l) => l.line_kind !== 'reload' && !['rejected', 'draft'].includes(claimById.get(l.claim_id)?.status))
       const countedIds = new Set(counted.map((l) => l.id))
       setFills([
@@ -171,17 +172,23 @@ export default function DieselUsage() {
         // fuel station statement rows already matched to one of those receipts are that receipt (count once)
         ...cardData.usage
           .filter((u) => !u.claim_line_id || !countedIds.has(u.claim_line_id))
-          .map((u) => ({
+          .map((u) => {
+            // the driver: a user; else the name on the record when it is exactly a user's name;
+            // else that name (a driver without an account, or as the fuel station wrote it)
+            const typed = u.driver_name?.trim() || ''
+            const driver = u.driver_id || (typed ? userByName.get(typed.toUpperCase()) || `name:${typed.toUpperCase()}` : null)
+            return {
             ...u,
             source: 'card',
-            // the driver: a user, else the name typed for a driver without an account (or the name on the statement)
-            driver: u.driver_id || (u.driver_name?.trim() ? `name:${u.driver_name.trim().toUpperCase()}` : null),
-            driverName: u.driver_name?.trim() || '',
-            // no vehicle was chosen for it: a fill-up typed in the card's usage table (it only asks for
-            // the driver), or a statement row without a plate — it was saved on the card's vehicle
-            autoVehicle: !u.vehicle_text && (!u.vehicle_id || u.vehicle_id === cardData.cards.find((c) => c.id === u.card_id)?.vehicle_id),
+            driver,
+            driverName: typed,
+            // A fleet card record that no claim covers yet is temporary: it sits on the card's own
+            // vehicle (typed in the card's usage table, or the plate the fuel station prints for the
+            // card), which says nothing about the car that was fuelled.
+            autoVehicle: !u.vehicle_id || u.vehicle_id === cardData.cards.find((c) => c.id === u.card_id)?.vehicle_id,
             remark: u.remark ?? (u.source && u.source !== 'manual' ? `Setel statement, not claimed yet${u.driver_name ? ` (${u.driver_name})` : ''}` : u.notes)
-          }))
+            }
+          })
       ])
       setError('')
     } catch (e) {
@@ -244,10 +251,14 @@ export default function DieselUsage() {
   const anyHq = vehicles.some((v) => v.hq_vehicle)
   const isHq = (v) => (anyHq ? Boolean(v.hq_vehicle) : isRoad(v))
   const byReg = (a, b) => regOf(a).localeCompare(regOf(b))
-  // A fleet card fill-up saved without a vehicle choice sits on the card's vehicle, whoever
-  // fuelled. The report goes by the driver: it counts on the driver's own car (Machinery
-  // Profile: an HQ vehicle with this person as a driver, not a general car), unless the
-  // driver also drives the card's vehicle or has no car of their own.
+  // Which vehicle a fill-up counts on:
+  //  - a receipt on a fuel claim: the vehicle the driver claimed for (the actual spend);
+  //  - a fleet card record no claim covers yet (temporary, until it is claimed): it is saved
+  //    on the card's own vehicle whoever fuelled, so the report goes by the driver — the
+  //    driver's vehicle in Machinery Profile (an HQ vehicle with this person as a driver, not
+  //    a general car). It stays on the card's vehicle when the driver also drives that one,
+  //    or has no vehicle of their own in Machinery Profile.
+  //  When the driver claims it, the claim takes the place of the card record.
   const ownHqCars = new Map()
   for (const v of [...vehicles].sort(byReg)) {
     if (v.general_use || !isHq(v) || v.is_active === false) continue
