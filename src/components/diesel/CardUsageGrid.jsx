@@ -21,6 +21,11 @@ export const ORIGIN = {
 }
 // day boxes (narrow): up to 2 decimals without trailing zeros (86, 90.3, 76.33)
 const n1 = (v) => String(Math.round(Number(v || 0) * 100) / 100)
+// day totals in a narrow box: 1 decimal, none from 100 up (the exact figure is in the tooltip)
+const nShort = (v) => {
+  const x = Number(v || 0)
+  return String(Math.abs(x) >= 100 ? Math.round(x) : Math.round(x * 10) / 10)
+}
 const n2 = (v) => Number(v || 0).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const shift = (month, d) => {
   const [y, m] = month.split('-').map(Number)
@@ -212,7 +217,7 @@ export function CardUsageGrid({ company, card, title, drivers, startMonth, canAd
               {Array.from({ length: days }, (_, i) => (
                 <col key={i} />
               ))}
-              <col style={{ width: '4.25rem' }} />
+              <col style={{ width: '5rem' }} />
             </colgroup>
             <thead className="bg-slate-100 text-slate-600">
               <tr className="font-semibold">
@@ -268,13 +273,13 @@ export function CardUsageGrid({ company, card, title, drivers, startMonth, canAd
                           </td>
                         )
                       })}
-                      <td className="border border-slate-300 bg-slate-50 px-1 py-0.5 text-center font-bold tabular-nums">{f === 'l' ? n2(sumL(mine)) : n2(sumRM(mine))}</td>
+                      <td className="whitespace-nowrap border border-slate-300 bg-slate-50 px-1 py-0.5 text-center text-[10.5px] font-semibold tabular-nums text-slate-800">{f === 'l' ? n2(sumL(mine)) : n2(sumRM(mine))}</td>
                     </tr>
                   )
                 })
               )}
             </tbody>
-            <tfoot className="bg-slate-100 font-bold">
+            <tfoot className="bg-slate-100 font-semibold text-slate-700">
               {['l', 'rm'].map((f) => (
                 <tr key={f}>
                   {f === 'l' && (
@@ -285,13 +290,14 @@ export function CardUsageGrid({ company, card, title, drivers, startMonth, canAd
                   <td className="border border-slate-300 px-1 py-0.5 text-center text-[10px] uppercase text-slate-500">{f === 'l' ? 'Litre' : 'RM'}</td>
                   {Array.from({ length: days }, (_, i) => i + 1).map((d) => {
                     const rs = list.filter((r) => r.date === dateOf(d))
+                    const v = f === 'l' ? sumL(rs) : sumRM(rs)
                     return (
-                      <td key={d} className="border border-slate-300 px-0 py-0.5 text-center tabular-nums">
-                        {rs.length ? (f === 'l' ? n1(sumL(rs)) : n1(sumRM(rs))) : ''}
+                      <td key={d} title={rs.length ? n2(v) : undefined} className="overflow-hidden whitespace-nowrap border border-slate-300 px-0 py-0.5 text-center text-[9.5px] tabular-nums tracking-tighter">
+                        {rs.length ? nShort(v) : ''}
                       </td>
                     )
                   })}
-                  <td className="border border-slate-300 px-1 py-0.5 text-center tabular-nums">{f === 'l' ? n2(sumL(list)) : n2(sumRM(list))}</td>
+                  <td className="whitespace-nowrap border border-slate-300 px-1 py-0.5 text-center text-[10.5px] font-bold tabular-nums text-slate-900">{f === 'l' ? n2(sumL(list)) : n2(sumRM(list))}</td>
                 </tr>
               ))}
             </tfoot>
