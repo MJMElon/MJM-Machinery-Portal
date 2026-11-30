@@ -255,21 +255,21 @@ export default function DieselUsage() {
   //  - a receipt on a fuel claim: the vehicle the driver claimed for (the actual spend);
   //  - a fleet card record no claim covers yet (temporary, until it is claimed): it is saved
   //    on the card's own vehicle whoever fuelled, so the report goes by the driver — the
-  //    driver's vehicle in Machinery Profile (an HQ vehicle with this person as a driver, not
-  //    a general car). It stays on the card's vehicle when the driver also drives that one,
-  //    or has no vehicle of their own in Machinery Profile.
+  //    driver's default car, the same one a new claim of that driver starts with (ClaimForm):
+  //    the first vehicle in Machinery Profile, not Inactive, that has this person as driver.
+  //    It stays on the card's vehicle when the driver is also the driver of that one, or is
+  //    the driver of no vehicle in Machinery Profile.
   //  When the driver claims it, the claim takes the place of the card record.
-  const ownHqCars = new Map()
-  for (const v of [...vehicles].sort(byReg)) {
-    if (v.general_use || !isHq(v) || v.is_active === false) continue
-    for (const d of v.driver_ids?.length ? v.driver_ids : v.driver_id ? [v.driver_id] : []) ownHqCars.set(d, [...(ownHqCars.get(d) || []), v.id])
+  const inUse = (v) => (v.status ? v.status !== 'inactive' : v.is_active !== false)
+  const defaultCars = new Map() // driver → vehicle ids, in Machinery Profile order
+  for (const v of vehicles) {
+    if (!inUse(v)) continue
+    for (const d of v.driver_ids?.length ? v.driver_ids : v.driver_id ? [v.driver_id] : []) defaultCars.set(d, [...(defaultCars.get(d) || []), v.id])
   }
   const fills = rawFills.map((f) => {
     if (!f.autoVehicle || !f.driver) return f
-    const own = ownHqCars.get(f.driver)
+    const own = defaultCars.get(f.driver)
     if (!own || own.includes(f.vehicle_id)) return f
-    const driversOfSaved = vById.get(f.vehicle_id)
-    if ((driversOfSaved?.driver_ids?.length ? driversOfSaved.driver_ids : [driversOfSaved?.driver_id]).includes(f.driver)) return f
     return { ...f, vehicle_id: own[0], cardVehicle: f.vehicle_id }
   })
   const hqVehicles = vehicles.filter((v) => isHq(v) && v.is_active !== false).sort(byReg)
@@ -416,6 +416,8 @@ export default function DieselUsage() {
     tab === 'hq'
       ? {
           notHq: fills.filter((f) => inRange(f.fill_date) && !hqIds.has(f.vehicle_id)).length,
+          // which vehicles those are (so they can be ticked HQ vehicle)
+          notHqRegs: [...new Set(fills.filter((f) => inRange(f.fill_date) && f.vehicle_id && !hqIds.has(f.vehicle_id)).map((f) => regOf(vById.get(f.vehicle_id))).filter(Boolean))].sort(),
           outside: fills.filter((f) => !inRange(f.fill_date) && hqIds.has(f.vehicle_id)).length,
           latest: fills.filter((f) => hqIds.has(f.vehicle_id)).reduce((m, f) => (f.fill_date > m ? f.fill_date : m), '')
         }
@@ -783,7 +785,8 @@ export default function DieselUsage() {
               <div className="space-y-1 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900" data-noprint>
                 {hidden.notHq > 0 && (
                   <p>
-                    {hidden.notHq} receipt{hidden.notHq === 1 ? ' is' : 's are'} {hqChart ? `in ${year}` : 'in these dates'} but on a vehicle not ticked <b>HQ vehicle</b> (or with no vehicle), so not shown here. Tick the vehicle in
+                    {hidden.notHq} receipt{hidden.notHq === 1 ? ' is' : 's are'} {hqChart ? `in ${year}` : 'in these dates'} but on a vehicle not ticked <b>HQ vehicle</b> (or with no vehicle), so not shown here
+                    {hidden.notHqRegs.length > 0 && <b> ({hidden.notHqRegs.slice(0, 8).join(', ')}{hidden.notHqRegs.length > 8 ? ', …' : ''})</b>}. Tick the vehicle in
                     Machinery Profile to include it.
                   </p>
                 )}
