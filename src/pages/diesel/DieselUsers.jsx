@@ -10,11 +10,10 @@ import { useAuth } from '../../auth/AuthContext.jsx'
 
 // Fuel Manage → User setting. For every person of the company:
 //   Role                 Normal user / Accountant / Procurement
-//   Pages                which pages the person sees: Fuel Claims, Estate Fuel
-//                        Record, Fleet Card Manage, Reports (Off / View / …),
-//                        set in a pop-up (pencil). Claims Approval (approvers and
-//                        accountants) and All claims (accountants) follow the
-//                        approver lists and the role, shown in blue.
+//   Access               pencil → pop-up: which pages the person sees (Fuel Claims,
+//                        Estate Fuel Record, Fleet Card Manage, Reports: Off / View / …).
+//                        Claims Approval and All claims follow the approver lists
+//                        and the Accountant role.
 //   Claims approved by   who approves this person's claims
 //   Top-up requests      who approves this person's fleet card top-up requests
 //   approved by          (shown for Procurement, who request the top-ups)
@@ -127,21 +126,6 @@ export default function DieselUsers() {
   const [picking, setPicking] = useState(null) // { person, kind: 'claims' | 'topup' }
   const [paging, setPaging] = useState(null) // person whose pages are being set
   const setPage = (uid, page, level) => edit(uid, withPageLevel(perms[uid] || {}, page, level))
-  // What a person gets without a page tick: Claims Approval / All claims
-  const autoPages = (p) => {
-    const out = []
-    const role = fuelRole(perms[p.user_id])
-    const nClaims = approves(p.user_id).length
-    const nTopup = approvesTopup(p.user_id).length
-    if (nClaims || nTopup || role === 'accountant')
-      out.push([
-        'Claims Approval',
-        [nClaims && `approves claims of ${nClaims} ${nClaims === 1 ? 'person' : 'people'}`, nTopup && `approves top-up requests of ${nTopup}`, role === 'accountant' && 'Accountant: To pay'].filter(Boolean).join(' · ')
-      ])
-    if (role === 'accountant') out.push(['All claims', 'Accountant: every user’s submitted claims'])
-    if (role === 'procurement') out.push(['Top-up requests', 'Procurement: request fleet card top-ups'])
-    return out
-  }
 
   async function update() {
     setSaving(true)
@@ -203,11 +187,11 @@ export default function DieselUsers() {
             <table className="w-full table-fixed text-sm">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  <th className="w-[18%] px-4 py-2.5">User</th>
-                  <th className="w-[13%] px-3 py-2.5">Role</th>
-                  <th className="w-[21%] px-3 py-2.5">Pages</th>
-                  <th className="w-[18%] px-3 py-2.5">Claims approved by</th>
-                  <th className="w-[17%] px-3 py-2.5">Top-up requests approved by</th>
+                  <th className="w-[22%] px-4 py-2.5">User</th>
+                  <th className="w-[16%] px-3 py-2.5">Role</th>
+                  <th className="w-[8%] px-3 py-2.5">Access</th>
+                  <th className="w-[21%] px-3 py-2.5">Claims approved by</th>
+                  <th className="w-[20%] px-3 py-2.5">Top-up requests approved by</th>
                   <th className="w-[13%] px-3 py-2.5" title="Litres per month. A change counts from this month; earlier months keep the limit they had.">
                     Fuel limit <span className="whitespace-nowrap">(Litre / month)</span>
                   </th>
@@ -259,8 +243,6 @@ export default function DieselUsers() {
                                       <td className="px-3 py-3">
                         <PageChips
                           person={p}
-                          perms={perms[p.user_id] || {}}
-                          auto={autoPages(p)}
                           canEdit={canEdit && !isMe(p.user_id) && !p.is_super_admin}
                           saving={saving}
                           onEdit={() => setPaging(p)}
@@ -419,38 +401,20 @@ function ApproverPicker({ title, people, added, onAdd, onClose, onUpdate, saving
   )
 }
 
-// Pages column: one small chip per page the person sees (with the level when
-// it is more than View), the automatic ones in blue, and "Edit pages".
-function PageChips({ person, perms, auto, canEdit, saving, onEdit }) {
-  if (person.is_super_admin) return <span className="text-sm text-slate-500">All pages</span>
-  const on = FUEL_PAGES.map((pg) => [pg, pageLevel(perms, pg, person.intranet_fuel)]).filter(([, l]) => l !== 'off')
+// Access column: just a pencil that opens the user access window.
+function PageChips({ person, canEdit, saving, onEdit }) {
+  if (!canEdit) return <span className="text-sm text-slate-400">—</span>
   return (
-    <div className="flex flex-wrap items-center gap-1">
-      {on.length === 0 && auto.length === 0 && <span className="text-sm text-slate-400">No page</span>}
-      {on.map(([pg, l]) => (
-        <span key={pg.key} className="inline-flex h-6 items-center rounded-full bg-emerald-50 px-2 text-xs font-medium text-emerald-800" title={pg.hint}>
-          {pg.label}
-          {!['own', 'view'].includes(l) && <span className="ml-1 text-emerald-600">· {pg.levels.find(([k]) => k === l)[1]}</span>}
-        </span>
-      ))}
-      {auto.map(([label, why]) => (
-        <span key={label} className="inline-flex h-6 items-center rounded-full bg-sky-50 px-2 text-xs font-medium text-sky-800" title={why}>
-          {label}
-        </span>
-      ))}
-      {canEdit && (
-        <button
-          type="button"
-          disabled={saving}
-          onClick={onEdit}
-          className="inline-flex h-6 w-6 items-center justify-center rounded-md text-brand hover:bg-brand/10"
-          title="Edit user access"
-          aria-label={`Edit user access of ${userLabel(person)}`}
-        >
-          <IconPencil width={14} height={14} />
-        </button>
-      )}
-    </div>
+    <button
+      type="button"
+      disabled={saving}
+      onClick={onEdit}
+      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-brand hover:bg-brand/10"
+      title="Edit user access"
+      aria-label={`Edit user access of ${userLabel(person)}`}
+    >
+      <IconPencil width={16} height={16} />
+    </button>
   )
 }
 
