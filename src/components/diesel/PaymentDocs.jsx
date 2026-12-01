@@ -135,11 +135,6 @@ export function MarkPaidModal({ claims, payableOf, claimNo, nameOf, onPaid, onCl
         )}
       </div>
 
-      {voucher && (
-        <p className="mb-3 text-sm text-slate-600">
-          Attach the payment voucher. The requester sees it in My Claims, tops up the card and attaches the reload receipt; then you check the receipt and mark the claim paid.
-        </p>
-      )}
       <p className="mb-2 text-sm font-semibold text-slate-700">{voucher ? 'Payment voucher' : 'Payment documents'}</p>
       {/* a drop area (not a <button>: some browsers do not let files drop on a button) */}
       <div

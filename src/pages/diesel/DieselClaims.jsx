@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useOutletContext } from 'react-router-dom'
 import PageHeader from '../../components/PageHeader.jsx'
 import { Button, Card, Modal } from '../../components/ui.jsx'
-import { IconBell, IconClock, IconPencil, IconPlus, IconPrint, IconSend, IconTrash } from '../../components/icons.jsx'
+import { IconBell, IconClock, IconEye, IconPencil, IconPlus, IconPrint, IconSend, IconTrash } from '../../components/icons.jsx'
 import { Empty, ErrorBox, Loading, StatusBadge } from '../../components/diesel/shared.jsx'
 import { FuelDashboard } from '../../components/diesel/FuelDashboard.jsx'
 import { CLAIM_STATUS, cancelTopup, deleteClaim, listTopups, topupNo, isReload, isTopupDraft, topupPrintInfo, listClaimCards, listClaimLines, listClaims, listPaymentDocs, listPeople, listClaimVehicles, notifyClaim, personLabel, remindApprovers, removeReceipt, setClaimStatus } from '../../lib/diesel.js'
@@ -321,7 +321,7 @@ export default function DieselClaims() {
                   <th className="w-24 px-3 py-2.5 text-right">Litre</th>
                   <th className="w-32 px-3 py-2.5 text-right">Total fuel expenses</th>
                   <th className="w-36 px-3 py-2.5 text-right">Claim payable amount</th>
-                  <th className="w-56 py-2.5 pl-6 pr-4 text-center">Action</th>
+                  <th className="w-64 py-2.5 pl-6 pr-4 text-center">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -409,6 +409,7 @@ export default function DieselClaims() {
                       <td className="px-3 py-3 text-right font-semibold tabular-nums text-slate-900 align-middle">{money(cash.amount + reload.amount)}</td>
                       <td className="py-3 pl-6 pr-4 align-middle">
                         <div className="flex items-center justify-center gap-0.5">
+                          <ActionButton to={`/diesel/claims/${c.id}`} label="View claim" Icon={IconEye} />
                           <ActionButton onClick={c.status === 'pending' ? () => remind(c) : null} label="Remind approver to approve" Icon={IconBell} disabled={busyId === c.id} />
                           <ActionButton to={canEdit(c) ? `/diesel/claims/${c.id}/edit` : null} label="Edit" Icon={IconPencil} />
                           <ActionButton onClick={c.status === 'draft' && canEdit(c) ? () => submit(c) : null} label="Submit claim" Icon={IconSend} disabled={busyId === c.id} />
