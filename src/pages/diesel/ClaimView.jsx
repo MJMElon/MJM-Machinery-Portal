@@ -5,6 +5,7 @@ import { Badge, Button, Card, Modal } from '../../components/ui.jsx'
 import { IconBuilding, IconCheck, IconPencil, IconPrint, IconTrash, IconX } from '../../components/icons.jsx'
 import { ErrorBox, Loading, StatusBadge, inputCls } from '../../components/diesel/shared.jsx'
 import { printClaim } from '../../components/diesel/ClaimPrint.js'
+import { printTopupRequest } from '../../components/diesel/TopupPrint.js'
 import {
   deleteClaim,
   getClaim,
@@ -13,6 +14,8 @@ import {
   listPaymentDocs,
   isReload,
   isSubsidisedFill,
+  isTopupDraft,
+  sendBackTopupClaim,
   linePrice,
   listClaimCards,
   listPeople,
@@ -56,6 +59,8 @@ export default function ClaimView() {
   const [busy, setBusy] = useState(false)
   const [rejecting, setRejecting] = useState(false)
   const [paying, setPaying] = useState(false)
+  const [vouchering, setVouchering] = useState(false) // Accounts attach the payment voucher of an approved top-up
+  const [sendingBack, setSendingBack] = useState(false) // Accounts: the reload receipt is not right
   const [docs, setDocs] = useState([])
   const printedOnLoad = useRef(false)
 
@@ -63,7 +68,7 @@ export default function ClaimView() {
     try {
       const [c, ls, v, p, cs] = await Promise.all([getClaim(id), getClaimLines(id), listClaimVehicles(company.id), listPeople(company.id).catch(() => []), listClaimCards(company.id).catch(() => [])])
       if (!c) throw new Error('Claim not found (or you have no access to it).')
-      setDocs(c.status === 'paid' ? (await listPaymentDocs([c.id]).catch(() => ({})))[c.id] || [] : [])
+      setDocs(c.status === 'paid' || c.topup_request_id ? (await listPaymentDocs([c.id]).catch(() => ({})))[c.id] || [] : [])
       setClaim(c)
       setLines(ls)
       setVehicles(v)
@@ -172,11 +177,26 @@ export default function ClaimView() {
         <IconX width={18} height={18} /> Reject
       </Button>
     </>
+  ) : isTopupDraft(claim) && canPay ? (
+    // an approved top-up, no reload receipt yet: Accounts attach the payment voucher
+    <>
+      <Button disabled={busy} onClick={() => setVouchering(true)}>
+        {docs.length ? 'Add payment voucher' : 'Attach payment voucher'}
+      </Button>
+      <Button variant="secondary" disabled={busy} onClick={() => act(() => printTopupRequest(company, claim.topup_request_id))}>
+        Print top-up request
+      </Button>
+    </>
   ) : claim.status === 'approved' ? (
     <>
       {canPay && (
         <Button disabled={busy} onClick={() => setPaying(true)}>
           Mark paid
+        </Button>
+      )}
+      {canPay && claim.topup_request_id && (
+        <Button variant="secondary" className="text-red-600" disabled={busy} onClick={() => setSendingBack(true)}>
+          Send back
         </Button>
       )}
       {canApprove && (
@@ -214,7 +234,7 @@ export default function ClaimView() {
                 <span className="text-sm font-normal text-slate-500">Created on {day(claim.submitted_on || claim.fill_date)}</span>
                 <StatusBadge status={claim.status} />
                 {claim.status === 'draft' && <DraftCountdown claim={claim} />}
-                {claim.status === 'paid' && <PaymentDocsButton docs={docs} />}
+                <PaymentDocsButton docs={docs} />
               </span>
               </span>
             ) : (
@@ -233,6 +253,12 @@ export default function ClaimView() {
                     <IconPrint width={18} height={18} /> Print
                   </Button>
                 )}
+                {/* an approved top-up not claimed yet: the approved request, for Accounts to pay */}
+                {isTopupDraft(claim) && (
+                  <Button variant="secondary" disabled={busy} onClick={() => act(() => printTopupRequest(company, claim.topup_request_id))}>
+                    <IconPrint width={18} height={18} /> Print top-up request
+                  </Button>
+                )}
                 {canSubmit && (
                   <Button
                     disabled={busy}
@@ -240,7 +266,7 @@ export default function ClaimView() {
                       act(async () => {
                         await setClaimStatus(claim.id, 'pending')
                         notifyClaim(claim.id)
-                        setClaim((c) => ({ ...c, status: 'pending' }))
+                        await load() // a top-up claim goes straight to Pending for reimbursement
                       })
                     }
                   >
@@ -423,6 +449,26 @@ export default function ClaimView() {
         />
       )}
 
+      {vouchering && (
+        <MarkPaidModal voucher claims={[claim]} payableOf={() => payable} claimNo={claimNo} nameOf={() => claimantName} onPaid={load} onClose={() => setVouchering(false)} />
+      )}
+
+      {sendingBack && (
+        <RejectModal
+          title={`Send back top-up claim ${claimNo(claim, 0)}`}
+          action="Send back"
+          hint="What is not right with the reload receipt (the requester will see this)"
+          onClose={() => setSendingBack(false)}
+          onReject={(note) => {
+            setSendingBack(false)
+            act(async () => {
+              await sendBackTopupClaim(claim.id, note)
+              await load()
+            })
+          }}
+        />
+      )}
+
       {rejecting && (
         <RejectModal
           onClose={() => setRejecting(false)}
@@ -436,10 +482,10 @@ export default function ClaimView() {
   )
 }
 
-export function RejectModal({ onClose, onReject }) {
+export function RejectModal({ onClose, onReject, title = 'Reject claim', action = 'Reject', hint = 'Reason (the claimant will see this)' }) {
   const [note, setNote] = useState('')
   return (
-    <Modal open onClose={onClose} title="Reject claim">
+    <Modal open onClose={onClose} title={title}>
       <form
         onSubmit={(e) => {
           e.preventDefault()
@@ -448,7 +494,7 @@ export function RejectModal({ onClose, onReject }) {
         className="space-y-3"
       >
         <label className="block">
-          <span className="mb-1 block text-xs font-medium text-slate-600">Reason (the claimant will see this)</span>
+          <span className="mb-1 block text-xs font-medium text-slate-600">{hint}</span>
           <input autoFocus required maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} className={inputCls} />
         </label>
         <div className="flex justify-end gap-2">
@@ -456,7 +502,7 @@ export function RejectModal({ onClose, onReject }) {
             Cancel
           </Button>
           <Button type="submit" size="sm" variant="danger" disabled={!note.trim()}>
-            Reject
+            {action}
           </Button>
         </div>
       </form>

@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Button } from '../ui.jsx'
-import { IconChevron, IconCheck, IconEye, IconRefresh, IconSearch, IconX } from '../icons.jsx'
+import { IconChevron, IconCheck, IconEye, IconPrint, IconRefresh, IconSearch, IconX } from '../icons.jsx'
 import { StatusBadge } from './shared.jsx'
 import { PaymentDocsButton } from './PaymentDocs.jsx'
-import { CLAIM_STATUS, isReload, openReceipt, receiptUrls } from '../../lib/diesel.js'
+import { CLAIM_STATUS, isReload, isTopupDraft, openReceipt, receiptUrls } from '../../lib/diesel.js'
 import { day, money, num } from '../../lib/format.js'
 
 // Claims Approval: one table for the three tabs, same columns and spacing.
@@ -12,6 +12,10 @@ import { day, money, num } from '../../lib/format.js'
 //                     (fleet card top-up requests too: rows with kind 'topup',
 //                     TU-0001, the card instead of receipts)
 //   To pay            ☐ | … | Status (approved by … on …) | Mark paid
+//                     An approved fleet card top-up is here from the day its request is
+//                     approved (its claim is still a draft): "Payment voucher" attaches the
+//                     voucher; once the requester has attached the reload receipt and
+//                     submitted, "Mark paid" (or send it back when the receipt is not right).
 //   All claims        … | Status (click the title to filter) | what I may do
 // Toolbar on top (as in a mail inbox): tick all, refresh and ⋮ (Approve all /
 // Approve all selected, or Mark all paid / Mark all selected paid); on All
@@ -19,6 +23,11 @@ import { day, money, num } from '../../lib/format.js'
 // move through the claim's receipts with ‹ › (or the arrow keys).
 
 const isPdf = (p) => /\.pdf$/i.test(p || '')
+/** '30 Nov 2026, 3:45 PM' (Malaysia time) */
+export const dayTime = (iso) =>
+  iso
+    ? `${day(new Date(new Date(iso).getTime() + 8 * 3600 * 1000).toISOString().slice(0, 10))}, ${new Date(iso).toLocaleTimeString('en-MY', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kuala_Lumpur' })}`
+    : ''
 
 export function ClaimsTable({
   mode, // 'pending' | 'topay' | 'all'
@@ -33,6 +42,10 @@ export function ClaimsTable({
   onApprove,
   onReject,
   onPay,
+  onVoucher, // (claim) attach the payment voucher of an approved top-up
+  onSendBack, // (claim) a top-up claim whose reload receipt is not right
+  onPrintTopup, // (claim) print the approved top-up request
+  topupOf = () => null, // the top-up request of a claim ({ decided_by, decided_at })
   onRefresh,
   search = '',
   onSearch,
@@ -75,7 +88,7 @@ export function ClaimsTable({
 
   async function bulk(list) {
     // Mark paid opens its own window (documents + confirm)
-    if (mode !== 'pending') return onPay(list)
+    if (mode !== 'pending') return onPay(list.filter((c) => c.status === 'approved'))
     if (list.length > 1 && !window.confirm(`Approve ${list.length} claims (${money(total(list))})?`)) return
     await onApprove(list)
     setPicked(new Set())
@@ -153,7 +166,7 @@ export function ClaimsTable({
               <col style={{ width: '12%' }} />
               <col style={{ width: showStatus ? '16%' : '24%' }} />
               {showStatus && <col style={{ width: '21%' }} />}
-              <col style={{ width: 150 }} />
+              <col style={{ width: mode === 'pending' ? 150 : 220 }} />
             </colgroup>
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/80 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -177,6 +190,9 @@ export function ClaimsTable({
                 const approveHere = c.status === 'pending' && canApprove(c)
                 const payHere = !c.kind && c.status === 'approved' && canPay(c)
                 const topup = c.kind === 'topup'
+                // an approved top-up whose reload receipt is not in yet (its claim is a draft)
+                const waiting = !c.kind && isTopupDraft(c)
+                const tuReq = !c.kind && c.topup_request_id ? topupOf(c) : null
                 return (
                   <tr key={c.id} className={`h-16 align-middle hover:bg-slate-50/60 ${picked.has(c.id) ? 'bg-brand-light/30' : ''}`}>
                     <td className="py-3 text-center">
@@ -199,7 +215,7 @@ export function ClaimsTable({
                     </td>
                     <td className="px-3 py-2.5 text-right">
                       <span className="block font-semibold tabular-nums text-slate-900">{money(payableOf(c))}</span>
-                      {topup && <span className="text-xs font-medium text-sky-700">Top-up</span>}
+                      {(topup || c.topup_request_id) && <span className="text-xs font-medium text-sky-700">Top-up</span>}
                       {litres > 0 && <span className="text-xs tabular-nums text-slate-500">{num(litres, 2)} L</span>}
                     </td>
                     <td className="px-3 py-2.5">
@@ -235,10 +251,34 @@ export function ClaimsTable({
                     {showStatus && (
                       <td className="px-3 py-2.5">
                         <span className="inline-flex items-center gap-1.5">
-                          <StatusBadge status={c.status} />
-                          {c.status === 'paid' && <PaymentDocsButton docs={docs[c.id]} />}
+                          {waiting ? <span className="inline-flex items-center rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-semibold text-sky-800">Top-up approved</span> : <StatusBadge status={c.status} />}
+                          {!topup && <PaymentDocsButton docs={docs[c.id]} />}
                         </span>
-                        {topup ? <span className="mt-1 block pl-2 text-xs leading-snug text-slate-500">Fleet card top-up request</span> : <StatusLine claim={c} nameOf={nameOf} />}
+                        {topup ? (
+                          <span className="mt-1 block pl-2 text-xs leading-snug text-slate-500">Fleet card top-up request</span>
+                        ) : waiting ? (
+                          <span className="mt-1 block pl-2 text-xs leading-snug text-slate-500">
+                            {tuReq?.decided_at && (
+                              <span className="block">
+                                Approved by {nameOf(tuReq.decided_by)} <span className="whitespace-nowrap">on {dayTime(tuReq.decided_at)}</span>
+                              </span>
+                            )}
+                            {c.review_note ? (
+                              <span className="block font-semibold text-red-600" title={c.review_note}>
+                                Sent back to the requester: {c.review_note}
+                              </span>
+                            ) : (
+                              <span className={`block ${docs[c.id]?.length ? '' : 'font-semibold text-amber-700'}`}>
+                                {docs[c.id]?.length ? 'Voucher attached · waiting for the reload receipt' : 'Waiting for the payment voucher'}
+                              </span>
+                            )}
+                          </span>
+                        ) : (
+                          <>
+                            <StatusLine claim={c} nameOf={nameOf} />
+                            {c.topup_request_id && c.status === 'approved' && <span className="block pl-2 text-xs font-semibold leading-snug text-emerald-700">Reload receipt attached: check it</span>}
+                          </>
+                        )}
                       </td>
                     )}
                     <td className="px-3 py-2.5">
@@ -262,11 +302,36 @@ export function ClaimsTable({
                             type="button"
                             disabled={busy}
                             onClick={() => onPay([c])}
-                            className="flex h-9 items-center justify-center rounded-full bg-emerald-600 px-3 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
+                            className="flex h-9 items-center justify-center whitespace-nowrap rounded-full bg-emerald-600 px-3 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
                             title="Mark paid"
                           >
                             Mark paid
                           </button>
+                        )}
+                        {waiting && canPay(c) && onVoucher && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => onVoucher(c)}
+                            className="flex h-9 items-center justify-center whitespace-nowrap rounded-full bg-sky-600 px-3 text-xs font-semibold text-white shadow-sm hover:bg-sky-700 disabled:opacity-50"
+                            title="Attach the payment voucher"
+                          >
+                            {docs[c.id]?.length ? 'Add voucher' : 'Payment voucher'}
+                          </button>
+                        )}
+                        {payHere && c.topup_request_id && onSendBack && (
+                          <Tip label="Receipt not right: send back">
+                            <button type="button" disabled={busy} onClick={() => onSendBack(c)} className={`${round} border border-red-200 bg-white text-red-600 hover:bg-red-50`} aria-label={`Send back ${claimNo(c, 0)}`}>
+                              <IconX width={18} height={18} />
+                            </button>
+                          </Tip>
+                        )}
+                        {!topup && c.topup_request_id && onPrintTopup && (
+                          <Tip label="Print the top-up request">
+                            <button type="button" disabled={busy} onClick={() => onPrintTopup(c)} className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-brand" aria-label="Print the top-up request">
+                              <IconPrint width={18} height={18} />
+                            </button>
+                          </Tip>
                         )}
                         {topup ? (
                           <span className="h-9 w-9" aria-hidden="true" />
