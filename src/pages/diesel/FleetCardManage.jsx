@@ -7,6 +7,7 @@ import { FleetCardTile } from '../../components/diesel/FleetCardTile.jsx'
 import { Empty, ErrorBox, Loading } from '../../components/diesel/shared.jsx'
 import { StatementImportModal } from '../../components/diesel/StatementImport.jsx'
 import { NewTopupModal } from '../../components/diesel/TopupRequests.jsx'
+import { TopupListModal } from '../../components/diesel/TopupList.jsx'
 import { ReloadModal } from '../../components/diesel/CardModals.jsx'
 import { CARD_CHECKLIST, autoTopupCheck, cardBalances, cardLedger, checklistDone, lastImports, listCardData, listVehicles } from '../../lib/diesel.js'
 import { thisMonth } from '../../lib/format.js'
@@ -16,6 +17,8 @@ import { useCompany } from '../../lib/CompanyContext.jsx'
 // kept for their history and listed apart): every fleet card drawn as a small card (number, fuel
 // station, vehicle, status) with this month's litres against the subsidy
 // quota and the RM balance; click a card to open it. The dashed card with
+// The ▾ beside "Request top up" → "Show top up request list": every top up
+// request, with its status and who approved it (TopupList.jsx).
 // "+" starts a new fleet card. "Request top up" opens the New Top Up Request
 // pop-up; the requests are approved in Claims Approval → Pending approval.
 // Procurement (Fuel Manage role) also gets "Consolidate": the fleet cards of
@@ -49,6 +52,8 @@ export default function FleetCardManage() {
   const [imports, setImports] = useState(null) // statement import available (migration 20261212)
   const [importing, setImporting] = useState(false)
   const [asking, setAsking] = useState(false)
+  const [topupMenu, setTopupMenu] = useState(false) // the ▾ beside Request top up
+  const [listing, setListing] = useState(false) // the top up request list
   const [opening, setOpening] = useState(false) // Opening balance: the card's RM balance when Fuel Manage starts
   const [sent, setSent] = useState('')
 
@@ -162,10 +167,49 @@ export default function FleetCardManage() {
               </Button>
             )}
             {/* Only Procurement (and super admins) request top-ups */}
-            {access.procurement && (
-              <Button variant="secondary" onClick={() => setAsking(true)}>
-                <IconPlus width={18} height={18} /> Request top up
-              </Button>
+            {access.procurement ? (
+              <div className="relative inline-flex">
+                <Button variant="secondary" className="rounded-r-none" onClick={() => setAsking(true)}>
+                  <IconPlus width={18} height={18} /> Request top up
+                </Button>
+                <Button
+                  variant="secondary"
+                  className="-ml-px rounded-l-none px-2.5"
+                  onClick={() => setTopupMenu((o) => !o)}
+                  onBlur={() => setTimeout(() => setTopupMenu(false), 150)}
+                  aria-haspopup="menu"
+                  aria-expanded={topupMenu}
+                  aria-label="More about top up requests"
+                  title="More"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M6 9l6 6 6-6" />
+                  </svg>
+                </Button>
+                {topupMenu && (
+                  <div role="menu" className="absolute right-0 top-full z-30 mt-1 min-w-[230px] rounded-xl border border-slate-200 bg-white py-1 shadow-lg">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        setTopupMenu(false)
+                        setListing(true)
+                      }}
+                      className="flex w-full items-center px-4 py-2.5 text-left text-sm font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      Show top up request list
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              // approvers, card managers and Accounts do not request, but see the requests
+              (access.topupApprover || access.pay || access.can('cards', 'edit')) && (
+                <Button variant="secondary" onClick={() => setListing(true)}>
+                  Top up request list
+                </Button>
+              )
             )}
           </div>
         }
@@ -186,6 +230,7 @@ export default function FleetCardManage() {
           }}
         />
       )}
+      {listing && <TopupListModal companies={showAll ? [company, ...sisters] : [company]} onClose={() => setListing(false)} />}
       {asking && (
         <NewTopupModal
           company={company}

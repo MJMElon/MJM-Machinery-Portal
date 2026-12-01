@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useOutletContext, useSearchParams } from 'react-router-dom'
 import { Card } from '../../components/ui.jsx'
 import { Empty, ErrorBox, Loading } from '../../components/diesel/shared.jsx'
-import { decideTopup, isReload, payableLine, undoTopup, listCardData, listClaimLines, listClaims, listPaymentDocs, listPeople, listTopups, listVehicles, personLabel, reviewClaim, topupNo } from '../../lib/diesel.js'
+import { decideTopup, isReload, isTopupDraft, payableLine, sendBackTopupClaim, undoTopup, listCardData, listClaimLines, listClaims, listPaymentDocs, listPeople, listTopups, listVehicles, personLabel, reviewClaim, topupNo } from '../../lib/diesel.js'
+import { printTopupRequest } from '../../components/diesel/TopupPrint.js'
 import { money } from '../../lib/format.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import { claimNo } from './DieselClaims.jsx'
@@ -17,7 +18,11 @@ import { useNotice } from '../../components/Notice.jsx'
 //                     people I approve, and their fleet card top-up requests
 //                     (approving a top-up request puts a draft top-up claim
 //                     in the requester's My Claims: migration 20261218)
-//   To pay            approved claims, for accountants: mark paid
+//   To pay            approved claims, for accountants: mark paid. Every approved
+//                     fleet card top-up is here from the day it is approved: Accounts
+//                     attach the payment voucher first; the requester then tops up,
+//                     attaches the reload receipt and submits; Accounts check the
+//                     receipt and mark it paid, or send it back (migration 20270113)
 //   All claims        every claim I can see (accountants: the whole company)
 // ?tab=pending|topay|all opens that tab (the Fuel Manage task bar).
 // Same table on every claims tab (ClaimsTable.jsx). Approve / reject / mark
@@ -33,6 +38,8 @@ export default function ClaimReview() {
   const [busy, setBusy] = useState(false)
   const [rejecting, setRejecting] = useState(null) // claim
   const [paying, setPaying] = useState(null) // claims to mark paid
+  const [vouchering, setVouchering] = useState(null) // approved top-up (its draft claim) getting the payment voucher
+  const [sendingBack, setSendingBack] = useState(null) // top-up claim whose reload receipt is not right
   const [docs, setDocs] = useState({}) // payment documents by claim
   const navigate = useNavigate()
   const [status, setStatus] = useState('')
@@ -57,12 +64,12 @@ export default function ClaimReview() {
       const [c, p, t] = await Promise.all([
         claimsUser ? listClaims(company.id) : [],
         listPeople(company.id).catch(() => []),
-        topupApprover
+        topupApprover || accountant
           ? Promise.all([listTopups(company.id).catch(() => null), listCardData(company.id).catch(() => ({ cards: [] })), listVehicles(company.id).catch(() => [])])
           : null
       ])
       const [ls, ds] = c.length
-        ? await Promise.all([listClaimLines(company.id, { claimIds: c.map((x) => x.id) }).catch(() => []), listPaymentDocs(c.filter((x) => x.status === 'paid').map((x) => x.id)).catch(() => ({}))])
+        ? await Promise.all([listClaimLines(company.id, { claimIds: c.map((x) => x.id) }).catch(() => []), listPaymentDocs(c.filter((x) => x.status === 'paid' || x.topup_request_id).map((x) => x.id)).catch(() => ({}))])
         : [[], {}]
       setDocs(ds)
       setClaims(c)
@@ -75,7 +82,7 @@ export default function ClaimReview() {
     } finally {
       setLoading(false)
     }
-  }, [company.id, allowed, claimsUser, topupApprover])
+  }, [company.id, allowed, claimsUser, topupApprover, accountant])
 
   useEffect(() => {
     setLoading(true)
@@ -117,7 +124,9 @@ export default function ClaimReview() {
     (a.submitted_on || a.fill_date || '') < (b.submitted_on || b.fill_date || '') ? 1 : -1
   )
   const noOf = (c, i) => (c.kind === 'topup' ? topupNo(c.topup) : claimNo(c, i))
-  const toPay = sorted.filter((c) => c.status === 'approved' && canPay(c))
+  // To pay: approved claims, and approved top-ups still waiting for the voucher / the reload receipt
+  const toPay = sorted.filter((c) => (c.status === 'approved' || isTopupDraft(c)) && canPay(c))
+  const topupOf = (c) => tu.topups.find((r) => r.id === c.topup_request_id) || null
   const t = q.trim().toLowerCase()
   const all = sorted.filter((c) => (!status || c.status === status) && (!t || nameOf(c.claimant_id).toLowerCase().includes(t) || claimNo(c, 0).includes(t)))
   const rows = tab === 'pending' ? pending : tab === 'topay' ? toPay : all
@@ -180,6 +189,21 @@ export default function ClaimReview() {
     }
   }
 
+  async function sendBack(c, note) {
+    setBusy(true)
+    setError('')
+    try {
+      await sendBackTopupClaim(c.id, note)
+      notify(`Top-up claim ${noOf(c, 0)} sent back`, `${nameOf(c.claimant_id)} sees the reason in My Claims and can attach the right receipt.`, 'red')
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      await load()
+      setBusy(false)
+    }
+  }
+  const printRequest = (c) => printTopupRequest(company, c.topup_request_id).catch((e) => setError(e.message))
+
   const sum = (ls, f) => ls.filter(f).reduce((s, l) => s + Number(l.amount || 0), 0)
   const payableOf = (c) => {
     if (c.kind === 'topup') return c.amount
@@ -241,7 +265,11 @@ export default function ClaimReview() {
             canPay={canPay}
             onApprove={(list) => act(list, 'approved')}
             onReject={setRejecting}
-            onPay={setPaying}
+            onPay={(list) => list.length && setPaying(list)}
+            onVoucher={(c) => setVouchering(c)}
+            onSendBack={setSendingBack}
+            onPrintTopup={printRequest}
+            topupOf={topupOf}
             docs={docs}
             onRefresh={() => {
               setLoading(true)
@@ -251,13 +279,42 @@ export default function ClaimReview() {
             onSearch={setQ}
             statusFilter={status}
             onStatusFilter={setStatus}
-            empty={tab === 'pending' ? 'Nothing waiting for your approval.' : tab === 'topay' ? 'No approved claims waiting for payment.' : 'No claims found.'}
+            empty={tab === 'pending' ? 'Nothing waiting for your approval.' : tab === 'topay' ? 'Nothing waiting for payment.' : 'No claims found.'}
           />
         )}
       </Card>
 
       {paying && (
         <MarkPaidModal claims={paying} payableOf={payableOf} claimNo={claimNo} nameOf={nameOf} onPaid={(list) => act(list, 'paid')} onClose={() => setPaying(null)} />
+      )}
+
+      {vouchering && (
+        <MarkPaidModal
+          voucher
+          claims={[vouchering]}
+          payableOf={payableOf}
+          claimNo={claimNo}
+          nameOf={nameOf}
+          onPaid={async ([c]) => {
+            notify(`Payment voucher attached to top-up claim ${claimNo(c, 0)}`, `${nameOf(c.claimant_id)} sees it in My Claims.`, 'blue')
+            await load()
+          }}
+          onClose={() => setVouchering(null)}
+        />
+      )}
+
+      {sendingBack && (
+        <RejectModal
+          title={`Send back top-up claim ${claimNo(sendingBack, 0)}`}
+          action="Send back"
+          hint="What is not right with the reload receipt (the requester will see this)"
+          onClose={() => setSendingBack(null)}
+          onReject={(note) => {
+            const c = sendingBack
+            setSendingBack(null)
+            sendBack(c, note)
+          }}
+        />
       )}
 
       {rejecting && (

@@ -744,6 +744,27 @@ export async function topupDone(id, date) {
   if (error) throw friendly(error)
 }
 
+/** Everything the printed top-up request shows (the request + names, card no., vehicle); null before migration 20270113 or without access. */
+export async function topupPrintInfo(id) {
+  const { data, error } = await supabase.rpc('machinery_topup_print', { p_id: id })
+  if (error) {
+    if (['PGRST202', '42883'].includes(error.code)) throw new Error('Run the SQL migration 20270113 (top-up payment voucher) first.')
+    throw friendly(error)
+  }
+  return data || null
+}
+/** Accounts: the reload receipt of a top-up claim is not right → back to the requester (Draft) with the reason. */
+export async function sendBackTopupClaim(claimId, note) {
+  const { error } = await supabase.rpc('machinery_topup_claim_send_back', { p_claim: claimId, p_note: note })
+  if (error) {
+    if (['PGRST202', '42883'].includes(error.code)) throw new Error('Run the SQL migration 20270113 (top-up payment voucher) first.')
+    throw friendly(error)
+  }
+  notifyClaim(claimId)
+}
+/** A top-up claim still waiting for its reload receipt (a draft made when the top-up request was approved). */
+export const isTopupDraft = (c) => Boolean(c?.topup_request_id) && c.status === 'draft'
+
 export async function addReload(companyId, row) {
   const { error } = await supabase.from(DIESEL.reloads).insert({ company_id: companyId, ...row })
   if (error) throw friendly(error)

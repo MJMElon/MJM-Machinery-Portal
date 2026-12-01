@@ -5,7 +5,7 @@ import { Empty, F, inputCls } from './shared.jsx'
 import { MultiPick } from './MultiPick.jsx'
 import { TOPUP_STATUS, cancelTopup, cardBalances, cardLedger, decideTopup, listCardData, listVehicles, personLabel, requestTopup, topupDone, topupNo } from '../../lib/diesel.js'
 import { day, money, num, thisMonth, today } from '../../lib/format.js'
-import { printHtml } from '../../lib/printFrame.js'
+import { printTopup } from './TopupPrint.js'
 
 // Fleet card top-up requests.
 //   NewTopupModal      "New Top Up Request" pop-up (Fleet Card Manage): tick one
@@ -495,69 +495,4 @@ function DoneModal({ r, onClose, onDone }) {
       </div>
     </Modal>
   )
-}
-
-// ---- printout: the approved request, for the office --------------------------
-const GREEN = '#14532d'
-const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-
-function printTopup({ company, r, card, vById, who, balance }) {
-  const v = card?.vehicle_id ? vById.get(card.vehicle_id) : null
-  const contact = [company.phone && `Tel: ${company.phone}`, company.fax && `Fax: ${company.fax}`, company.email && `Email: ${company.email}`].filter(Boolean).join('    ')
-  const row = (k, val) => `<tr><td class="k">${esc(k)}</td><td>${val}</td></tr>`
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8" />
-<title>Fleet card top-up ${esc(topupNo(r))}</title>
-<style>
-@page { size: A4 portrait; margin: 0; }
-html, body { margin: 0; padding: 0; background: #fff; color: #111827; }
-body { font: 11.5px/1.5 "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-.wrap { padding: 16mm 18mm; }
-.head { text-align: center; padding-bottom: 10px; border-bottom: 2px solid ${GREEN}; }
-.head .name { font-size: 18px; font-weight: 700; }
-.head .line { color: #374151; margin-top: 2px; }
-.title { margin: 18px 0 14px; text-align: center; font-size: 15px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: ${GREEN}; }
-table.d { width: 100%; border-collapse: collapse; }
-table.d td { padding: 7px 8px; border-bottom: 1px solid #e5e7eb; vertical-align: top; }
-table.d td.k { width: 34%; font-weight: 700; background: #f6f8f7; }
-.amt { font-size: 16px; font-weight: 700; color: ${GREEN}; }
-.status { display: inline-block; padding: 2px 10px; border-radius: 999px; background: #dcfce7; color: #166534; font-weight: 700; }
-.sign { width: 100%; margin-top: 48px; border-collapse: collapse; }
-.sign td { width: 33.33%; padding-right: 16px; vertical-align: top; }
-.sign .label { font-weight: 700; }
-.sign .space { height: 48px; }
-.sign .ln { border-bottom: 1px solid #111827; width: 88%; padding-bottom: 3px; min-height: 15px; }
-.sign .role { padding-top: 4px; color: #374151; }
-.foot { margin-top: 26px; color: #6b7280; font-size: 10px; }
-</style></head><body><div class="wrap">
-  <div class="head">
-    <div class="name">${esc(company.name)}</div>
-    ${company.registration_no ? `<div class="line">${esc(company.registration_no)}</div>` : ''}
-    ${company.address ? `<div class="line">${esc(company.address)}</div>` : ''}
-    ${contact ? `<div class="line">${esc(contact)}</div>` : ''}
-  </div>
-  <div class="title">Fleet card top-up request</div>
-  <table class="d">
-    ${row('Request no.', `<b>${esc(topupNo(r))}</b>`)}
-    ${row('Request date', esc(day(r.requested_at.slice(0, 10))))}
-    ${row('Fleet card no.', `<b>${esc(card?.card_no || '—')}</b>${card?.provider ? ` · ${esc(card.provider)}` : ''}`)}
-    ${row('Vehicle', esc(v ? v.reg_no || v.name : '—'))}
-    ${balance ? row('Card balance (system, when printed)', esc(money(balance[r.card_id] || 0))) : ''}
-    ${row('Top-up amount', `<span class="amt">${esc(money(r.amount))}</span>`)}
-    ${r.needed_by ? row('Needed by', esc(day(r.needed_by))) : ''}
-    ${row('Reason', esc(r.reason || '—'))}
-    ${row('Requested by', esc(who(r.requested_by)))}
-    ${row('Status', `<span class="status">${esc(TOPUP_STATUS[r.status]?.label || r.status)}</span>`)}
-    ${row('Approved by', `${esc(who(r.decided_by))}${r.decided_at ? ` on ${esc(day(r.decided_at.slice(0, 10)))}` : ''}`)}
-    ${r.decision_note ? row('Approver note', esc(r.decision_note)) : ''}
-    ${r.topped_up_on ? row('Topped up on', esc(day(r.topped_up_on))) : ''}
-  </table>
-  <table class="sign">
-    <tr><td class="label">Requested By:</td><td class="label">Approved By:</td><td class="label">Topped Up By:</td></tr>
-    <tr><td class="space"></td><td class="space"></td><td class="space"></td></tr>
-    <tr><td><div class="ln">${esc(who(r.requested_by))}</div></td><td><div class="ln">${esc(who(r.decided_by))}</div></td><td><div class="ln"></div></td></tr>
-    <tr><td class="role">Requester</td><td class="role">Approver</td><td class="role">Account Department</td></tr>
-  </table>
-  <p class="foot">After the top-up, the reload is claimed on a fuel claim (Fuel Claims → Fleet card reload). Printed ${esc(day(today()))}.</p>
-</div></body></html>`
-  return printHtml(html)
 }

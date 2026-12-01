@@ -4,9 +4,10 @@ import { IconPaperclip, IconTrash } from '../icons.jsx'
 import { addPaymentDoc, paymentDocUrl } from '../../lib/diesel.js'
 import { money } from '../../lib/format.js'
 
-// Payment documents of a paid fuel claim (the accountant's bank slip,
-// transfer screenshot or PDF). MarkPaidModal: the accountant attaches them
-// while marking claims paid. PaymentDocsButton: the paper-clip next to
+// Payment documents of a fuel claim (the accountant's bank slip, transfer
+// screenshot or PDF; for a fleet card top-up: the payment voucher, attached
+// before the reload receipt). MarkPaidModal: the accountant attaches them
+// while marking claims paid, or (voucher) only attaches them. PaymentDocsButton: the paper-clip next to
 // "Paid" that shows them (claimant, approvers, accountants).
 
 const isPdf = (d) => /\.pdf$/i.test(d.path || '')
@@ -84,8 +85,10 @@ function DocsModal({ docs, onClose }) {
  * Mark claims paid: attach the payment documents (optional, pictures or PDF),
  * then the claims turn Paid. Several claims at once get the same documents.
  * onPaid(claims) marks them paid after the upload.
+ * voucher: only attach the payment voucher of an approved top-up (the claim is not
+ * marked paid yet: that comes after the requester attaches the reload receipt).
  */
-export function MarkPaidModal({ claims, payableOf, claimNo, nameOf, onPaid, onClose }) {
+export function MarkPaidModal({ claims, payableOf, claimNo, nameOf, onPaid, onClose, voucher = false }) {
   const [files, setFiles] = useState([])
   const [over, setOver] = useState(false) // a file is dragged over the drop area
   const [busy, setBusy] = useState(false)
@@ -114,7 +117,12 @@ export function MarkPaidModal({ claims, payableOf, claimNo, nameOf, onPaid, onCl
   }
 
   return (
-    <Modal open onClose={busy ? () => {} : onClose} title={claims.length === 1 ? `Mark claim ${claimNo(claims[0], 0)} paid` : `Mark ${claims.length} claims paid`} wide>
+    <Modal
+      open
+      onClose={busy ? () => {} : onClose}
+      title={voucher ? `Payment voucher: top-up claim ${claimNo(claims[0], 0)}` : claims.length === 1 ? `Mark claim ${claimNo(claims[0], 0)} paid` : `Mark ${claims.length} claims paid`}
+      wide
+    >
       <div className="mb-4 rounded-xl bg-slate-50 px-4 py-3 text-sm">
         {claims.length === 1 ? (
           <p>
@@ -127,7 +135,12 @@ export function MarkPaidModal({ claims, payableOf, claimNo, nameOf, onPaid, onCl
         )}
       </div>
 
-      <p className="mb-2 text-sm font-semibold text-slate-700">Payment documents</p>
+      {voucher && (
+        <p className="mb-3 text-sm text-slate-600">
+          Attach the payment voucher. The requester sees it in My Claims, tops up the card and attaches the reload receipt; then you check the receipt and mark the claim paid.
+        </p>
+      )}
+      <p className="mb-2 text-sm font-semibold text-slate-700">{voucher ? 'Payment voucher' : 'Payment documents'}</p>
       {/* a drop area (not a <button>: some browsers do not let files drop on a button) */}
       <div
         role="button"
@@ -151,7 +164,7 @@ export function MarkPaidModal({ claims, payableOf, claimNo, nameOf, onPaid, onCl
         }`}
       >
         <IconPaperclip width={22} height={22} />
-        <span className="font-semibold">{over ? 'Drop the files here' : 'Drag & drop the bank slip / payment proof here'}</span>
+        <span className="font-semibold">{over ? 'Drop the files here' : voucher ? 'Drag & drop the payment voucher here' : 'Drag & drop the bank slip / payment proof here'}</span>
         <span className="text-xs text-slate-400">or click to choose · pictures or PDF, up to 5 files</span>
       </div>
       <input ref={input} type="file" accept="image/*,application/pdf" multiple hidden onChange={(e) => (add(e.target.files), (e.target.value = ''))} />
@@ -176,8 +189,8 @@ export function MarkPaidModal({ claims, payableOf, claimNo, nameOf, onPaid, onCl
         <Button variant="secondary" disabled={busy} onClick={onClose}>
           Cancel
         </Button>
-        <Button disabled={busy} onClick={save}>
-          {busy ? 'Saving…' : files.length ? 'Mark paid' : 'Mark paid without document'}
+        <Button disabled={busy || (voucher && files.length === 0)} onClick={save}>
+          {busy ? 'Saving…' : voucher ? 'Attach voucher' : files.length ? 'Mark paid' : 'Mark paid without document'}
         </Button>
       </div>
     </Modal>

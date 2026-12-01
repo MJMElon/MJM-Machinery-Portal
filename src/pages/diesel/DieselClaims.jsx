@@ -5,8 +5,10 @@ import { Button, Card, Modal } from '../../components/ui.jsx'
 import { IconBell, IconClock, IconPencil, IconPlus, IconPrint, IconSend, IconTrash } from '../../components/icons.jsx'
 import { Empty, ErrorBox, Loading, StatusBadge } from '../../components/diesel/shared.jsx'
 import { FuelDashboard } from '../../components/diesel/FuelDashboard.jsx'
-import { CLAIM_STATUS, cancelTopup, deleteClaim, listTopups, topupNo, isReload, listClaimCards, listClaimLines, listClaims, listPaymentDocs, listPeople, listClaimVehicles, notifyClaim, personLabel, remindApprovers, removeReceipt, setClaimStatus } from '../../lib/diesel.js'
+import { CLAIM_STATUS, cancelTopup, deleteClaim, listTopups, topupNo, isReload, isTopupDraft, topupPrintInfo, listClaimCards, listClaimLines, listClaims, listPaymentDocs, listPeople, listClaimVehicles, notifyClaim, personLabel, remindApprovers, removeReceipt, setClaimStatus } from '../../lib/diesel.js'
 import { printClaim } from '../../components/diesel/ClaimPrint.js'
+import { printTopupRequest } from '../../components/diesel/TopupPrint.js'
+import { dayTime } from '../../components/diesel/ClaimsTable.jsx'
 import { PaymentDocsButton } from '../../components/diesel/PaymentDocs.jsx'
 import { day, money, num } from '../../lib/format.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
@@ -26,6 +28,11 @@ export const draftDaysLeft = (c) => DRAFT_DAYS - Math.floor((Date.now() - Date.p
 // list (No. · Date · Status · Description · amounts · Action), latest first — always the
 // person's OWN claims only. Reviewers reach other people's claims through the
 // separate "Claims Approval" page.
+// A fleet card top-up (migration 20270113): once the request is approved its
+// claim is a draft here, "Top-up approved": Print gives the approved request
+// (who approved it, date and time) for Accounts to pay; the paper-clip shows
+// the payment voucher Accounts attached; after topping up, the reload receipt
+// is attached and the claim submitted, for Accounts to check and mark paid.
 export default function DieselClaims() {
   const { company, access } = useOutletContext()
   const { user, isSuperAdmin } = useAuth()
@@ -43,6 +50,7 @@ export default function DieselClaims() {
   const [docs, setDocs] = useState({}) // payment documents of paid claims
   const [why, setWhy] = useState(null) // rejected claim whose reason is shown
   const [topups, setTopups] = useState([]) // my fleet card top-up requests waiting for approval
+  const [tuInfo, setTuInfo] = useState({}) // approved top-up request of a draft top-up claim, by request id (approved by, when)
 
   const load = useCallback(async () => {
     try {
@@ -73,7 +81,11 @@ export default function DieselClaims() {
         c = c.filter((x) => !gone.has(x.id) && !(x.status === 'draft' && !x.topup_request_id && draftDaysLeft(x) <= 0))
         ls = ls.filter((l) => !gone.has(l.claim_id))
       }
-      setDocs(await listPaymentDocs(c.filter((x) => x.status === 'paid').map((x) => x.id)).catch(() => ({})))
+      setDocs(await listPaymentDocs(c.filter((x) => x.status === 'paid' || x.topup_request_id).map((x) => x.id)).catch(() => ({})))
+      // who approved the top-up requests whose claims are still drafts, and when
+      const waiting = c.filter(isTopupDraft)
+      const infos = await Promise.all(waiting.map((x) => topupPrintInfo(x.topup_request_id).catch(() => null)))
+      setTuInfo(Object.fromEntries(waiting.map((x, i) => [x.topup_request_id, infos[i]]).filter(([, v]) => v)))
       setClaims(c)
       setLines(ls)
       setVehicles(v)
@@ -167,7 +179,9 @@ export default function DieselClaims() {
     setBusyId(c.id)
     setError('')
     try {
-      await printClaim({ company, claim: c, lines: linesOf(c.id), vehicles, cards, claimantName: user.fullName || user.email, companies })
+      // an approved top-up not claimed yet: the approved request, for Accounts to pay
+      if (isTopupDraft(c)) await printTopupRequest(company, c.topup_request_id)
+      else await printClaim({ company, claim: c, lines: linesOf(c.id), vehicles, cards, claimantName: user.fullName || user.email, companies })
     } catch (e) {
       setError(e.message)
     } finally {
@@ -186,7 +200,12 @@ export default function DieselClaims() {
       setError(`Claim ${claimNo(c, 0)} is not complete yet: fill in every row, then Submit claim.`)
       return navigate(`/diesel/claims/${c.id}/edit`)
     }
-    if (!window.confirm(`Submit claim ${claimNo(c, 0)} for approval?`)) return
+    // a top-up claim is submitted with its reload receipt (Accounts check it, then mark it paid)
+    if (c.topup_request_id && !ls.some((l) => isReload(l) && l.receipt_path)) {
+      setError(`Top-up claim ${claimNo(c, 0)}: attach the reload receipt first, then Submit claim.`)
+      return navigate(`/diesel/claims/${c.id}/edit`)
+    }
+    if (!window.confirm(c.topup_request_id ? `Submit top-up claim ${claimNo(c, 0)} with the reload receipt? Accounts will check the receipt and mark it paid.` : `Submit claim ${claimNo(c, 0)} for approval?`)) return
     setBusyId(c.id)
     setError('')
     try {
@@ -225,7 +244,10 @@ export default function DieselClaims() {
   const canEdit = (c) => ['pending', 'draft'].includes(c.status) && c.claimant_id === user.id && access.can('claims', 'edit')
   // Approved (pending for reimbursement) and paid claims are never deleted, not even by a super admin
   const canDelete = (c) =>
-    !['approved', 'paid'].includes(c.status) && ((['pending', 'draft'].includes(c.status) && c.claimant_id === user.id && access.can('claims', 'delete')) || isSuperAdmin)
+    !['approved', 'paid'].includes(c.status) &&
+    // a claim with a payment voucher from Accounts is kept
+    (isSuperAdmin || !docs[c.id]?.length) &&
+    ((['pending', 'draft'].includes(c.status) && c.claimant_id === user.id && access.can('claims', 'delete')) || isSuperAdmin)
 
   return (
     <div className="space-y-5">
@@ -348,11 +370,13 @@ export default function DieselClaims() {
                             <button type="button" onClick={() => setWhy(c)} title="Click to see why it was rejected" className="cursor-pointer rounded-full hover:opacity-80">
                               <StatusBadge status={c.status} />
                             </button>
+                          ) : isTopupDraft(c) ? (
+                            <span className="inline-flex items-center rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-semibold text-sky-800">Top-up approved</span>
                           ) : (
                             <StatusBadge status={c.status} />
                           )}
                           {c.status === 'draft' && <DraftCountdown claim={c} />}
-                          {c.status === 'paid' && <PaymentDocsButton docs={docs[c.id]} />}
+                          <PaymentDocsButton docs={docs[c.id]} />
                         </span>
                       </td>
                       <td className="px-3 py-3 align-middle">
@@ -362,6 +386,23 @@ export default function DieselClaims() {
                           <span className="whitespace-nowrap text-emerald-700">Subsidy fuel claim: {sub.n}</span>
                           {reload.n > 0 && <span className="whitespace-nowrap text-sky-700">Fleet card reload: {reload.n}</span>}
                         </Link>
+                        {isTopupDraft(c) && (
+                          <span className="mt-0.5 block text-xs leading-snug text-slate-500">
+                            {tuInfo[c.topup_request_id]?.decided_at && (
+                              <span className="block">
+                                Top-up request approved by {tuInfo[c.topup_request_id].decided_by_name || '—'} on {dayTime(tuInfo[c.topup_request_id].decided_at)}
+                              </span>
+                            )}
+                            {c.review_note && <span className="block font-semibold text-red-600">Sent back by Accounts: {c.review_note}</span>}
+                            <span className="block">
+                              {c.review_note
+                                ? 'Attach the right reload receipt (Edit) and submit again.'
+                                : docs[c.id]?.length
+                                  ? 'Payment voucher attached. After topping up, attach the reload receipt (Edit) and submit.'
+                                  : 'Print it for Accounts to make the payment.'}
+                            </span>
+                          </span>
+                        )}
                       </td>
                       <td className="px-3 py-3 text-right tabular-nums align-middle">{num(cash.litres + sub.litres, 2)} L</td>
                       <td className="px-3 py-3 text-right tabular-nums align-middle">{money(cash.amount + sub.amount)}</td>
@@ -371,7 +412,12 @@ export default function DieselClaims() {
                           <ActionButton onClick={c.status === 'pending' ? () => remind(c) : null} label="Remind approver to approve" Icon={IconBell} disabled={busyId === c.id} />
                           <ActionButton to={canEdit(c) ? `/diesel/claims/${c.id}/edit` : null} label="Edit" Icon={IconPencil} />
                           <ActionButton onClick={c.status === 'draft' && canEdit(c) ? () => submit(c) : null} label="Submit claim" Icon={IconSend} disabled={busyId === c.id} />
-                          <ActionButton onClick={!['draft', 'rejected'].includes(c.status) ? () => print(c) : null} label="Print" Icon={IconPrint} disabled={busyId === c.id} />
+                          <ActionButton
+                            onClick={!['draft', 'rejected'].includes(c.status) || isTopupDraft(c) ? () => print(c) : null}
+                            label={isTopupDraft(c) ? 'Print the approved top-up request (for Accounts)' : 'Print'}
+                            Icon={IconPrint}
+                            disabled={busyId === c.id}
+                          />
                           <ActionButton onClick={canDelete(c) ? () => remove(c) : null} label="Delete" Icon={IconTrash} danger disabled={busyId === c.id} />
                         </div>
                       </td>
