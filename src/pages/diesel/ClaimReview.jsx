@@ -23,7 +23,8 @@ import { useNotice } from '../../components/Notice.jsx'
 //                     attach the payment voucher first; the requester then tops up,
 //                     attaches the reload receipt and submits; Accounts check the
 //                     receipt and mark it paid, or send it back (migration 20270113)
-//   All claims        every claim I can see (accountants: the whole company)
+//   All claims        accountants: every submitted claim of the company; an approver:
+//                     only the claims of the people they approve
 // ?tab=pending|topay|all opens that tab (the Fuel Manage task bar).
 // Same table on every claims tab (ClaimsTable.jsx). Approve / reject / mark
 // paid right in the row, or several at once from the toolbar.
@@ -128,7 +129,10 @@ export default function ClaimReview() {
   const toPay = sorted.filter((c) => (c.status === 'approved' || isTopupDraft(c)) && canPay(c))
   const topupOf = (c) => tu.topups.find((r) => r.id === c.topup_request_id) || null
   const t = q.trim().toLowerCase()
-  const all = sorted.filter((c) => (!status || c.status === status) && (!t || nameOf(c.claimant_id).toLowerCase().includes(t) || claimNo(c, 0).includes(t)))
+  // All claims: accountants (and super admins) the whole company; an approver only the claims of
+  // the people they approve — also when their other rights (Reports) let them read more.
+  const inMyList = (c) => accountant || isSuperAdmin || access.approves(c.claimant_id)
+  const all = sorted.filter((c) => inMyList(c) && (!status || c.status === status) && (!t || nameOf(c.claimant_id).toLowerCase().includes(t) || claimNo(c, 0).includes(t)))
   const rows = tab === 'pending' ? pending : tab === 'topay' ? toPay : all
 
   // Small notice at the top right after approve / reject / mark paid (counts down, then goes)
