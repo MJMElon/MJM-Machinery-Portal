@@ -3,7 +3,7 @@ import { useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import PageHeader from '../../components/PageHeader.jsx'
 import { ErrorBox, Loading } from '../../components/diesel/shared.jsx'
 import { ClaimForm } from '../../components/diesel/ClaimForm.jsx'
-import { getClaim, getClaimLines, listClaimCards, listVehicles } from '../../lib/diesel.js'
+import { getClaim, getClaimLines, listClaimCards, listClaimVehicles } from '../../lib/diesel.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import { claimNo } from './DieselClaims.jsx'
 
@@ -22,7 +22,7 @@ export default function ClaimEdit() {
   useEffect(() => {
     let active = true
     // Fleet cards are optional (older database without them: no reload rows, nothing else changes)
-    Promise.all([listVehicles(company.id), id ? getClaim(id) : null, id ? getClaimLines(id) : [], listClaimCards(company.id).catch(() => [])])
+    Promise.all([listClaimVehicles(company.id), id ? getClaim(id) : null, id ? getClaimLines(id) : [], listClaimCards(company.id).catch(() => [])])
       .then(([v, c, ls, cs]) => {
         if (!active) return
         if (id && !c) setError('Claim not found.')

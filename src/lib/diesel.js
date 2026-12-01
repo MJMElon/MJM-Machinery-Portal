@@ -38,7 +38,11 @@ export const CARD_STATUS = {
 
 // Vehicles and machines are one list (Machinery Manage → Machinery Profile).
 export const vehicleLabel = (v) =>
-  v ? v.name + (v.reg_no && v.reg_no.trim().toUpperCase() !== String(v.name).trim().toUpperCase() ? ' · ' + v.reg_no : '') : '—'
+  v
+    ? v.name +
+      (v.reg_no && v.reg_no.trim().toUpperCase() !== String(v.name).trim().toUpperCase() ? ' · ' + v.reg_no : '') +
+      (v.other_company && v.company_name ? ` (${v.company_name})` : '') // a vehicle of another company: its company in brackets
+    : '—'
 export const MACHINES = 'machinery_machines'
 export const personLabel = (p) => (p ? p.full_name || p.email : '—')
 
@@ -96,6 +100,27 @@ export async function listVehicles(companyId) {
   // Before the vehicles migration these columns do not exist: treat every machine as an active vehicle.
   return (data || []).map((m) => ({ ...m, is_active: m.is_active !== false, kpdn_subsidy: Boolean(m.kpdn_subsidy) }))
 }
+
+const otherVehicle = (m) => ({ ...m, is_active: m.is_active !== false, kpdn_subsidy: Boolean(m.kpdn_subsidy), other_company: true })
+
+/** The company's vehicles plus vehicles of other companies used on its fuel claims (flagged other_company). */
+export async function listClaimVehicles(companyId) {
+  const own = await listVehicles(companyId)
+  const { data, error } = await supabase.rpc('machinery_claim_other_vehicles', { p_company: companyId })
+  if (error) return own // database without migration 20270112: only the company's own vehicles
+  const have = new Set(own.map((v) => v.id))
+  return [...own, ...(data || []).filter((m) => !have.has(m.id)).map(otherVehicle)]
+}
+
+/** Fuel claim search: vehicles of OTHER companies (where I have Fuel Manage access) by vehicle no. */
+export async function findOtherVehicles(companyId, term) {
+  const { data, error } = await supabase.rpc('machinery_fuel_find_vehicles', { p_company: companyId, p_term: term })
+  if (error) return []
+  return (data || []).map(otherVehicle)
+}
+
+// Vehicle no. as it is matched: lower case, no spaces / dashes ("WXY 1234" = "wxy1234")
+export const regKey = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '')
 
 // ---- cash claims -------------------------------------------------------------
 

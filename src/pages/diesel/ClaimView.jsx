@@ -16,7 +16,7 @@ import {
   linePrice,
   listClaimCards,
   listPeople,
-  listVehicles,
+  listClaimVehicles,
   openReceipt,
   personLabel,
   receiptUrl,
@@ -61,7 +61,7 @@ export default function ClaimView() {
 
   const load = useCallback(async () => {
     try {
-      const [c, ls, v, p, cs] = await Promise.all([getClaim(id), getClaimLines(id), listVehicles(company.id), listPeople(company.id).catch(() => []), listClaimCards(company.id).catch(() => [])])
+      const [c, ls, v, p, cs] = await Promise.all([getClaim(id), getClaimLines(id), listClaimVehicles(company.id), listPeople(company.id).catch(() => []), listClaimCards(company.id).catch(() => [])])
       if (!c) throw new Error('Claim not found (or you have no access to it).')
       setDocs(c.status === 'paid' ? (await listPaymentDocs([c.id]).catch(() => ({})))[c.id] || [] : [])
       setClaim(c)

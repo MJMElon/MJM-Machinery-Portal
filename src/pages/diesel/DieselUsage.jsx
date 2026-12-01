@@ -19,7 +19,7 @@ import {
   listFuelLimits,
   listFuelRecords,
   listPeople,
-  listVehicles,
+  listClaimVehicles,
   personLabel,
   receiptUrls,
   saveDieselPrice,
@@ -133,7 +133,7 @@ export default function DieselUsage() {
   const load = useCallback(async () => {
     try {
       const [v, claims, lines, cardData, p, records, locs, priceList, limitRows] = await Promise.all([
-        listVehicles(company.id),
+        listClaimVehicles(company.id),
         listClaims(company.id),
         listClaimLines(company.id).catch(() => []),
         listCardData(company.id),

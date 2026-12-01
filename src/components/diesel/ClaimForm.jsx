@@ -9,7 +9,9 @@ import {
   cardLabel,
   compressReceipt,
   createClaimWithLines,
+  findOtherVehicles,
   getTopup,
+  regKey,
   topupNo,
   notifyClaim,
   isReload,
@@ -83,7 +85,7 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
   const usable = useMemo(
     () =>
       vehicles
-        .filter((v) => (inUse(v) && (drives(v) || v.general_use)) || initialLines?.some((l) => l.vehicle_id === v.id))
+        .filter((v) => (!v.other_company && inUse(v) && (drives(v) || v.general_use)) || initialLines?.some((l) => l.vehicle_id === v.id))
         .sort((a, b) => Number(drives(b)) - Number(drives(a))),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [vehicles, initialLines, user.id]
@@ -140,10 +142,16 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
   const topupOk = !topup || Boolean(topupRow && sameAmount(topupRow.amount, topup.amount))
   const fileInput = useRef(null)
   // every vehicle of the company (a receipt can be for someone else's car, found with the search)
-  const vById = useMemo(() => Object.fromEntries(vehicles.map((v) => [v.id, v])), [vehicles])
+  // + vehicles of other companies picked with the search (only those where I have Fuel Manage access)
+  const [found, setFound] = useState({})
+  const vById = useMemo(() => Object.fromEntries([...vehicles, ...Object.values(found)].map((v) => [v.id, v])), [vehicles, found])
   // anyone else's vehicle (also one already on this claim): found with the search
   const others = useMemo(
-    () => vehicles.filter((v) => !drives(v) && !v.general_use && (inUse(v) || initialLines?.some((l) => l.vehicle_id === v.id))),
+    () =>
+      vehicles.filter((v) => {
+        const onClaim = initialLines?.some((l) => l.vehicle_id === v.id)
+        return !drives(v) && !v.general_use && (v.other_company ? onClaim : inUse(v) || onClaim)
+      }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [vehicles, initialLines, user.id]
   )
@@ -185,10 +193,11 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
   }
   // The vehicle box also lists the fleet cards: picking one makes the row a reload.
   const RELOAD_DESC = 'Fleet card reload'
-  const setVehicle = (l, value) => {
+  const setVehicle = (l, value, picked) => {
     if (value.startsWith('card:'))
       return update(l.key, { line_kind: 'reload', card_id: value.slice(5), vehicle_id: '', litres: '', unit_price: '', payment: 'cash', subsidised: false, description: RELOAD_DESC })
-    const v = vById[value]
+    if (picked?.other_company) setFound((f) => ({ ...f, [picked.id]: picked }))
+    const v = vById[value] || picked
     const generic = l.description === 'Diesel' || l.description === 'Petrol' || l.description === RELOAD_DESC || !l.description
     update(l.key, { line_kind: 'fill', card_id: '', vehicle_id: value, ...(generic ? { description: fuelWord(v) } : {}) })
   }
@@ -428,7 +437,8 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
                     <td className="px-2 py-3">
                       <VehiclePick
                         value={vehicleValue(l)}
-                        onChange={(v) => setVehicle(l, v)}
+                        onChange={(v, picked) => setVehicle(l, v, picked)}
+                        companyId={company.id}
                         mine={usable.filter(drives)}
                         general={usable.filter((v) => !drives(v) && v.general_use)}
                         others={others}
@@ -593,14 +603,17 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
 }
 
 // Ref No. of a receipt, two tabs:
-//   Vehicle     my own vehicles and the general-use cars; anyone else's vehicle is
-//               found by typing its reg. no. (e.g. fuel bought for a colleague
-//               driving another person's car)
+//   Vehicle     my own vehicles and the general-use cars of this company; anyone
+//               else's vehicle is found by typing its vehicle no. (e.g. fuel bought
+//               for a colleague driving another person's car), also vehicles of the
+//               other companies where I have Fuel Manage access. The search matches
+//               the vehicle no. only (spaces / dashes ignored).
 //   Fleet card  the fleet cards, to reload one
-function VehiclePick({ value, onChange, mine, general, others, cards, vById, className }) {
+function VehiclePick({ value, onChange, mine, general, others, cards, vById, companyId, className }) {
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState('vehicle')
   const [q, setQ] = useState('')
+  const [remote, setRemote] = useState({ key: '', list: [] }) // other companies' vehicles found for this vehicle no.
   const [pos, setPos] = useState(null)
   const btn = useRef(null)
   const box = useRef(null)
@@ -630,12 +643,33 @@ function VehiclePick({ value, onChange, mine, general, others, cards, vById, cla
     setTab(isCard ? 'card' : 'vehicle')
     setOpen(true)
   }
-  const pick = (v) => {
-    onChange(v)
+  const pick = (v, picked) => {
+    onChange(v, picked)
     setOpen(false)
   }
   const term = q.trim().toLowerCase()
-  const hit = (v) => !term || [v.reg_no, v.name, v.brand, v.model, v.machine_type].filter(Boolean).join(' ').toLowerCase().includes(term)
+  const key = regKey(q)
+  const hit = (v) => !key || regKey(v.reg_no).includes(key)
+  // Other companies: asked from the database a moment after typing stops (2+ characters)
+  const searchOther = open && tab === 'vehicle' && key.length >= 2 && Boolean(companyId)
+  useEffect(() => {
+    if (!searchOther) return
+    let live = true
+    const t = setTimeout(() => findOtherVehicles(companyId, key).then((list) => live && setRemote({ key, list })), 250)
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
+  }, [searchOther, companyId, key])
+  const localIds = new Set([...mine, ...general, ...others].map((v) => v.id))
+  const otherCos = []
+  for (const v of searchOther && remote.key === key ? remote.list : []) {
+    if (localIds.has(v.id)) continue
+    const title = `Other company · ${v.company_name || ''}`
+    const g = otherCos.find((x) => x[0] === title)
+    if (g) g[1].push(v)
+    else otherCos.push([title, [v]])
+  }
   const card = isCard ? cards.find((c) => `card:${c.id}` === value) : null
   const label = card ? `Reload · ${cardLabel(card)}` : value && vById[value] ? vehicleLabel(vById[value]) : '— None —'
   const groups =
@@ -643,15 +677,15 @@ function VehiclePick({ value, onChange, mine, general, others, cards, vById, cla
       ? [
           ['My car', mine.filter(hit)],
           ['General car', general.filter(hit)],
-          // other people's vehicles only when a reg. no. is typed
-          ...(term ? [['Other vehicles', others.filter(hit)]] : [])
+          // other people's vehicles only when a vehicle no. is typed; then other companies
+          ...(key ? [['Other vehicles', others.filter(hit)], ...otherCos] : [])
         ]
       : [['Fleet card', cards.filter((c) => !term || cardLabel(c).toLowerCase().includes(term))]]
-  const item = (val, text, on) => (
+  const item = (val, text, on, v) => (
     <button
       key={val || 'none'}
       type="button"
-      onClick={() => pick(val)}
+      onClick={() => pick(val, v)}
       className={`block w-full truncate rounded-lg px-2.5 py-1.5 text-left text-sm ${on ? 'bg-brand/10 font-semibold text-brand-dark' : 'text-slate-700 hover:bg-slate-100'}`}
     >
       {text}
@@ -682,18 +716,19 @@ function VehiclePick({ value, onChange, mine, general, others, cards, vById, cla
             {tabBtn('vehicle', 'Vehicle')}
             {cards.length > 0 && tabBtn('card', 'Fleet card')}
           </div>
-          <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={tab === 'vehicle' ? 'Key in reg. no. to find others' : 'Search card no.'} className={`${inputCls} mb-1.5 h-9 w-full px-2.5 text-sm`} />
+          <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={tab === 'vehicle' ? 'Key in vehicle no. to find others' : 'Search card no.'} className={`${inputCls} mb-1.5 h-9 w-full px-2.5 text-sm`} />
           {/* same height on both tabs (the window does not shrink on Fleet card) */}
           <div className="h-64 overflow-y-auto">
             {groups.map(([title, vs]) =>
               vs.length ? (
                 <div key={title} className="mt-1">
                   <p className="px-2.5 pt-1 pb-0.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{title}</p>
-                  {tab === 'vehicle' ? vs.map((v) => item(v.id, vehicleLabel(v), v.id === value)) : vs.map((c) => item(`card:${c.id}`, `Reload · ${cardLabel(c)}`, `card:${c.id}` === value))}
+                  {tab === 'vehicle' ? vs.map((v) => item(v.id, vehicleLabel(v), v.id === value, v)) : vs.map((c) => item(`card:${c.id}`, `Reload · ${cardLabel(c)}`, `card:${c.id}` === value))}
                 </div>
               ) : null
             )}
-            {nothing && <p className="px-2.5 py-3 text-sm text-slate-400">{tab === 'vehicle' ? 'No vehicle found.' : 'No fleet card found.'}</p>}
+            {searchOther && remote.key !== key && <p className="px-2.5 py-2 text-xs text-slate-400">Searching other companies…</p>}
+            {nothing && !(searchOther && remote.key !== key) && <p className="px-2.5 py-3 text-sm text-slate-400">{tab === 'vehicle' ? 'No vehicle found.' : 'No fleet card found.'}</p>}
           </div>
         </div>
       )}

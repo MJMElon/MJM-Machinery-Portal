@@ -5,7 +5,7 @@ import { Button, Card, Modal } from '../../components/ui.jsx'
 import { IconBell, IconClock, IconPencil, IconPlus, IconPrint, IconSend, IconTrash } from '../../components/icons.jsx'
 import { Empty, ErrorBox, Loading, StatusBadge } from '../../components/diesel/shared.jsx'
 import { FuelDashboard } from '../../components/diesel/FuelDashboard.jsx'
-import { CLAIM_STATUS, cancelTopup, deleteClaim, listTopups, topupNo, isReload, listClaimCards, listClaimLines, listClaims, listPaymentDocs, listPeople, listVehicles, notifyClaim, personLabel, remindApprovers, removeReceipt, setClaimStatus } from '../../lib/diesel.js'
+import { CLAIM_STATUS, cancelTopup, deleteClaim, listTopups, topupNo, isReload, listClaimCards, listClaimLines, listClaims, listPaymentDocs, listPeople, listClaimVehicles, notifyClaim, personLabel, remindApprovers, removeReceipt, setClaimStatus } from '../../lib/diesel.js'
 import { printClaim } from '../../components/diesel/ClaimPrint.js'
 import { PaymentDocsButton } from '../../components/diesel/PaymentDocs.jsx'
 import { day, money, num } from '../../lib/format.js'
@@ -49,7 +49,7 @@ export default function DieselClaims() {
       let [c, p, v, cs, tu] = await Promise.all([
         listClaims(company.id, { mine: user.id }),
         [],
-        listVehicles(company.id).catch(() => []),
+        listClaimVehicles(company.id).catch(() => []),
         listClaimCards(company.id).catch(() => []),
         listTopups(company.id).catch(() => null)
       ])
