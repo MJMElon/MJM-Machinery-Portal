@@ -1,23 +1,33 @@
 import { useEffect, useState } from 'react'
 import { Card } from '../ui.jsx'
-import { myFleetCards } from '../../lib/diesel.js'
-import { day, monthLabel, num } from '../../lib/format.js'
+import { fleetCardsOverview, myFleetCards } from '../../lib/diesel.js'
+import { day, money, monthLabel, num } from '../../lib/format.js'
 
 // Fuel Manage main page → My fleet card: for each fleet card the signed-in
 // person is a driver on, a meter of this month's subsidy quota (Fleet Card
 // Manage) against the litres used on the card so far, and the card's latest
 // purchases — so the driver knows whether to fill up with the card.
-export function MyFleetCards({ company }) {
+// admin (Fuel Manage admin or super admin): "Fleet card usage" instead — every
+// fleet card of the company, this month, in one box (FleetCardsOverview below;
+// migration 20270115). Without that migration they see their own cards as before.
+export function MyFleetCards({ company, admin = false }) {
   const [cards, setCards] = useState(null)
+  const [all, setAll] = useState(null) // every card of the company (admins)
   useEffect(() => {
     let live = true
     setCards(null)
-    myFleetCards(company.id).then((c) => live && setCards(c))
+    setAll(null)
+    ;(admin ? fleetCardsOverview(company.id) : Promise.resolve(null)).then((o) => {
+      if (!live) return
+      if (o) return setAll(o)
+      myFleetCards(company.id).then((c) => live && setCards(c))
+    })
     return () => {
       live = false
     }
-  }, [company.id])
+  }, [company.id, admin])
 
+  if (all) return <FleetCardsOverview company={company} cards={all} />
   if (!cards) return null // loading, or the database function is not there yet
   if (!cards.length)
     return <p className="mx-auto mb-3 max-w-3xl text-center text-xs text-slate-400">You are not a driver on any fleet card in {company.name}.</p>
@@ -43,6 +53,94 @@ export function MyFleetCards({ company }) {
         </Card>
       ))}
     </div>
+  )
+}
+
+// How full a card's month is: green to 70 % of the quota, amber to 90 %, red after.
+const tone = (pct) => (pct == null ? { bar: '#64748b', text: 'text-slate-600' } : pct >= 90 ? { bar: '#dc2626', text: 'text-red-600' } : pct >= 70 ? { bar: '#d97706', text: 'text-amber-700' } : { bar: '#16a34a', text: 'text-emerald-700' })
+
+// Fuel Manage admins: every fleet card of the company, this month. One tile a card —
+// vehicle and card no., a bar of the litres used against the month's quota, what is
+// left, RM used and the last purchase. The fullest cards first. Click a tile for the
+// card's latest purchases.
+function FleetCardsOverview({ company, cards }) {
+  const [open, setOpen] = useState(null) // card id whose purchases are shown
+  const rows = cards
+    .map((c) => {
+      const quota = c.quota_litres == null ? null : Number(c.quota_litres)
+      const used = Number(c.used_litres || 0)
+      return { ...c, quota, used, pct: quota ? (used / quota) * 100 : null }
+    })
+    .sort((a, b) => (b.pct ?? -1) - (a.pct ?? -1) || b.used - a.used || String(a.vehicle || a.card_no).localeCompare(String(b.vehicle || b.card_no)))
+  const month = rows[0]?.month
+  const usedAll = rows.reduce((t, c) => t + c.used, 0)
+  const quotaAll = rows.reduce((t, c) => t + (c.quota || 0), 0)
+  const rmAll = rows.reduce((t, c) => t + Number(c.used_amount || 0), 0)
+  const over = rows.filter((c) => c.pct != null && c.pct > 100).length
+
+  return (
+    <Card className="mx-auto mb-3 max-w-3xl overflow-hidden">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-slate-100 px-4 py-2.5">
+        <h3 className="font-semibold text-slate-800">
+          Fleet card usage <span className="font-normal text-slate-500">· {month ? monthLabel(month) : company.name}</span>
+        </h3>
+        <p className="text-xs text-slate-600">
+          {rows.length} card{rows.length === 1 ? '' : 's'} · <b className="tabular-nums text-slate-800">{num(usedAll, 2)} L</b>
+          {quotaAll > 0 && <> of {num(quotaAll, 0)} L</>} · <b className="tabular-nums text-slate-800">{money(rmAll)}</b>
+          {over > 0 && <span className="font-semibold text-red-600"> · {over} over the quota</span>}
+        </p>
+      </div>
+      {rows.length === 0 ? (
+        <p className="px-4 py-8 text-center text-sm text-slate-400">No fleet card in use in {company.name} yet.</p>
+      ) : (
+        <div className="grid items-start gap-3 p-3 sm:grid-cols-2">
+          {rows.map((c) => {
+            const t = tone(c.pct)
+            const left = c.quota != null ? c.quota - c.used : null
+            const last = c.recent?.[0]
+            const shown = open === c.id
+            return (
+              <div key={c.id} className={`rounded-xl border bg-white ${shown ? 'border-brand' : 'border-slate-200'}`}>
+                <button type="button" onClick={() => setOpen(shown ? null : c.id)} aria-expanded={shown} className="block w-full rounded-xl px-3 py-2.5 text-left hover:bg-slate-50/70" title={shown ? 'Hide the purchases' : 'Show the latest purchases'}>
+                  <span className="flex flex-wrap items-baseline gap-x-2">
+                    <span className="font-bold tracking-wide text-brand-dark">{c.vehicle || c.card_no}</span>
+                    {c.vehicle && <span className="text-xs text-slate-500">{c.card_no}</span>}
+                    {c.mine && <span className="rounded-full bg-brand-light px-1.5 py-0.5 text-[10px] font-semibold text-brand-dark">my card</span>}
+                    {c.status !== 'active' && <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold capitalize text-amber-800">{c.status}</span>}
+                    <span className={`ml-auto text-sm font-bold tabular-nums ${t.text}`}>{c.pct == null ? `${num(c.used, 0)} L` : `${Math.round(c.pct)}%`}</span>
+                  </span>
+                  {/* litres used against the month's quota */}
+                  <span className="mt-1.5 block h-2 overflow-hidden rounded-full bg-slate-200" role="img" aria-label={c.pct == null ? `${num(c.used, 2)} litres used, no quota set` : `${Math.round(c.pct)}% of the quota used`}>
+                    <span className="block h-full rounded-full" style={{ width: `${Math.max(0, Math.min(c.pct ?? 0, 100))}%`, background: t.bar }} />
+                  </span>
+                  <span className="mt-1.5 flex flex-wrap items-baseline justify-between gap-x-3 text-xs text-slate-600">
+                    <span>
+                      <b className="tabular-nums text-slate-800">{num(c.used, 2)} L</b>
+                      {c.quota != null && <> of {num(c.quota, 0)} L</>} · <span className="tabular-nums">{money(Number(c.used_amount || 0))}</span>
+                    </span>
+                    {c.quota == null ? (
+                      <span className="text-slate-400">No quota set</span>
+                    ) : left >= 0 ? (
+                      <span className="font-semibold text-emerald-700">{num(left, 2)} L left</span>
+                    ) : (
+                      <span className="font-semibold text-red-600">{num(-left, 2)} L over the quota</span>
+                    )}
+                  </span>
+                  <span className="mt-0.5 block truncate text-[11px] text-slate-400">
+                    {last ? `Last: ${day(last.fill_date)} · ${last.driver || 'no driver recorded'} · ${num(last.litres, 2)} L` : 'No purchase yet'}
+                  </span>
+                </button>
+                {shown && (
+                  <div className="border-t border-slate-100 px-3 py-2.5">
+                    <Recent rows={c.recent || []} />
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </Card>
   )
 }
 
