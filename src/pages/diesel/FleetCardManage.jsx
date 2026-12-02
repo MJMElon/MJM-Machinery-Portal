@@ -300,7 +300,7 @@ export default function FleetCardManage() {
           card={c}
           to={own ? `/diesel/cards/${c.id}${showAll ? '?cons=1' : ''}` : `/diesel/cards/${c.id}?co=${g.company.id}&cons=1`}
           companyTag={showAll ? shortName(g.company) : null}
-          vehicle={c.vehicle_id ? vById.get(c.vehicle_id)?.reg_no || vById.get(c.vehicle_id)?.name : null}
+          vehicle={c.vehicle_id ? [c.vehicle_id, ...(c.extra_vehicle_ids || [])].map((id) => vById.get(id)?.reg_no || vById.get(id)?.name).filter(Boolean).join(' + ') : null}
           usedL={usedLitres(c.id)}
           balance={g.ledger ? balance[c.id] || 0 : null}
           checklist={`${checklistDone(c)} / ${CARD_CHECKLIST.length}`}

@@ -33,6 +33,7 @@ const detailsOf = (c) => ({
   status: c.status || 'active',
   provider: c.provider || '',
   vehicle_id: c.vehicle_id || '',
+  extra_vehicle_id: c.extra_vehicle_ids?.[0] || '', // a second vehicle on the same card (combined quota)
   subsidy_litres: c.subsidy_litres ?? '',
   login_id: c.login_id || '',
   login_password: '', // never loaded: typed only to set a new one
@@ -108,6 +109,8 @@ export function FleetCardInUse({ company, access, card, vehicles, people, ledger
         status: form.status,
         provider: form.provider.trim() || null,
         vehicle_id: form.vehicle_id,
+        // only once the database has the column (migration 20270129)
+        ...('extra_vehicle_ids' in card ? { extra_vehicle_ids: form.extra_vehicle_id && form.extra_vehicle_id !== form.vehicle_id ? [form.extra_vehicle_id] : [] } : {}),
         subsidy_litres: form.subsidy_litres === '' ? null : Number(form.subsidy_litres),
         login_id: form.login_id.trim() || null,
         notes: form.notes.trim() || null
@@ -225,6 +228,9 @@ export function FleetCardInUse({ company, access, card, vehicles, people, ledger
                 <Field label="Status">{st.label}</Field>
                 <Field label="Fuel station">{card.provider}</Field>
                 <Field label="Vehicle">{card.vehicle_id ? vehicleLabel(vById.get(card.vehicle_id)) : ''}</Field>
+                {card.extra_vehicle_ids?.length > 0 && (
+                  <Field label="Also for vehicle">{card.extra_vehicle_ids.map((id) => vehicleLabel(vById.get(id))).join(', ')}</Field>
+                )}
               </div>
               <div>
                 <Field label="Subsidy / month">{quota != null ? `${num(quota, 2)} L` : ''}</Field>
@@ -274,6 +280,20 @@ export function FleetCardInUse({ company, access, card, vehicles, people, ledger
                     </select>
                   </div>
                 </Input>
+                {'extra_vehicle_ids' in card && (
+                  <Input label="Also for vehicle (subsidy combined on this card)" wide>
+                    <select value={form.extra_vehicle_id} onChange={set('extra_vehicle_id')} className={box} aria-label="Second vehicle">
+                      <option value="">— None —</option>
+                      {vehicles
+                        .filter((v) => v.id !== form.vehicle_id)
+                        .map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {vehicleLabel(v)}
+                          </option>
+                        ))}
+                    </select>
+                  </Input>
+                )}
                 <Input label="Web login ID">
                   <input value={form.login_id} onChange={set('login_id')} maxLength={80} autoComplete="off" className={box} />
                 </Input>
