@@ -46,7 +46,7 @@ export function TopupListModal({ companies, onClose }) {
         return (tu || []).map((r) => {
           const c = card.get(r.card_id)
           const veh = c?.vehicle_id ? vehicle.get(c.vehicle_id) : null
-          return { ...r, co, cardLabel: `${c?.card_no || 'Fleet card'}${veh ? ` (${veh.reg_no || veh.name})` : ''}`, requestedBy: who(r.requested_by), decidedBy: who(r.decided_by) }
+          return { ...r, co, cardLabel: `${c?.card_no || 'Fleet card'}${veh ? ` (${veh.reg_no || veh.name})` : ''}`, requestedBy: who(r.requested_by), decidedBy: who(r.decided_by), cancelledBy: who(r.cancelled_by) }
         })
       })
     )
@@ -128,9 +128,16 @@ export function TopupListModal({ companies, onClose }) {
                     {r.is_auto && <span className="mt-0.5 block text-[11px] text-slate-400">Automatic</span>}
                     {r.decided_at && (
                       <span className="mt-1 block leading-snug">
-                        by <span className="font-medium text-slate-700">{r.decidedBy || '—'}</span>
+                        {r.status === 'cancelled' ? 'Approved by' : 'by'} <span className="font-medium text-slate-700">{r.decidedBy || '—'}</span>
                         <span className="block whitespace-nowrap">{dayTime(r.decided_at)}</span>
                         {r.decision_note && <span className="block max-w-[200px] truncate" title={r.decision_note}>{r.decision_note}</span>}
+                      </span>
+                    )}
+                    {r.status === 'cancelled' && r.cancelled_at && (
+                      <span className="mt-1 block leading-snug">
+                        Cancelled{r.cancelledBy ? <> by <span className="font-medium text-slate-700">{r.cancelledBy}</span></> : ''}
+                        <span className="block whitespace-nowrap">{dayTime(r.cancelled_at)}</span>
+                        {r.cancel_reason && <span className="block max-w-[200px] truncate" title={r.cancel_reason}>{r.cancel_reason}</span>}
                       </span>
                     )}
                     {r.topped_up_on && <span className="block">Topped up {day(r.topped_up_on)}</span>}

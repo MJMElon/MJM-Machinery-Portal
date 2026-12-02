@@ -2,10 +2,10 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useOutletContext } from 'react-router-dom'
 import PageHeader from '../../components/PageHeader.jsx'
 import { Button, Card, Modal } from '../../components/ui.jsx'
-import { IconBell, IconClock, IconEye, IconPencil, IconPlus, IconPrint, IconSend, IconTrash } from '../../components/icons.jsx'
+import { IconBell, IconClock, IconEye, IconPencil, IconPlus, IconPrint, IconSend, IconTrash, IconX } from '../../components/icons.jsx'
 import { Empty, ErrorBox, Loading, StatusBadge } from '../../components/diesel/shared.jsx'
 import { FuelDashboard } from '../../components/diesel/FuelDashboard.jsx'
-import { CLAIM_STATUS, cancelTopup, deleteClaim, listTopups, topupNo, isReload, isTopupDraft, topupPrintInfo, listClaimCards, listClaimLines, listClaims, listPaymentDocs, listPeople, listClaimVehicles, notifyClaim, personLabel, remindApprovers, removeReceipt, setClaimStatus } from '../../lib/diesel.js'
+import { CLAIM_STATUS, cancelTopup, cancelTopupClaim, deleteClaim, isCancelled, listTopups, topupNo, isReload, isTopupDraft, topupPrintInfo, listClaimCards, listClaimLines, listClaims, listPaymentDocs, listPeople, listClaimVehicles, notifyClaim, personLabel, remindApprovers, removeReceipt, setClaimStatus } from '../../lib/diesel.js'
 import { printClaim } from '../../components/diesel/ClaimPrint.js'
 import { printTopupRequest } from '../../components/diesel/TopupPrint.js'
 import { dayTime } from '../../components/diesel/ClaimsTable.jsx'
@@ -159,6 +159,24 @@ export default function DieselClaims() {
     }
   }
 
+  // Cancel an approved top-up that is still waiting for its reload receipt: the claim stays
+  // in the list as Cancelled, and its top-up request shows Cancelled too.
+  const canCancel = (c) => isTopupDraft(c) && !docs[c.id]?.length && (c.claimant_id === user.id || isSuperAdmin)
+  async function cancelClaim(c) {
+    const reason = window.prompt(`Cancel top-up claim ${claimNo(c, 0)}?\nIt stays in the list as Cancelled. Reason (optional):`, '')
+    if (reason === null) return
+    setBusyId(c.id)
+    setError('')
+    try {
+      await cancelTopupClaim(c.id, reason.trim())
+      await load()
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   async function remove(c) {
     if (!window.confirm(`Delete claim ${claimNo(c, 0)}? This cannot be undone.`)) return
     setBusyId(c.id)
@@ -243,7 +261,9 @@ export default function DieselClaims() {
 
   const canEdit = (c) => ['pending', 'draft', 'recorded'].includes(c.status) && c.claimant_id === user.id && access.can('claims', 'edit')
   // Approved (pending for reimbursement) and paid claims are never deleted, not even by a super admin
+  // A fleet card top-up claim is never deleted (it is cancelled, and stays in the list)
   const canDelete = (c) =>
+    !c.topup_request_id &&
     !['approved', 'paid'].includes(c.status) &&
     // a claim with a payment voucher from Accounts is kept
     (isSuperAdmin || !docs[c.id]?.length) &&
@@ -280,11 +300,15 @@ export default function DieselClaims() {
       )}
 
       {why && (
-        <Modal open onClose={() => setWhy(null)} title={`Claim ${claimNo(why, 0)} rejected`}>
+        <Modal open onClose={() => setWhy(null)} title={`Claim ${claimNo(why, 0)} ${isCancelled(why) ? 'cancelled' : 'rejected'}`}>
           <div className="space-y-3">
-            {why.reviewed_at && <p className="text-xs text-slate-500">Rejected on {day(why.reviewed_at.slice(0, 10))}</p>}
-            <div className="rounded-xl border border-red-100 bg-red-50 px-4 py-3">
-              <p className="text-xs font-semibold uppercase tracking-wide text-red-700">Remark from the approver</p>
+            {isCancelled(why) ? (
+              <p className="text-xs text-slate-500">Cancelled on {dayTime(why.cancelled_at)}</p>
+            ) : (
+              why.reviewed_at && <p className="text-xs text-slate-500">Rejected on {day(why.reviewed_at.slice(0, 10))}</p>
+            )}
+            <div className={`rounded-xl border px-4 py-3 ${isCancelled(why) ? 'border-slate-200 bg-slate-50' : 'border-red-100 bg-red-50'}`}>
+              <p className={`text-xs font-semibold uppercase tracking-wide ${isCancelled(why) ? 'text-slate-600' : 'text-red-700'}`}>{isCancelled(why) ? 'Reason' : 'Remark from the approver'}</p>
               <p className="mt-1 whitespace-pre-wrap text-sm text-slate-800">{why.review_note || 'No remark was given.'}</p>
             </div>
             <div className="flex justify-end">
@@ -367,8 +391,8 @@ export default function DieselClaims() {
                         <span className="inline-flex items-center gap-2">
                           {c.status === 'rejected' ? (
                             // click the Rejected status to read the approver's remark
-                            <button type="button" onClick={() => setWhy(c)} title="Click to see why it was rejected" className="cursor-pointer rounded-full hover:opacity-80">
-                              <StatusBadge status={c.status} />
+                            <button type="button" onClick={() => setWhy(c)} title={isCancelled(c) ? 'Click to see the reason' : 'Click to see why it was rejected'} className="cursor-pointer rounded-full hover:opacity-80">
+                              <StatusBadge status={c.status} cancelled={isCancelled(c)} />
                             </button>
                           ) : isTopupDraft(c) ? (
                             <span className="inline-flex items-center rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-semibold text-sky-800">Top-up approved</span>
@@ -419,7 +443,11 @@ export default function DieselClaims() {
                             Icon={IconPrint}
                             disabled={busyId === c.id}
                           />
-                          <ActionButton onClick={canDelete(c) ? () => remove(c) : null} label="Delete" Icon={IconTrash} danger disabled={busyId === c.id} />
+                          {c.topup_request_id ? (
+                            <ActionButton onClick={canCancel(c) ? () => cancelClaim(c) : null} label="Cancel this top-up" Icon={IconX} danger disabled={busyId === c.id} />
+                          ) : (
+                            <ActionButton onClick={canDelete(c) ? () => remove(c) : null} label="Delete" Icon={IconTrash} danger disabled={busyId === c.id} />
+                          )}
                         </div>
                       </td>
                     </tr>

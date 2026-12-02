@@ -15,6 +15,8 @@ import {
   isReload,
   isSubsidisedFill,
   isTopupDraft,
+  isCancelled,
+  cancelTopupClaim,
   sendBackTopupClaim,
   linePrice,
   listClaimCards,
@@ -116,7 +118,17 @@ export default function ClaimView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, claim, params])
   const canEdit = claim && own && ['pending', 'draft', 'recorded'].includes(claim.status) && access.can('claims', 'edit')
-  const canDelete = claim && own && ['pending', 'draft'].includes(claim.status) && access.can('claims', 'delete')
+  // a fleet card top-up claim is cancelled (it stays in the list), never deleted
+  const canDelete = claim && own && !claim.topup_request_id && ['pending', 'draft'].includes(claim.status) && access.can('claims', 'delete')
+  const canCancel = claim && isTopupDraft(claim) && !docs.length && (own || isSuperAdmin)
+  const cancelClaim = () => {
+    const reason = window.prompt('Cancel this top-up claim?\nIt stays in the list as Cancelled. Reason (optional):', '')
+    if (reason === null) return
+    act(async () => {
+      await cancelTopupClaim(claim.id, reason.trim())
+      await load()
+    })
+  }
   const canSubmit = claim && own && claim.status === 'draft' && access.can('claims', 'edit')
   // Approve / reject: an approver named for this claimant. Mark paid: an
   // accountant, on approved claims. Nobody approves their own claim.
@@ -233,7 +245,7 @@ export default function ClaimView() {
               <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
                 Fuel claim #{claimNo(claim, 0)}
                 <span className="text-sm font-normal text-slate-500">Created on {day(claim.submitted_on || claim.fill_date)}</span>
-                <StatusBadge status={claim.status} />
+                <StatusBadge status={claim.status} cancelled={isCancelled(claim)} />
                 {claim.status === 'draft' && <DraftCountdown claim={claim} />}
                 <PaymentDocsButton docs={docs} />
               </span>
@@ -282,6 +294,11 @@ export default function ClaimView() {
                 {canDelete && (
                   <Button variant="secondary" className="text-red-600" disabled={busy} onClick={remove}>
                     <IconTrash width={18} height={18} /> Delete
+                  </Button>
+                )}
+                {canCancel && (
+                  <Button variant="secondary" className="text-red-600" disabled={busy} onClick={cancelClaim}>
+                    <IconX width={18} height={18} /> Cancel top-up
                   </Button>
                 )}
               </div>
