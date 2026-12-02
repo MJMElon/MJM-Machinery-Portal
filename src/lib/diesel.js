@@ -772,6 +772,12 @@ export async function sendBackTopupClaim(claimId, note) {
   }
   notifyClaim(claimId)
 }
+/** The steps of a claim with who did each and when (the status bar on View claim); null before migration 20270120. */
+export async function claimTimeline(claimId) {
+  const { data, error } = await supabase.rpc('machinery_claim_timeline', { p_claim: claimId })
+  if (error) return null
+  return data || null
+}
 /** The requester: cancel a top-up that is still waiting for its reload receipt (it stays in the lists as Cancelled). */
 export async function cancelTopupClaim(claimId, reason) {
   const { error } = await supabase.rpc('machinery_topup_claim_cancel', { p_claim: claimId, p_reason: reason || null })

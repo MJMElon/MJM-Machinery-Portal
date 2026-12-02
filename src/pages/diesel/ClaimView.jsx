@@ -15,6 +15,7 @@ import {
   isReload,
   isSubsidisedFill,
   isTopupDraft,
+  claimTimeline,
   topupStage,
   isCancelled,
   cancelTopupClaim,
@@ -37,6 +38,7 @@ import { useAuth } from '../../auth/AuthContext.jsx'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { DraftCountdown, claimNo } from './DieselClaims.jsx'
 import { MarkPaidModal, PaymentDocsButton } from '../../components/diesel/PaymentDocs.jsx'
+import { ClaimTimeline, claimSteps } from '../../components/diesel/ClaimTimeline.jsx'
 import { useNotice } from '../../components/Notice.jsx'
 
 // One fuel claim: title (claim no., created date, status), the receipt rows
@@ -65,6 +67,7 @@ export default function ClaimView() {
   const [vouchering, setVouchering] = useState(false) // Accounts attach the payment voucher of an approved top-up
   const [sendingBack, setSendingBack] = useState(false) // Accounts: the reload receipt is not right
   const [docs, setDocs] = useState([])
+  const [timeline, setTimeline] = useState(null) // the claim's steps with names and times (null before migration 20270120)
   const printedOnLoad = useRef(false)
 
   const load = useCallback(async () => {
@@ -72,6 +75,7 @@ export default function ClaimView() {
       const [c, ls, v, p, cs] = await Promise.all([getClaim(id), getClaimLines(id), listClaimVehicles(company.id), listPeople(company.id).catch(() => []), listClaimCards(company.id).catch(() => [])])
       if (!c) throw new Error('Claim not found (or you have no access to it).')
       setDocs(c.status === 'paid' || c.topup_request_id ? (await listPaymentDocs([c.id]).catch(() => ({})))[c.id] || [] : [])
+      setTimeline(await claimTimeline(c.id))
       setClaim(c)
       setLines(ls)
       setVehicles(v)
@@ -177,10 +181,6 @@ export default function ClaimView() {
 
   if (loading) return <Loading />
 
-  // Read-only boxes that mirror the claim form's cells.
-  const box = 'flex items-center rounded-lg border border-slate-200 bg-slate-50 px-2 text-sm text-slate-800'
-  const cell = `${box} h-9`
-  const tall = `${box} h-[78px] items-start py-2 leading-snug`
   // Someone else's claim: only the review buttons (approver: approve / reject; accountant: mark paid).
   const reviewButtons = !claim || own ? null : claim.status === 'pending' && canApprove ? (
     <>
@@ -318,110 +318,80 @@ export default function ClaimView() {
 
       {claim && (
         <>
+          {/* the claim's steps so far: who did each, and when */}
+          <ClaimTimeline steps={claimSteps(claim, timeline, (uid) => (person.get(uid) ? personLabel(person.get(uid)) : ''))} />
+
           <Card className="overflow-hidden">
+            {/* Plain rows, spaced like the My Claims list */}
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[1100px] text-sm">
+              <table className="w-full min-w-[1040px] text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50/80 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    <th className="w-10 px-3 py-2.5">#</th>
-                    <th className="w-44 px-2 py-2.5">Vehicle no.</th>
-                    <th className="w-44 px-2 py-2.5">Receipt</th>
-                    <th className="w-40 px-2 py-2.5">Description</th>
-                    <th className="w-40 px-2 py-2.5">Fuel</th>
-                    <th className="w-36 px-2 py-2.5 text-right">Total fuel expenses</th>
-                    <th className="w-36 px-2 py-2.5 text-right">Claim payable amount</th>
-                    <th className="w-40 px-2 py-2.5">Payment method</th>
-                    <th className="w-44 px-2 py-2.5">Remark</th>
-                    <th className="w-40 px-2 py-2.5">Attachment</th>
+                    <th className="w-12 py-2.5 pl-5 pr-2">#</th>
+                    <th className="w-32 px-3 py-2.5">Date</th>
+                    <th className="w-44 px-3 py-2.5">Vehicle no.</th>
+                    <th className="px-3 py-2.5">Description</th>
+                    <th className="w-36 px-3 py-2.5">Payment</th>
+                    <th className="w-24 px-3 py-2.5 text-right">Litre</th>
+                    <th className="w-24 px-3 py-2.5 text-right">RM / L</th>
+                    <th className="w-32 px-3 py-2.5 text-right">Total fuel expenses</th>
+                    <th className="w-36 px-3 py-2.5 text-right">Claim payable amount</th>
+                    <th className="w-24 py-2.5 pl-3 pr-5 text-center">Receipt</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {shownLines.map((l, i) => (
-                    <tr key={l.id} className="align-top">
-                      <td className="px-3 py-3 text-slate-500">{i + 1}</td>
-                      <td className="px-2 py-3">
-                        <div className={`${tall} ${isReload(l) ? 'font-semibold text-emerald-700' : ''}`}>
-                          {isReload(l) ? (
-                            <span>
-                              Fleet card reload
-                              <span className="block text-xs font-normal text-slate-600">{cById.get(l.card_id)?.card_no || 'Card'}</span>
-                            </span>
-                          ) : l.vehicle_id ? (
-                            vehicleLabel(vById.get(l.vehicle_id))
-                          ) : (
-                            'No vehicle'
-                          )}
-                        </div>
+                    <tr key={l.id} className="align-middle hover:bg-slate-50/60">
+                      <td className="py-3 pl-5 pr-2 text-slate-500">{i + 1}</td>
+                      <td className="whitespace-nowrap px-3 py-3">
+                        <span className="block font-semibold tabular-nums text-slate-800">{day(l.fill_date)}</span>
+                        {l.receipt_no && <span className="block max-w-[7.5rem] truncate text-xs text-slate-400" title={`Receipt no. ${l.receipt_no}`}>{l.receipt_no}</span>}
                       </td>
-                      <td className="px-2 py-3">
-                        <div className="space-y-1.5">
-                          <div className={cell}>{day(l.fill_date)}</div>
-                          <div className={`${cell} truncate`} title={l.receipt_no || ''}>{l.receipt_no || '—'}</div>
-                        </div>
+                      <td className="px-3 py-3">
+                        {isReload(l) ? (
+                          <>
+                            <span className="block font-medium text-sky-700">Fleet card reload</span>
+                            <span className="block text-xs text-slate-500">{cById.get(l.card_id)?.card_no || 'Card'}</span>
+                          </>
+                        ) : l.vehicle_id ? (
+                          <span className="font-medium text-slate-800">{vehicleLabel(vById.get(l.vehicle_id))}</span>
+                        ) : (
+                          <span className="text-slate-400">No vehicle</span>
+                        )}
                       </td>
-                      <td className="px-2 py-3">
-                        <div className={tall}>{[l.description, l.station].filter(Boolean).join(' · ') || '—'}</div>
+                      <td className="px-3 py-3 text-slate-700">
+                        <span className="block">{[l.description, l.station].filter(Boolean).join(' · ') || '—'}</span>
+                        {l.bill_to_company_id && (
+                          <span className="mt-0.5 inline-flex max-w-full items-center gap-1 rounded-md bg-slate-800 px-1.5 py-0.5 text-[11px] font-semibold text-white">
+                            <IconBuilding width={12} height={12} className="shrink-0" />
+                            <span className="truncate">Bill to {billName(l.bill_to_company_id)}</span>
+                          </span>
+                        )}
+                        {l.remark && <span className="block text-xs text-slate-500">{l.remark}</span>}
                       </td>
-                      <td className="px-2 py-3">
-                        <div className="space-y-1.5">
-                          <div className={`${cell} justify-between tabular-nums`}>
-                            <span>{l.litres != null ? num(l.litres, 2) : '—'}</span>
-                            <span className="text-xs text-slate-400">L</span>
-                          </div>
-                          <div className={`${cell} justify-between tabular-nums`} title={isSubsidisedFill(l) ? 'Subsidised RM/L = Amount ÷ Litres' : 'Unit price'}>
-                            <span>{linePrice(l) || '—'}</span>
-                            <span className="text-xs text-slate-400">RM/L</span>
-                          </div>
-                          {isSubsidisedFill(l) && (
-                            <p className="text-right text-[10px] font-medium text-emerald-700">
-                              Subsidised RM/L{l.pump_price != null ? ` · pump ${Number(l.pump_price).toFixed(3)}` : ''}
-                            </p>
-                          )}
-                        </div>
+                      <td className="px-3 py-3">
+                        <span className="block text-slate-800">{l.payment === 'fleet_card' ? 'Fleet card' : 'Cash'}</span>
+                        {!isReload(l) && <span className={`text-xs font-medium ${l.payment === 'fleet_card' ? 'text-emerald-700' : 'text-amber-700'}`}>{l.payment === 'fleet_card' ? 'KPDN subsidy' : 'Non-subsidised'}</span>}
                       </td>
-                      <td className="px-2 py-3">
-                        <div className={`${tall} justify-end font-semibold tabular-nums`}>{money(l.amount)}</div>
+                      <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{l.litres != null ? `${num(l.litres, 2)} L` : '—'}</td>
+                      <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums" title={isSubsidisedFill(l) ? 'Subsidised RM/L = Amount ÷ Litres' : 'Unit price'}>
+                        {linePrice(l) || '—'}
+                        {isSubsidisedFill(l) && l.pump_price != null && <span className="block text-[10px] text-slate-400">pump {Number(l.pump_price).toFixed(3)}</span>}
                       </td>
-                      <td className="px-2 py-3">
-                        <div className={`${tall} justify-end font-bold tabular-nums text-brand-dark`}>{money(l.payment === 'cash' ? l.amount : 0)}</div>
-                      </td>
-                      <td className="px-2 py-3">
-                        <div className="space-y-1.5">
-                          <div className={cell}>{l.payment === 'fleet_card' ? 'Fleet card' : 'Cash'}</div>
-                          {!isReload(l) && (
-                            <p className={`flex h-9 items-center rounded-lg px-2 text-xs font-medium ${l.payment === 'fleet_card' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
-                              {l.payment === 'fleet_card' ? 'KPDN subsidy' : 'Non-subsidised'}
-                            </p>
-                          )}
-                        </div>
-                      </td>
-                      <td className="px-2 py-3">
-                        <div className={`${tall} overflow-hidden text-slate-600`}>
-                          {l.bill_to_company_id && (
-                            <span className="mb-1 inline-flex max-w-full items-center gap-1 rounded-md bg-slate-800 px-1.5 py-0.5 text-[11px] font-semibold text-white">
-                              <IconBuilding width={12} height={12} className="shrink-0" />
-                              <span className="truncate">Bill to {billName(l.bill_to_company_id)}</span>
-                            </span>
-                          )}
-                          <span className="block">{l.remark || (l.bill_to_company_id ? '' : '—')}</span>
-                        </div>
-                      </td>
-                      <td className="px-2 py-3">
+                      <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{money(l.amount)}</td>
+                      <td className="whitespace-nowrap px-3 py-3 text-right font-semibold tabular-nums text-slate-900">{money(l.payment === 'cash' ? l.amount : 0)}</td>
+                      <td className="py-2 pl-3 pr-5">
                         {l.receipt_path ? (
                           <button
                             type="button"
                             onClick={() => openReceipt(l.receipt_path).catch((e) => window.alert(e.message))}
-                            className="flex h-[78px] w-full items-center justify-center gap-2 overflow-hidden rounded-lg border border-slate-200 bg-white p-1 hover:border-brand"
-                            title="Open receipt"
+                            className="mx-auto flex h-11 w-11 items-center justify-center overflow-hidden rounded-md border border-slate-200 bg-slate-50 transition hover:border-brand hover:ring-2 hover:ring-brand/30"
+                            title="Open the receipt"
                           >
-                            {imgs[l.id] ? (
-                              <img src={imgs[l.id]} alt={`Receipt ${i + 1}`} className="h-full w-full rounded object-contain" />
-                            ) : (
-                              <span className="text-xs font-medium text-brand">Open PDF</span>
-                            )}
+                            {imgs[l.id] ? <img src={imgs[l.id]} alt={`Receipt ${i + 1}`} className="h-full w-full object-cover" /> : <span className="text-[10px] font-bold text-red-600">PDF</span>}
                           </button>
                         ) : (
-                          <div className={`${tall} justify-center text-xs text-red-500`}>No receipt</div>
+                          <span className="block text-center text-xs text-red-500">No receipt</span>
                         )}
                       </td>
                     </tr>
@@ -429,25 +399,19 @@ export default function ClaimView() {
                 </tbody>
                 <tfoot>
                   <tr className="border-t border-slate-200 bg-slate-50/60 text-sm font-semibold text-slate-800">
-                    <td className="px-3 py-2.5" colSpan={3} />
-                    <td className="px-2 py-2.5 text-right">Total :</td>
-                    <td className="px-2 py-2.5 text-right">{num(litres, 2)} L</td>
-                    <td className="px-2 py-2.5 text-right">{money(total)}</td>
-                    <td className="px-2 py-2.5 text-right text-brand-dark">{money(payable)}</td>
-                    <td colSpan={3} />
+                    <td className="py-2.5 pl-5 pr-2" colSpan={4} />
+                    <td className="px-3 py-2.5 text-right">Total :</td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{num(litres, 2)} L</td>
+                    <td />
+                    <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{money(total)}</td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-brand-dark">{money(payable)}</td>
+                    <td />
                   </tr>
                 </tfoot>
               </table>
             </div>
-            {(claim.notes || claim.reviewed_at || payable === 0 || hiddenFills > 0 || claim.resubmitted) && (
+            {(payable === 0 || hiddenFills > 0 || claim.resubmitted) && (
               <div className="space-y-1 px-4 py-3 text-sm text-slate-600">
-                {claim.notes && <p>Notes: {claim.notes}</p>}
-                {claim.reviewed_at && (
-                  <p>
-                    Reviewed {day(claim.reviewed_at.slice(0, 10))} by {personLabel(person.get(claim.reviewed_by)) || 'admin'}
-                    {claim.review_note ? ` · ${claim.review_note}` : ''}
-                  </p>
-                )}
                 {hiddenFills > 0 && (
                   <p className="text-xs text-slate-500">
                     {hiddenFills} fleet card fill-up{hiddenFills === 1 ? '' : 's'} on this claim {hiddenFills === 1 ? 'is' : 'are'} not shown: fleet card usage needs no approval.
