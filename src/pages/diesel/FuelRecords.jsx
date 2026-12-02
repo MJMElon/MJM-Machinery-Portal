@@ -209,14 +209,11 @@ export default function FuelRecords() {
                           {recordPhotos(r).length > 0 && (
                             <button
                               onClick={() => setViewing({ photos: recordPhotos(r), title: `${day(r.record_date)} · ${vehicleLabel(m)}` })}
-                              className="relative text-slate-400 hover:text-brand"
-                              title={`${recordPhotos(r).length} photo${recordPhotos(r).length === 1 ? '' : 's'}`}
+                              className="text-slate-400 hover:text-brand"
+                              title="View photos"
                               aria-label="View photos"
                             >
                               <IconImage width={18} height={18} />
-                              {recordPhotos(r).length > 1 && (
-                                <span className="absolute -right-2 -top-1.5 rounded-full bg-slate-500 px-1 text-[10px] font-bold leading-4 text-white">{recordPhotos(r).length}</span>
-                              )}
                             </button>
                           )}
                           {num(r.litres, 2)}
