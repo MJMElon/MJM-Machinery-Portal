@@ -423,7 +423,7 @@ function VoucherFiles({ docs }) {
 }
 
 /** A label that shows right above a button while the mouse is on it. */
-function Tip({ label, children }) {
+export function Tip({ label, children }) {
   return (
     <span className="group/tip relative inline-flex">
       {children}

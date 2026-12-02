@@ -776,7 +776,7 @@ export async function sendBackTopupClaim(claimId, note) {
 export async function cancelTopupClaim(claimId, reason) {
   const { error } = await supabase.rpc('machinery_topup_claim_cancel', { p_claim: claimId, p_reason: reason || null })
   if (error) {
-    if (['PGRST202', '42883'].includes(error.code)) throw new Error('Run the SQL migration 20270117 (cancel a top-up claim) first.')
+    if (['PGRST202', '42883'].includes(error.code)) throw new Error('Run the SQL migration 20270118 (cancel a top-up claim) first.')
     throw friendly(error)
   }
 }
