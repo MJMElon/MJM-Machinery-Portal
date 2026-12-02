@@ -23,6 +23,7 @@ import {
   userLabel
 } from '../../lib/cmms.js'
 import { listCompanyPerms } from '../../lib/perms.js'
+import { printQrLabels } from '../../lib/qr.js'
 import { listLocations } from '../../lib/companies.js'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { day, money } from '../../lib/format.js'
@@ -252,6 +253,9 @@ export default function MachinePage({ mode }) {
             </div>
           ) : (
             <div className="flex gap-2">
+              <Button type="button" variant="secondary" onClick={() => printQrLabels([machine], current.name).catch((e) => setError(e.message))} title="QR label to stick on the machine; Worker CMMS reads it when diesel is taken">
+                QR label
+              </Button>
               {access.can('machines', 'edit') && (
                 <Button type="button" variant="secondary" onClick={() => navigate(`/cmms/machines/${id}/edit`)}>
                   <IconPencil width={18} height={18} /> Edit

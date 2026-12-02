@@ -83,7 +83,7 @@ export default function FuelRecords() {
     setBusyId(r.id)
     try {
       await deleteFuelRecord(r.id)
-      removeRecordPhoto(r.photo_path)
+      ;[r.photo_path, r.qr_photo_path, r.zero_photo_path].forEach(removeRecordPhoto)
       await load()
     } catch (e) {
       setError(e.message || 'Could not delete.')
@@ -210,11 +210,18 @@ export default function FuelRecords() {
                       {hasLocations && <td className="px-3 py-3 text-slate-700">{locationName.get(m?.location_id) || '—'}</td>}
                       <td className="px-3 py-3 text-right font-medium tabular-nums text-slate-800">
                         <span className="inline-flex items-center justify-end gap-1.5">
-                          {r.photo_path && (
-                            <button onClick={() => openRecordPhoto(r.photo_path).catch((e) => window.alert(e.message))} className="text-slate-400 hover:text-brand" title="Meter photo" aria-label="Open meter photo">
-                              <IconImage width={16} height={16} />
-                            </button>
-                          )}
+                          {/* Photos from Worker CMMS: QR label, meter at 0000, meter after filling */}
+                          {[
+                            [r.qr_photo_path, 'QR label photo'],
+                            [r.zero_photo_path, 'Meter at 0000'],
+                            [r.photo_path, 'Meter after filling']
+                          ]
+                            .filter(([p]) => p)
+                            .map(([p, label]) => (
+                              <button key={p} onClick={() => openRecordPhoto(p).catch((e) => window.alert(e.message))} className="text-slate-400 hover:text-brand" title={label} aria-label={label}>
+                                <IconImage width={16} height={16} />
+                              </button>
+                            ))}
                           {num(r.litres, 2)}
                         </span>
                       </td>

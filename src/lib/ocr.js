@@ -587,8 +587,12 @@ const digitsOf = (text) => String(text || '').replace(/\D/g, '')
 // and read to the same digits, one digit per wheel. Anything else: not sure.
 const WINDOW_SIZES = [110, 150]
 
-/** Litres on a meter photo, given `recognize(canvas) → text`. Null when not sure. */
-export async function readMeterWith(source, recognize) {
+/**
+ * Litres on a meter photo, given `recognize(canvas) → text`. Null when not sure.
+ * `allowZero`: a meter showing 0000 reads as 0 (the "reset before filling" photo)
+ * instead of null.
+ */
+export async function readMeterWith(source, recognize, { allowZero = false } = {}) {
   for (const box of findMeterWindows(source)) {
     for (const deep of box.wheels ? [false] : [false, true]) {
       const reads = []
@@ -604,7 +608,7 @@ export async function readMeterWith(source, recognize) {
         }
         reads.push(raw)
       }
-      if (reads.length === WINDOW_SIZES.length && reads.every((r) => r === reads[0]) && Number(reads[0]) > 0) return Number(reads[0])
+      if (reads.length === WINDOW_SIZES.length && reads.every((r) => r === reads[0]) && (Number(reads[0]) > 0 || allowZero)) return Number(reads[0])
     }
   }
   return null
@@ -624,14 +628,17 @@ async function getDigitWorker() {
 }
 
 /** Version of the meter reader, shown small on the phone form so a stale copy of the app can be told apart. */
-export const METER_READER_VERSION = 4
+export const METER_READER_VERSION = 5
 
-/** Reads the litres shown on a meter photo. Returns { litres } (null when unsure) or { litres: null, error }. */
-export async function readMeterPhoto(file) {
+/**
+ * Reads the litres shown on a meter photo. Returns { litres } (null when unsure) or { litres: null, error }.
+ * `allowZero`: 0000 reads as 0 instead of null.
+ */
+export async function readMeterPhoto(file, { allowZero = false } = {}) {
   try {
     const source = await createImageBitmap(file)
     const w = await getDigitWorker()
-    const litres = await readMeterWith(source, async (canvas) => (await w.recognize(canvas)).data?.text || '')
+    const litres = await readMeterWith(source, async (canvas) => (await w.recognize(canvas)).data?.text || '', { allowZero })
     console.info('[meter scan]', litres)
     return { litres }
   } catch (e) {

@@ -7,6 +7,7 @@ import { MultiPick } from '../../components/diesel/MultiPick.jsx'
 import { coverState, deleteMachine, listMachines, listPortalPeople, machineNo, machineStatus, removeMachineFile, useCmmsAccess, userLabel } from '../../lib/cmms.js'
 import { listLocations } from '../../lib/companies.js'
 import { useCompany } from '../../lib/CompanyContext.jsx'
+import { printQrLabels } from '../../lib/qr.js'
 
 // Machinery Profile: every machine AND vehicle of the company. Cases link to
 // these, suppliers list which ones they handle, and Fuel Manage uses them as
@@ -129,6 +130,14 @@ export default function MachineryProfile() {
         title="Machinery Profile"
         right={
           <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              disabled={!shown.length}
+              onClick={() => printQrLabels(shown, current.name).catch((e) => setError(e.message))}
+              title="QR labels of the machines listed below (this tab and filters); Worker CMMS reads them when diesel is taken"
+            >
+              Print QR labels ({shown.length})
+            </Button>
             {canAdd && (
               <Button variant="secondary" onClick={() => navigate('/cmms/machines/import')}>
                 Import Excel

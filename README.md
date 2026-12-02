@@ -26,6 +26,7 @@ settings; it shares the login, database and code with CMMS 2.
 | Module | Link | What it does | Needs (Role setup) |
 | --- | --- | --- | --- |
 | **Diesel Usage Record** | `#/app/fuel` | The diesel-taken form: photo of the pump meter, machine, litres | Fuel Usage Record → Add records |
+| **Diesel Usage Record** (camera) | `#/app/fuel` | Opens on the camera. Three photos in any order: the machine's QR label (read live, taken by itself), the meter at 0000, the meter after filling (the litres). Each is checked as it is taken (QR is a machine of this company; meter at 0000; litres readable); after two failed tries a way round is offered and the record notes it. Then plate and litres (changeable), date, time and recorder (fixed), the photos (tap to retake), Submit. QR labels: machine page → QR label, or Machinery Profile → Print QR labels (`MJM-MACHINE:<machine id>`; old stickers with the code, M-number or plate are read too) | Estate Fuel Record → Add records |
 | **Machine Service & Maintenance** | `#/app/service` | Need a mechanic, I fixed something, Request a service (`#/app/repair/<kind>`), and "Your requests" | Maintenance Work Manage → Send requests from the mobile app |
 
 The header has a language button (English / Bahasa Melayu) and a bright / dark mode button; both are remembered on
