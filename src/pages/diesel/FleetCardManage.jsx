@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useOutletContext } from 'react-router-dom'
+import { Link, useOutletContext } from 'react-router-dom'
 import PageHeader from '../../components/PageHeader.jsx'
 import { Button, Card, Modal } from '../../components/ui.jsx'
 import { IconConsolidate, IconPlus } from '../../components/icons.jsx'
@@ -7,7 +7,7 @@ import { FleetCardTile } from '../../components/diesel/FleetCardTile.jsx'
 import { Empty, ErrorBox, Loading, inputCls } from '../../components/diesel/shared.jsx'
 import { NewTopupModal } from '../../components/diesel/TopupRequests.jsx'
 import { TopupListModal } from '../../components/diesel/TopupList.jsx'
-import { useCardSisters, CARD_CHECKLIST, autoTopupCheck, cardBalances, cardLedger, checklistDone, isSubsidyApp, subsidyComplete, listCardData, listCompanyNamedDrivers, listFuelEstimates, driverMonthLitres, listPeople, listVehicles, moveCardDriver, personLabel, saveCard, saveFuelEstimate } from '../../lib/diesel.js'
+import { useCardSisters, CARD_CHECKLIST, autoTopupCheck, cardBalances, cardLedger, checklistDone, isSubsidyApp, listCardData, listCompanyNamedDrivers, listFuelEstimates, driverMonthLitres, listPeople, listVehicles, moveCardDriver, personLabel, saveCard, saveFuelEstimate } from '../../lib/diesel.js'
 import { day, monthLabel, num, thisMonth, today } from '../../lib/format.js'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 
@@ -548,11 +548,11 @@ const STEP_GROUPS = [...new Set(CARD_CHECKLIST.map((i) => i.group))]
 //   In progress: a row per card (company, reg no., driver), a column per step.
 //     One click on a step: write a note for it (e.g. the date they are going).
 //     Two clicks (double-click): the step is ticked done (or unticked) at once.
-//   Completed: the cards whose application is finished, in a list below.
+//   Status: In progress; once every step is ticked the card moves to the list below.
+//   Completed: the cards whose application is finished (every step ticked), in a list below.
 // Both follow the page: this company, or with Consolidate every company of the
 // business the person has fleet card access to.
 function SubsidyBox({ groups, showAll, everyone, canEdit, onStep }) {
-  const navigate = useNavigate()
   const [noting, setNoting] = useState(null) // { a, step } whose note is being written
   const clickTimer = useRef(null)
   const apps = groups.flatMap((g) => {
@@ -567,8 +567,10 @@ function SubsidyBox({ groups, showAll, everyone, canEdit, onStep }) {
     })
   })
   const byReg = (a, b) => String(a.reg).localeCompare(String(b.reg))
-  const open = apps.filter((a) => !subsidyComplete(a.card)).sort((a, b) => checklistDone(a.card) - checklistDone(b.card) || byReg(a, b))
-  const completed = apps.filter((a) => subsidyComplete(a.card)).sort((a, b) => String(a.company.name).localeCompare(String(b.company.name)) || byReg(a, b))
+  // complete = every step ticked
+  const isDone = (card) => checklistDone(card) === CARD_CHECKLIST.length
+  const open = apps.filter((a) => !isDone(a.card)).sort((a, b) => checklistDone(a.card) - checklistDone(b.card) || byReg(a, b))
+  const completed = apps.filter((a) => isDone(a.card)).sort((a, b) => String(a.company.name).localeCompare(String(b.company.name)) || byReg(a, b))
   // the day the last step was done
   const finishedOn = (card) => CARD_CHECKLIST.map((i) => card.checklist?.[i.key]?.date || '').sort().pop() || ''
   // one click = the note; two clicks = tick. The single click waits a moment for a second one.
@@ -598,12 +600,7 @@ function SubsidyBox({ groups, showAll, everyone, canEdit, onStep }) {
   )
   return (
     <Card className="p-4 sm:p-5">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-semibold text-slate-800">Diesel subsidy application</h3>
-        <Button variant="secondary" onClick={() => navigate('/diesel/cards/subsidy')}>
-          Diesel subsidy application →
-        </Button>
-      </div>
+      <h3 className="mb-3 font-semibold text-slate-800">Diesel subsidy application</h3>
       {open.length === 0 ? (
         <p className="text-sm text-slate-400">{apps.length ? 'Every application is completed.' : 'No application yet.'}</p>
       ) : (
@@ -619,7 +616,7 @@ function SubsidyBox({ groups, showAll, everyone, canEdit, onStep }) {
                     </th>
                   ))}
                   <th rowSpan={2} className="border-b border-l border-slate-200 px-3 py-2 text-center align-bottom text-xs">
-                    Done
+                    Status
                   </th>
                 </tr>
                 <tr className="bg-slate-50 text-[10px] font-semibold leading-tight text-slate-600">
@@ -671,9 +668,7 @@ function SubsidyBox({ groups, showAll, everyone, canEdit, onStep }) {
                         )
                       })}
                       <td className="whitespace-nowrap border-l border-slate-100 px-3 py-2 text-center text-xs font-semibold tabular-nums text-slate-700">
-                        {n}/{CARD_CHECKLIST.length}
-                        {/* every step ticked, but the application also needs the driver's licence expiry date (on the application page) */}
-                        {n === CARD_CHECKLIST.length && !a.card.licence_expiry && <span className="block max-w-[90px] whitespace-normal text-[10px] font-medium leading-tight text-amber-700">Licence expiry date missing</span>}
+                        {n === CARD_CHECKLIST.length ? <span className="text-emerald-700">Complete</span> : <span className="text-amber-700">In progress</span>}
                       </td>
                     </tr>
                   )
@@ -681,7 +676,6 @@ function SubsidyBox({ groups, showAll, everyone, canEdit, onStep }) {
               </tbody>
             </table>
           </div>
-          <p className="mt-2 text-xs text-slate-500">Click a step to write a note (for example the date they are going). Double-click a step to tick it done.</p>
         </>
       )}
 
