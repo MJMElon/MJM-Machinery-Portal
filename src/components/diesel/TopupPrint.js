@@ -61,7 +61,6 @@ table.d td.k { width: 34%; font-weight: 700; background: #f6f8f7; }
     ${d.balance != null ? row('Card balance (system, when printed)', esc(money(d.balance))) : ''}
     ${row('Top-up amount', `<span class="amt">${esc(money(r.amount))}</span>`)}
     ${r.needed_by ? row('Needed by', esc(day(r.needed_by))) : ''}
-    ${row('Reason', esc(r.reason || '—'))}
     ${row('Status', `<span class="status">${esc(r.status === 'approved' ? 'Approved' : TOPUP_STATUS[r.status]?.label || r.status)}</span>`)}
     ${row('Approved by', `<b>${esc(d.decidedBy || '—')}</b>`)}
     ${row('Approved on', r.decided_at ? `<b>${esc(dayTime(r.decided_at))}</b>` : '—')}
