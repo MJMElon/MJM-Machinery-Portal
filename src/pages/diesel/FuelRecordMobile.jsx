@@ -22,8 +22,9 @@ import { useT } from '../worker/prefs.jsx'
 // three photos (tap one to take it again), and Submit. Entries land in
 // Estate Fuel Record with the three photos attached.
 const SLOTS = ['qr', 'zero', 'after']
-const NEED = { qr: 'QR code', zero: 'Meter 0000', after: 'Meter litres' }
-const SHORT = { qr: 'QR code', zero: '0000', after: 'After' }
+// What each photo is called on screen (zero = the meter at 0000, before filling).
+const NEED = { qr: 'QR code', zero: 'Before', after: 'After' }
+const SHORT = NEED
 const SCAN_MS = 350
 // After this many failed tries on one photo, a way round is offered (the worker is never stuck).
 const TRIES = 2
@@ -143,7 +144,7 @@ export default function FuelRecordMobile() {
       if (value == null) return fail(have.qr ? t('Could not read the meter — please take it again.') : t('QR or meter not clear — please take it again.'), true)
       if (value === 0) {
         setShot('zero', { file, url: URL.createObjectURL(file), value: 0 })
-        return setMessage({ tone: 'ok', text: t('✓ Meter at 0000') })
+        return setMessage({ tone: 'ok', text: t('✓ Before (meter at 0000)') })
       }
       // A second meter photo with litres while the 0000 photo is still missing: the meter was not reset.
       if (have.after && !have.zero) return fail(t('Meter not reset — it shows {n}, not 0000.', { n: value }))
@@ -377,19 +378,6 @@ function Camera({ shots, onDrop, fails, message, checking, onPhoto, onLiveQr, on
   const missing = SLOTS.filter((s) => !shots[s])
   return (
     <div className="mx-auto max-w-md space-y-3">
-      {/* What is still needed, in any order */}
-      <div className="rounded-2xl bg-slate-900 px-4 py-3 text-center text-white">
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">{t('Take 3 photos, any order')}</p>
-        <div className="mt-1.5 flex flex-wrap justify-center gap-2">
-          {SLOTS.map((s) => (
-            <span key={s} className={`rounded-full px-3 py-1 text-lg font-extrabold ${shots[s] ? 'bg-green-600 text-white' : 'bg-white text-slate-900'}`}>
-              {shots[s] ? '✓ ' : ''}
-              {t(NEED[s])}
-            </span>
-          ))}
-        </div>
-      </div>
-
       {/* The camera as it is: nothing to line up with */}
       <div className="relative overflow-hidden rounded-2xl bg-black">
         <video ref={video} playsInline muted autoPlay className={`block h-auto w-full ${live ? '' : 'hidden'}`} />
@@ -458,7 +446,7 @@ function Camera({ shots, onDrop, fails, message, checking, onPhoto, onLiveQr, on
         <span />
       </div>
 
-      {/* The photos taken so far: tap one to take it out and take it again */}
+      {/* The three photos, ticked as they are taken (any order); tap one to take it again */}
       <div className="grid grid-cols-3 gap-2">
         {SLOTS.map((s) => (
           <button
@@ -467,13 +455,22 @@ function Camera({ shots, onDrop, fails, message, checking, onPhoto, onLiveQr, on
             disabled={!shots[s]}
             onClick={() => onDrop(s)}
             title={shots[s] ? t('Tap to take it again') : undefined}
-            className={`relative h-24 overflow-hidden rounded-2xl border-2 text-sm font-semibold ${shots[s] ? 'border-green-600 bg-slate-800' : 'border-dashed border-slate-300 bg-white text-slate-400'}`}
+            className={`relative h-28 overflow-hidden rounded-2xl border-2 ${shots[s] ? (shots[s].unchecked ? 'border-amber-500 bg-slate-800' : 'border-green-600 bg-slate-800') : 'border-dashed border-slate-300 bg-white'}`}
           >
             {shots[s] && <img src={shots[s].url} alt="" className="h-full w-full object-cover" />}
-            <span className={`absolute inset-x-0 bottom-0 px-1 py-0.5 text-xs ${shots[s] ? 'bg-black/60 text-white' : ''}`}>
-              {shots[s] && !shots[s].unchecked ? '✓ ' : ''}
-              {t(SHORT[s])}
-            </span>
+            {shots[s] ? (
+              <span
+                className={`absolute right-1.5 top-1.5 flex h-8 w-8 items-center justify-center rounded-full text-white shadow ${shots[s].unchecked ? 'bg-amber-500' : 'bg-green-600'}`}
+                aria-label={shots[s].unchecked ? t('unchecked') : t('Done')}
+              >
+                {shots[s].unchecked ? '!' : <IconCheck width={20} height={20} />}
+              </span>
+            ) : (
+              <span className="absolute inset-0 flex items-center justify-center">
+                <span className="h-8 w-8 rounded-full border-2 border-slate-300" />
+              </span>
+            )}
+            <span className={`absolute inset-x-0 bottom-0 px-1 py-1 text-sm font-bold ${shots[s] ? 'bg-black/60 text-white' : 'text-slate-500'}`}>{t(SHORT[s])}</span>
           </button>
         ))}
       </div>

@@ -213,8 +213,8 @@ export default function FuelRecords() {
                           {/* Photos from Worker CMMS: QR label, meter at 0000, meter after filling */}
                           {[
                             [r.qr_photo_path, 'QR label photo'],
-                            [r.zero_photo_path, 'Meter at 0000'],
-                            [r.photo_path, 'Meter after filling']
+                            [r.zero_photo_path, 'Before (meter at 0000)'],
+                            [r.photo_path, 'After (meter after filling)']
                           ]
                             .filter(([p]) => p)
                             .map(([p, label]) => (
