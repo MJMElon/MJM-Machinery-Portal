@@ -4,7 +4,7 @@ import { Button } from '../ui.jsx'
 import { IconChevron, IconCheck, IconEye, IconPrint, IconRefresh, IconSearch, IconX } from '../icons.jsx'
 import { StatusBadge } from './shared.jsx'
 import { PaymentDocsButton } from './PaymentDocs.jsx'
-import { CLAIM_STATUS, isCancelled, isReload, isTopupDraft, openReceipt, receiptUrls } from '../../lib/diesel.js'
+import { CLAIM_STATUS, isCancelled, isReload, isTopupDraft, openReceipt, receiptUrls, topupStage } from '../../lib/diesel.js'
 import { day, money, num } from '../../lib/format.js'
 
 // Claims Approval: one table for the three tabs, same columns and spacing.
@@ -251,7 +251,7 @@ export function ClaimsTable({
                     {showStatus && (
                       <td className="px-3 py-2.5">
                         <span className="inline-flex items-center gap-1.5">
-                          {waiting ? <span className="inline-flex items-center rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-semibold text-sky-800">Top-up approved</span> : <StatusBadge status={c.status} cancelled={isCancelled(c)} />}
+                          <StatusBadge status={c.status} cancelled={isCancelled(c)} stage={topup ? null : topupStage(c, docs[c.id]?.length > 0)} />
                           {!topup && <PaymentDocsButton docs={docs[c.id]} />}
                         </span>
                         {topup ? (
@@ -263,21 +263,14 @@ export function ClaimsTable({
                                 Approved by {nameOf(tuReq.decided_by)} <span className="whitespace-nowrap">on {dayTime(tuReq.decided_at)}</span>
                               </span>
                             )}
-                            {c.review_note ? (
+                            {c.review_note && (
                               <span className="block font-semibold text-red-600" title={c.review_note}>
                                 Sent back to the requester: {c.review_note}
-                              </span>
-                            ) : (
-                              <span className={`block ${docs[c.id]?.length ? '' : 'font-semibold text-amber-700'}`}>
-                                {docs[c.id]?.length ? 'Voucher attached · waiting for the reload receipt' : 'Waiting for the payment voucher'}
                               </span>
                             )}
                           </span>
                         ) : (
-                          <>
-                            <StatusLine claim={c} nameOf={nameOf} />
-                            {c.topup_request_id && c.status === 'approved' && <span className="block pl-2 text-xs font-semibold leading-snug text-emerald-700">Reload receipt attached: check it</span>}
-                          </>
+                          <StatusLine claim={c} nameOf={nameOf} />
                         )}
                       </td>
                     )}

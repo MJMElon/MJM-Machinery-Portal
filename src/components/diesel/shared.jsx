@@ -35,9 +35,10 @@ export function Stats({ items }) {
   )
 }
 
-/** cancelled: a cancelled top-up claim (saved as rejected, shown as Cancelled). */
-export function StatusBadge({ status, cancelled = false }) {
-  const s = cancelled ? { label: 'Cancelled', color: 'slate' } : CLAIM_STATUS[status] || { label: status, color: 'slate' }
+/** cancelled: a cancelled top-up claim (saved as rejected, shown as Cancelled).
+ * stage: a fleet card top-up claim's own wording (topupStage in lib/diesel.js). */
+export function StatusBadge({ status, cancelled = false, stage = null }) {
+  const s = cancelled ? { label: 'Cancelled', color: 'slate' } : stage || CLAIM_STATUS[status] || { label: status, color: 'slate' }
   return <Badge color={s.color}>{s.label}</Badge>
 }
 

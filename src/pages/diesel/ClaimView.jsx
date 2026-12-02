@@ -15,6 +15,7 @@ import {
   isReload,
   isSubsidisedFill,
   isTopupDraft,
+  topupStage,
   isCancelled,
   cancelTopupClaim,
   sendBackTopupClaim,
@@ -245,7 +246,7 @@ export default function ClaimView() {
               <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
                 Fuel claim #{claimNo(claim, 0)}
                 <span className="text-sm font-normal text-slate-500">Created on {day(claim.submitted_on || claim.fill_date)}</span>
-                <StatusBadge status={claim.status} cancelled={isCancelled(claim)} />
+                <StatusBadge status={claim.status} cancelled={isCancelled(claim)} stage={topupStage(claim, docs.length > 0)} />
                 {claim.status === 'draft' && <DraftCountdown claim={claim} />}
                 <PaymentDocsButton docs={docs} />
               </span>

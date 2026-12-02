@@ -5,7 +5,7 @@ import { Button, Card, Modal } from '../../components/ui.jsx'
 import { IconBell, IconClock, IconEye, IconPencil, IconPlus, IconPrint, IconSend, IconTrash, IconX } from '../../components/icons.jsx'
 import { Empty, ErrorBox, Loading, StatusBadge } from '../../components/diesel/shared.jsx'
 import { FuelDashboard } from '../../components/diesel/FuelDashboard.jsx'
-import { CLAIM_STATUS, cancelTopup, cancelTopupClaim, deleteClaim, isCancelled, listTopups, topupNo, isReload, isTopupDraft, topupPrintInfo, listClaimCards, listClaimLines, listClaims, listPaymentDocs, listPeople, listClaimVehicles, notifyClaim, personLabel, remindApprovers, removeReceipt, setClaimStatus } from '../../lib/diesel.js'
+import { CLAIM_STATUS, cancelTopup, cancelTopupClaim, deleteClaim, isCancelled, listTopups, topupNo, isReload, isTopupDraft, topupPrintInfo, topupStage, listClaimCards, listClaimLines, listClaims, listPaymentDocs, listPeople, listClaimVehicles, notifyClaim, personLabel, remindApprovers, removeReceipt, setClaimStatus } from '../../lib/diesel.js'
 import { printClaim } from '../../components/diesel/ClaimPrint.js'
 import { printTopupRequest } from '../../components/diesel/TopupPrint.js'
 import { dayTime } from '../../components/diesel/ClaimsTable.jsx'
@@ -29,7 +29,8 @@ export const draftDaysLeft = (c) => DRAFT_DAYS - Math.floor((Date.now() - Date.p
 // person's OWN claims only. Reviewers reach other people's claims through the
 // separate "Claims Approval" page.
 // A fleet card top-up (migration 20270113): once the request is approved its
-// claim is a draft here, "Top-up approved": Print gives the approved request
+// claim is a draft here, "Top-up approved" (then "Paid, pending receipt", "Receipt
+// pending verification", "Completed": topupStage): Print gives the approved request
 // (who approved it, date and time) for Accounts to pay; the paper-clip shows
 // the payment voucher Accounts attached; after topping up, the reload receipt
 // is attached and the claim submitted, for Accounts to check and mark paid.
@@ -394,10 +395,9 @@ export default function DieselClaims() {
                             <button type="button" onClick={() => setWhy(c)} title={isCancelled(c) ? 'Click to see the reason' : 'Click to see why it was rejected'} className="cursor-pointer rounded-full hover:opacity-80">
                               <StatusBadge status={c.status} cancelled={isCancelled(c)} />
                             </button>
-                          ) : isTopupDraft(c) ? (
-                            <span className="inline-flex items-center rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-semibold text-sky-800">Top-up approved</span>
                           ) : (
-                            <StatusBadge status={c.status} />
+                            // a fleet card top-up: Top-up approved → Paid, pending receipt → Receipt pending verification → Completed
+                            <StatusBadge status={c.status} stage={topupStage(c, docs[c.id]?.length > 0)} />
                           )}
                           {c.status === 'draft' && <DraftCountdown claim={c} />}
                           <PaymentDocsButton docs={docs[c.id]} />
