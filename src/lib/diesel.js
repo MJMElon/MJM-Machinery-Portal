@@ -878,27 +878,29 @@ export async function listCompanyNamedDrivers(companyId) {
 }
 /**
  * Consolidate (Fleet Card Manage, Diesel subsidy application): the OTHER companies of this company's
- * business (active, with Fuel Manage) where the signed-in person may see fleet cards. A company the
- * person has no fleet card access in is left out. [] while it is being checked.
+ * business (active, with Fuel Manage) where the signed-in person may see fleet cards (or, for the
+ * report's Fleet Card Vehicle tab, the sections passed). A company the person has no such access
+ * in is left out. [] while it is being checked.
  */
-export function useCardSisters(company, companies) {
+export function useCardSisters(company, companies, sections = ['cards']) {
   const all = (companies || []).filter(
     (c) => c.id !== company.id && c.is_active !== false && c.diesel_enabled && (c.business_ids || []).some((b) => (company.business_ids || []).includes(b))
   )
-  const key = all.map((c) => c.id).join(',')
+  const key = `${all.map((c) => c.id).join(',')}|${sections.join(',')}`
   const [allowed, setAllowed] = useState(null) // ids the person has access to; null while checking
   useEffect(() => {
     let live = true
     setAllowed(null)
     if (!all.length) return undefined
-    Promise.all(
-      all.map((c) =>
-        supabase
-          .rpc('machinery_can', { p_company: c.id, p_section: 'cards', p_action: 'view' })
-          // the check itself cannot be made: keep the company (its data is still protected in the database)
-          .then(({ data, error }) => (error ? true : Boolean(data)), () => true)
-      )
-    ).then((ok) => live && setAllowed(new Set(all.filter((_, i) => ok[i]).map((c) => c.id))))
+    const can = (c, section) =>
+      supabase
+        .rpc('machinery_can', { p_company: c.id, p_section: section, p_action: 'view' })
+        // the check itself cannot be made: keep the company (its data is still protected in the database)
+        .then(({ data, error }) => (error ? true : Boolean(data)), () => true)
+    // a company counts when the person may view any one of the sections there
+    Promise.all(all.map((c) => Promise.all(sections.map((sec) => can(c, sec))).then((r) => r.some(Boolean)))).then(
+      (ok) => live && setAllowed(new Set(all.filter((_, i) => ok[i]).map((c) => c.id)))
+    )
     return () => {
       live = false
     }
