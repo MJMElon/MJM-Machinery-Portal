@@ -700,6 +700,14 @@ export async function myFleetCards(companyId) {
   return data || []
 }
 
+/** Fuel Manage main page, for a Fuel Manage admin / super admin: every fleet card of the company with this
+ * month's quota, use and latest purchases; null for everybody else, or before migration 20270115. */
+export async function fleetCardsOverview(companyId) {
+  const { data, error } = await supabase.rpc('machinery_fleet_cards_overview', { p_company: companyId })
+  if (error) return null
+  return data || null
+}
+
 /** Fuel Manage task bar: reminders worked out in the database ({ unclaimed_fills }); {} before migration 20261216. */
 export async function myFuelTasks(companyId) {
   const { data, error } = await supabase.rpc('machinery_my_fuel_tasks', { p_company: companyId })
