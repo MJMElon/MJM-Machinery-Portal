@@ -265,6 +265,75 @@ export default function DieselClaims() {
     (isSuperAdmin || !docs[c.id]?.length) &&
     ((['pending', 'draft'].includes(c.status) && c.claimant_id === user.id && access.can('claims', 'delete')) || isSuperAdmin)
 
+
+  // One claim's status, description and action buttons: used by the table (web)
+  // and by the cards (mobile).
+  const statusOf = (c) => (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      {c.status === 'rejected' ? (
+        // click the Rejected status to read the approver's remark
+        <button type="button" onClick={() => setWhy(c)} title={isCancelled(c) ? 'Click to see the reason' : 'Click to see why it was rejected'} className="cursor-pointer rounded-full hover:opacity-80">
+          <StatusBadge status={c.status} cancelled={isCancelled(c)} />
+        </button>
+      ) : (
+        // a fleet card top-up: Top-up approved → Paid, pending receipt → Receipt pending verification → Completed
+        <StatusBadge status={c.status} stage={topupStage(c, docs[c.id]?.length > 0)} />
+      )}
+      {c.status === 'draft' && <DraftCountdown claim={c} />}
+      <PaymentDocsButton docs={docs[c.id]} />
+    </span>
+  )
+  const descOf = (c, cash, sub, reload) => (
+    <>
+      {/* Side by side when there is room; each on its own line when the column is narrow */}
+      <div className="flex flex-wrap gap-x-5 gap-y-0.5 text-slate-800">
+        {/* only what the claim has */}
+        {cash.n > 0 && <span className="whitespace-nowrap text-amber-700">Cash fuel claim: {cash.n}</span>}
+        {sub.n > 0 && <span className="whitespace-nowrap text-emerald-700">Subsidy fuel claim: {sub.n}</span>}
+        {reload.n > 0 && <span className="whitespace-nowrap text-sky-700">Fleet card reload: {reload.n}</span>}
+        {cash.n + sub.n + reload.n === 0 && <span className="text-slate-400">No receipt yet</span>}
+      </div>
+      {/* a top-up Accounts sent back: the reason, so the requester knows what to correct */}
+      {isTopupDraft(c) && c.review_note && <span className="mt-0.5 block text-xs font-semibold leading-snug text-red-600">Sent back by Accounts: {c.review_note}</span>}
+    </>
+  )
+  const actionsOf = (c) => (
+    <>
+      <ActionButton to={`/diesel/claims/${c.id}`} label="View claim" Icon={IconEye} />
+      <ActionButton onClick={c.status === 'pending' ? () => remind(c) : null} label="Remind approver to approve" Icon={IconBell} disabled={busyId === c.id} />
+      <ActionButton to={canEdit(c) ? `/diesel/claims/${c.id}/edit` : null} label="Edit" Icon={IconPencil} />
+      <ActionButton onClick={c.status === 'draft' && canEdit(c) ? () => submit(c) : null} label="Submit claim" Icon={IconSend} disabled={busyId === c.id} />
+      <ActionButton
+        onClick={!['draft', 'rejected'].includes(c.status) || isTopupDraft(c) ? () => print(c) : null}
+        label={isTopupDraft(c) ? 'Print the approved top-up request (for Accounts)' : 'Print'}
+        Icon={IconPrint}
+        disabled={busyId === c.id}
+      />
+      {c.topup_request_id ? (
+        <ActionButton
+          onClick={canCancel(c) ? () => cancelClaim(c) : null}
+          label="Cancel this top-up"
+          off={
+            isCancelled(c)
+              ? 'Already cancelled'
+              : c.status === 'paid'
+                ? 'Completed: it can no longer be cancelled'
+                : c.status === 'approved'
+                  ? 'Receipt submitted: Accounts are checking it'
+                  : docs[c.id]?.length
+                    ? 'Accounts attached the payment voucher: it can no longer be cancelled'
+                    : ''
+          }
+          Icon={IconX}
+          danger
+          disabled={busyId === c.id}
+        />
+      ) : (
+        <ActionButton onClick={canDelete(c) ? () => remove(c) : null} label="Delete" Icon={IconTrash} danger disabled={busyId === c.id} />
+      )}
+    </>
+  )
+
   return (
     <div className="space-y-5">
       <PageHeader
@@ -330,7 +399,67 @@ export default function DieselClaims() {
         ) : rows.length === 0 && topups.length === 0 ? (
           <Empty>No claims yet. Press New claim after filling up.</Empty>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          {/* Mobile: one card per claim, everything in view (no side scrolling) */}
+          <ul className="divide-y divide-slate-100 md:hidden">
+            {topups.map((r) => {
+              const card = cards.find((x) => x.id === r.card_id)
+              const v = card?.vehicle_id ? vehicles.find((x) => x.id === card.vehicle_id) : null
+              return (
+                <li key={`tu-${r.id}`} className="space-y-2 bg-amber-50/40 px-4 py-3 text-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold tabular-nums text-slate-800">{topupNo(r)}</span>
+                    <span className="tabular-nums text-slate-600">{day((r.requested_at || r.created_at || '').slice(0, 10))}</span>
+                  </div>
+                  <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">Pending top up request</span>
+                  <p className="text-sky-700">
+                    Fleet card top up request: {card?.card_no || 'fleet card'}
+                    {v ? ` (${v.reg_no || v.name})` : ''}
+                  </p>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-500">
+                      Payable <b className="tabular-nums text-slate-900">{money(Number(r.amount || 0))}</b>
+                    </span>
+                    <ActionButton onClick={() => cancelRequest(r)} label="Cancel this top up request" Icon={IconTrash} danger disabled={busyId === r.id} />
+                  </div>
+                </li>
+              )
+            })}
+            {rows.map((c, i) => {
+              const ls = linesOf(c.id)
+              const cash = sumUp(ls.filter((l) => l.payment !== 'fleet_card' && !isReload(l)))
+              const sub = sumUp(ls.filter((l) => l.payment === 'fleet_card'))
+              const reload = sumUp(ls.filter(isReload))
+              return (
+                <li key={c.id} className="space-y-2 px-4 py-3 text-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <Link to={`/diesel/claims/${c.id}`} className="font-semibold tabular-nums text-slate-800">
+                      {claimNo(c, i)}
+                    </Link>
+                    <span className="tabular-nums text-slate-600">{day(c.submitted_on || c.fill_date)}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">{statusOf(c)}</div>
+                  <div>{descOf(c, cash, sub, reload)}</div>
+                  <div className="grid grid-cols-3 gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs">
+                    <span>
+                      <span className="block text-slate-500">Litre</span>
+                      <span className="tabular-nums text-slate-800">{num(cash.litres + sub.litres, 2)} L</span>
+                    </span>
+                    <span>
+                      <span className="block text-slate-500">Total fuel</span>
+                      <span className="tabular-nums text-slate-800">{money(cash.amount + sub.amount)}</span>
+                    </span>
+                    <span className="text-right">
+                      <span className="block text-slate-500">Payable</span>
+                      <span className="font-semibold tabular-nums text-slate-900">{money(cash.amount + reload.amount)}</span>
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-0.5">{actionsOf(c)}</div>
+                </li>
+              )
+            })}
+          </ul>
+          <div className="hidden overflow-x-auto md:block">
             <table className="w-full min-w-[1040px] text-sm">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -382,70 +511,16 @@ export default function DieselClaims() {
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 align-middle font-semibold tabular-nums text-slate-800">{day(c.submitted_on || c.fill_date)}</td>
                       <td className="whitespace-nowrap px-3 py-3 align-middle">
-                        <span className="inline-flex items-center gap-2">
-                          {c.status === 'rejected' ? (
-                            // click the Rejected status to read the approver's remark
-                            <button type="button" onClick={() => setWhy(c)} title={isCancelled(c) ? 'Click to see the reason' : 'Click to see why it was rejected'} className="cursor-pointer rounded-full hover:opacity-80">
-                              <StatusBadge status={c.status} cancelled={isCancelled(c)} />
-                            </button>
-                          ) : (
-                            // a fleet card top-up: Top-up approved → Paid, pending receipt → Receipt pending verification → Completed
-                            <StatusBadge status={c.status} stage={topupStage(c, docs[c.id]?.length > 0)} />
-                          )}
-                          {c.status === 'draft' && <DraftCountdown claim={c} />}
-                          <PaymentDocsButton docs={docs[c.id]} />
-                        </span>
+                        {statusOf(c)}
                       </td>
                       <td className="px-3 py-3 align-middle">
-                        {/* Side by side when there is room; each on its own line when the column is narrow */}
-                        <div className="flex flex-wrap gap-x-5 gap-y-0.5 text-slate-800">
-                          {/* only what the claim has */}
-                          {cash.n > 0 && <span className="whitespace-nowrap text-amber-700">Cash fuel claim: {cash.n}</span>}
-                          {sub.n > 0 && <span className="whitespace-nowrap text-emerald-700">Subsidy fuel claim: {sub.n}</span>}
-                          {reload.n > 0 && <span className="whitespace-nowrap text-sky-700">Fleet card reload: {reload.n}</span>}
-                          {cash.n + sub.n + reload.n === 0 && <span className="text-slate-400">No receipt yet</span>}
-                        </div>
-                        {/* a top-up Accounts sent back: the reason, so the requester knows what to correct */}
-                        {isTopupDraft(c) && c.review_note && <span className="mt-0.5 block text-xs font-semibold leading-snug text-red-600">Sent back by Accounts: {c.review_note}</span>}
+                        {descOf(c, cash, sub, reload)}
                       </td>
                       <td className="px-3 py-3 text-right tabular-nums align-middle">{num(cash.litres + sub.litres, 2)} L</td>
                       <td className="px-3 py-3 text-right tabular-nums align-middle">{money(cash.amount + sub.amount)}</td>
                       <td className="px-3 py-3 text-right font-semibold tabular-nums text-slate-900 align-middle">{money(cash.amount + reload.amount)}</td>
                       <td className="py-3 pl-6 pr-4 align-middle">
-                        <div className="flex items-center justify-center gap-0.5">
-                          <ActionButton to={`/diesel/claims/${c.id}`} label="View claim" Icon={IconEye} />
-                          <ActionButton onClick={c.status === 'pending' ? () => remind(c) : null} label="Remind approver to approve" Icon={IconBell} disabled={busyId === c.id} />
-                          <ActionButton to={canEdit(c) ? `/diesel/claims/${c.id}/edit` : null} label="Edit" Icon={IconPencil} />
-                          <ActionButton onClick={c.status === 'draft' && canEdit(c) ? () => submit(c) : null} label="Submit claim" Icon={IconSend} disabled={busyId === c.id} />
-                          <ActionButton
-                            onClick={!['draft', 'rejected'].includes(c.status) || isTopupDraft(c) ? () => print(c) : null}
-                            label={isTopupDraft(c) ? 'Print the approved top-up request (for Accounts)' : 'Print'}
-                            Icon={IconPrint}
-                            disabled={busyId === c.id}
-                          />
-                          {c.topup_request_id ? (
-                            <ActionButton
-                              onClick={canCancel(c) ? () => cancelClaim(c) : null}
-                              label="Cancel this top-up"
-                              off={
-                                isCancelled(c)
-                                  ? 'Already cancelled'
-                                  : c.status === 'paid'
-                                    ? 'Completed: it can no longer be cancelled'
-                                    : c.status === 'approved'
-                                      ? 'Receipt submitted: Accounts are checking it'
-                                      : docs[c.id]?.length
-                                        ? 'Accounts attached the payment voucher: it can no longer be cancelled'
-                                        : ''
-                              }
-                              Icon={IconX}
-                              danger
-                              disabled={busyId === c.id}
-                            />
-                          ) : (
-                            <ActionButton onClick={canDelete(c) ? () => remove(c) : null} label="Delete" Icon={IconTrash} danger disabled={busyId === c.id} />
-                          )}
-                        </div>
+                        <div className="flex items-center justify-center gap-0.5">{actionsOf(c)}</div>
                       </td>
                     </tr>
                   )
@@ -453,6 +528,7 @@ export default function DieselClaims() {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </Card>
       )}
