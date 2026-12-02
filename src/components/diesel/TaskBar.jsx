@@ -37,7 +37,7 @@ export function TaskBar({ company, access }) {
       if (!live) return
       const t = []
       const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
-      const claimApprove = approver ? all.filter((c) => c.status === 'pending' && c.claimant_id !== user.id && access.approves(c.claimant_id)).length : 0
+      const claimApprove = approver ? all.filter((c) => c.status === 'pending' && c.claimant_id !== user.id && access.approvesNamed(c.claimant_id)).length : 0
       const topupApprove = (topups || []).filter((r) => r.status === 'pending' && (r.requested_by !== user.id || isSuperAdmin) && (isSuperAdmin || access.approvesTopup?.(r.requested_by))).length
       const what = [claimApprove && plural(claimApprove, 'fuel claim', 'fuel claims'), topupApprove && plural(topupApprove, 'top-up request', 'top-up requests')].filter(Boolean)
       if (what.length)

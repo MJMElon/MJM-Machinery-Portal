@@ -367,7 +367,7 @@ export function usePerms(companyId) {
   const [state, setState] = useState({ loaded: false, perms: {}, error: '', key: null })
   useEffect(() => {
     if (!companyId || !user) return setState({ loaded: true, perms: {}, error: '', key })
-    if (isSuperAdmin) return setState({ loaded: true, perms: {}, error: '', key })
+    // super admins: their own row too (who they are named to approve; everything else is allowed anyway)
     let active = true
     // Role setup + what the MJM Intranet icons give (machinery_my_perms); before
     // that migration, just the Role setup row.
@@ -378,7 +378,7 @@ export function usePerms(companyId) {
           return supabase.from(PERMS_TABLE).select('perms').eq('company_id', companyId).eq('user_id', user.id).maybeSingle().then((r) => ({ data: r.data?.perms, error: r.error }))
         return { data, error }
       })
-      .then(({ data, error }) => active && setState({ loaded: true, perms: data || {}, error: error ? friendly(error).message : '', key }))
+      .then(({ data, error }) => active && setState({ loaded: true, perms: data || {}, error: error && !isSuperAdmin ? friendly(error).message : '', key }))
     return () => {
       active = false
     }
@@ -392,6 +392,8 @@ export function usePerms(companyId) {
       any: (sections) => isSuperAdmin || hasAny(state.perms, sections),
       reviewable: (claimantId) => canReviewClaimant(state.perms, isSuperAdmin, claimantId),
       approves: (claimantId) => canApproveClaimant(state.perms, isSuperAdmin, claimantId),
+      // named as this person's approver in User setting (super admins too: only the people named)
+      approvesNamed: (claimantId) => canApproveClaimant(state.perms, false, claimantId),
       // Admin of a module ('machinery' / 'fuel'): sets that module's user access
       adminOf: (module) => isSuperAdmin || adminModules(state.perms).includes(module),
       adminModules: isSuperAdmin ? Object.keys(MODULE_ADMIN_LABEL) : adminModules(state.perms),

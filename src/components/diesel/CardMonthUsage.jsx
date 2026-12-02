@@ -36,7 +36,6 @@ export function CardMonthUsage({ company, cardId, card, title, drivers: cardDriv
   const list = rows || []
   const totL = list.reduce((s, r) => s + Number(r.litres || 0), 0)
   const totRM = list.reduce((s, r) => s + Number(r.amount || 0), 0)
-  const notClaimed = list.filter((r) => r.source === 'card').length
   const n2 = (v) => Number(v || 0).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
   // total by driver: the card's drivers first (also with nothing used), then anyone else
@@ -123,9 +122,6 @@ export function CardMonthUsage({ company, cardId, card, title, drivers: cardDriv
                 <b className={`tabular-nums ${quota != null && quota - totL < 0 ? 'text-red-600' : 'text-brand-dark'}`}>{quota != null ? `${n2(quota - totL)} L` : '—'}</b>
               </span>
             </span>
-          )}
-          {rows && notClaimed > 0 && (
-            <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-800">{notClaimed} not claimed yet</span>
           )}
         </div>
         {rows === undefined ? (

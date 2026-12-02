@@ -122,7 +122,9 @@ export default function ClaimReview() {
       card: cardLabel(r.card_id),
       reason: r.reason || ''
     }))
-  const pending = [...sorted.filter((c) => c.status === 'pending' && canApprove(c)), ...topupRows].sort((a, b) =>
+  // Pending approval: only the claims of the people I am named to approve (also for super admins);
+  // a super admin approves any other claim from All claims.
+  const pending = [...sorted.filter((c) => c.status === 'pending' && canApprove(c) && access.approvesNamed(c.claimant_id)), ...topupRows].sort((a, b) =>
     (a.submitted_on || a.fill_date || '') < (b.submitted_on || b.fill_date || '') ? 1 : -1
   )
   const noOf = (c, i) => (c.kind === 'topup' ? topupNo(c.topup) : claimNo(c, i))

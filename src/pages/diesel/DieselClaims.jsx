@@ -111,7 +111,7 @@ export default function DieselClaims() {
     let active = true
     Promise.all([approver ? listClaims(company.id).catch(() => []) : [], topupApprover ? listTopups(company.id).catch(() => null) : null]).then(([all, tops]) => {
       if (!active) return
-      const claimsWaiting = all.filter((c) => c.status === 'pending' && (c.claimant_id !== user.id || isSuperAdmin) && access.approves(c.claimant_id)).length
+      const claimsWaiting = all.filter((c) => c.status === 'pending' && (c.claimant_id !== user.id || isSuperAdmin) && access.approvesNamed(c.claimant_id)).length
       const topupsWaiting = (tops || []).filter(
         (r) => r.status === 'pending' && (r.requested_by !== user.id || isSuperAdmin) && (isSuperAdmin || access.approvesTopup?.(r.requested_by))
       ).length

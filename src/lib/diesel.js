@@ -65,6 +65,7 @@ export function useDieselAccess(companyId) {
     viewAll: p.can('claims', 'view_all') || p.can('report', 'view'),
     reviewable: p.reviewable,
     approves: p.approves,
+    approvesNamed: p.approvesNamed,
     fuelAdmin: p.adminOf('fuel'),
     approveFor: p.approveFor,
     approvesTopup: p.approvesTopup,
