@@ -21,7 +21,8 @@ import { useCompany } from '../../lib/CompanyContext.jsx'
 // pop-up; the requests are approved in Claims Approval → Pending approval.
 // Under each card: its drivers (main driver first, name-only drivers marked).
 // A driver can be dragged onto another card of the same company: they move
-// from one card to the other (saved at once).
+// from one card to the other (saved at once). On the Consolidate page also
+// onto a card of another company of the business.
 // Beside each driver: their estimated monthly usage in litres (a planning
 // figure; it stays with the driver when they change card), and under the card
 // the total against the card's monthly quota — to see which driver fits on
@@ -125,7 +126,17 @@ export default function FleetCardManage() {
   const canAdd = access.can('cards', 'add')
   const grid = 'grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-7'
 
-  // Drag a driver from one card to another (same company)
+  // Last month's fuel record of a driver: on this company's cards; a driver who came over from
+  // another company (nothing here yet): what they used on the other companies' cards
+  const recordOf = (g, k) => {
+    const own = g.record?.[k]
+    if (own != null || String(k).startsWith('named:')) return own
+    const others = groups.filter((x) => x.company.id !== g.company.id && x.record?.[k] != null)
+    return others.length ? others.reduce((t, x) => t + x.record[k], 0) : undefined
+  }
+  // Everyone on the page, by user id (a driver moved in from another company is named from that company's list)
+  const everyone = new Map(groups.flatMap((g) => g.people).map((p) => [p.user_id, p]))
+  // Drag a driver from one card to another: of the same company, or (Consolidate) of another company
   const [drag, setDrag] = useState(null) // { uid, from: card, co: company id }
   const [over, setOver] = useState(null) // card id under the dragged driver
   const [moving, setMoving] = useState(false)
@@ -133,20 +144,38 @@ export default function FleetCardManage() {
     const d = drag
     setDrag(null)
     setOver(null)
-    if (!d || d.co !== g.company.id || d.from.id === to.id) return
+    if (!d || d.from.id === to.id) return
+    // onto a card of another company: only on the Consolidate page
+    const across = d.co !== g.company.id
+    if (across && !showAll) return
+    const src = groups.find((x) => x.company.id === d.co)
+    // a figure typed for the driver's monthly usage goes with them to the other company
+    const typed = across ? src?.estimates?.[d.uid] : null
+    const carry = typed != null && g.estimates && g.estimates[d.uid] == null
     // on the page at once; saved behind
-    const move = (c) =>
-      c.id === d.from.id
-        ? { ...c, driver_ids: (c.driver_ids || []).filter((x) => x !== d.uid) }
-        : c.id === to.id && !(c.driver_ids || []).includes(d.uid)
-          ? { ...c, driver_ids: [...(c.driver_ids || []), d.uid] }
-          : c
-    setGroups((gs) => gs.map((x) => (x.company.id === g.company.id ? { ...x, cards: x.cards.map(move) } : x)))
+    setGroups((gs) =>
+      gs.map((x) => {
+        let next = x
+        if (x.company.id === d.co) next = { ...next, cards: next.cards.map((c) => (c.id === d.from.id ? { ...c, driver_ids: (c.driver_ids || []).filter((u) => u !== d.uid) } : c)) }
+        if (x.company.id === g.company.id) next = { ...next, cards: next.cards.map((c) => (c.id === to.id && !(c.driver_ids || []).includes(d.uid) ? { ...c, driver_ids: [...(c.driver_ids || []), d.uid] } : c)) }
+        if (carry && x.company.id === g.company.id) next = { ...next, estimates: { ...next.estimates, [d.uid]: typed } }
+        if (carry && x.company.id === d.co) {
+          const rest = { ...next.estimates }
+          delete rest[d.uid]
+          next = { ...next, estimates: rest }
+        }
+        return next
+      })
+    )
     setMoving(true)
     try {
       await moveCardDriver(g.company.id, d.from, to, d.uid)
-      const who = g.people.find((p) => p.user_id === d.uid)
-      setSent(`${who ? personLabel(who) : 'Driver'} moved to fleet card ${to.card_no || ''}.`)
+      if (carry) {
+        await saveFuelEstimate(g.company.id, d.uid, typed)
+        await saveFuelEstimate(d.co, d.uid, null)
+      }
+      const who = everyone.get(d.uid)
+      setSent(`${who ? personLabel(who) : 'Driver'} moved to fleet card ${to.card_no || ''}${across ? ` of ${g.company.name}` : ''}.`)
       setError('')
     } catch (e) {
       setError(e.message)
@@ -161,7 +190,7 @@ export default function FleetCardManage() {
     let n = value === '' ? null : Number(value)
     if (n != null && !(n >= 0)) return
     // the same as the fuel record: nothing typed over it (it stays green and follows the record)
-    const rec = g.record?.[key]
+    const rec = recordOf(g, key)
     if (n != null && rec != null && Math.round(n) === Math.round(rec)) n = null
     if ((g.estimates?.[key] ?? null) === n) return
     setGroups((gs) =>
@@ -200,15 +229,17 @@ export default function FleetCardManage() {
 
   // One card: the picture, and its drivers below (drag them to another card)
   const column = (g, own, c, vById, balance, usedLitres) => {
-    const person = new Map(g.people.map((p) => [p.user_id, p]))
+    const local = new Map(g.people.map((p) => [p.user_id, p]))
+    const person = { get: (uid) => local.get(uid) || everyone.get(uid) }
     const ids = c.driver_ids?.length ? c.driver_ids : c.driver_id ? [c.driver_id] : []
     const named = (g.named || []).filter((n) => n.card_id === c.id)
-    const canDrop = drag && drag.co === g.company.id && drag.from.id !== c.id
+    // a driver can be dropped on another card of the same company, or (Consolidate) of another company
+    const canDrop = drag && drag.from.id !== c.id && (drag.co === g.company.id || showAll)
     const canDrag = !moving && (own ? access.can('cards', 'edit') : showAll)
     // estimated monthly usage: one box per driver, the total under the card.
     // The figure: typed by hand (yellow) if any, else last month's fuel record (green).
     const est = g.estimates
-    const rec = g.record || {}
+    const rec = new Proxy({}, { get: (_, k) => recordOf(g, k) })
     const canEst = Boolean(est) && (own ? access.can('cards', 'edit') : showAll)
     const keys = [...ids, ...named.map((n) => `named:${n.id}`)]
     const typed = (k) => (est && est[k] != null ? est[k] : null)
