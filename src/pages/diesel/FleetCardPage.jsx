@@ -15,6 +15,7 @@ import { CardMonthUsage } from "../../components/diesel/CardMonthUsage.jsx";
 import { FleetCardInUse } from "../../components/diesel/FleetCardInUse.jsx";
 import { NewTopupModal } from "../../components/diesel/TopupRequests.jsx";
 import { PasswordField, PasswordInput } from "../../components/diesel/CardPassword.jsx";
+import { CardDriversModal } from "../../components/diesel/CardDriversModal.jsx";
 import {
   CARD_CHECKLIST,
   CARD_STATUS,
@@ -73,6 +74,7 @@ export default function FleetCardPage({ mode }) {
   const ro = !editing;
   const [form, setForm] = useState(EMPTY);
   const [card, setCard] = useState(null);
+  const [editDrivers, setEditDrivers] = useState(false); // drivers pop-up on the card page (no full edit needed)
   const [vehicles, setVehicles] = useState([]);
   const [people, setPeople] = useState([]);
   const [ledger, setLedger] = useState(null); // null until the database has machinery_card_ledger
@@ -490,6 +492,9 @@ export default function FleetCardPage({ mode }) {
 
   return (
     <form onSubmit={save} className="space-y-4">
+      {editDrivers && card && (
+        <CardDriversModal company={company} card={card} people={people} onClose={() => setEditDrivers(false)} onSaved={load} />
+      )}
       <PageHeader
         backTo={mode === "edit" ? `/diesel/cards/${id}` : "/diesel/cards"}
         backLabel={mode === "edit" ? "Back to card" : "Back to fleet card list"}
@@ -953,11 +958,22 @@ export default function FleetCardPage({ mode }) {
             </div>
           </Card>
 
-          {/* 4. Drivers sharing the card */}
+          {/* 4. Drivers sharing the card: Edit opens the drivers pop-up (also while still applying) */}
           <Card className="p-5">
-            <h3 className="mb-3 font-display text-lg font-bold text-slate-900 underline decoration-slate-300 underline-offset-4">
-              Fleet card drivers
-            </h3>
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h3 className="font-display text-lg font-bold text-slate-900 underline decoration-slate-300 underline-offset-4">
+                Fleet card drivers
+              </h3>
+              {ro && card && access.can("cards", "edit") && (
+                <button
+                  type="button"
+                  onClick={() => setEditDrivers(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <IconPencil width={14} height={14} /> Edit
+                </button>
+              )}
+            </div>
             {form.driver_ids.length === 0 && ro ? (
               <p className="text-sm text-slate-400">No driver set.</p>
             ) : (
