@@ -322,31 +322,28 @@ export default function ClaimView() {
           <ClaimTimeline steps={claimSteps(claim, timeline, (uid) => (person.get(uid) ? personLabel(person.get(uid)) : ''))} />
 
           <Card className="overflow-hidden">
-            {/* Plain rows, spaced like the My Claims list */}
+            {/* Plain rows, spaced like the My Claims list; the columns in the same order as the claim form */}
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[1040px] text-sm">
+              <table className="w-full min-w-[1120px] text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50/80 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                     <th className="w-12 py-2.5 pl-5 pr-2">#</th>
-                    <th className="w-32 px-3 py-2.5">Date</th>
-                    <th className="w-44 px-3 py-2.5">Vehicle no.</th>
+                    <th className="w-40 px-3 py-2.5">Ref no.</th>
+                    <th className="w-44 px-3 py-2.5">Receipt</th>
                     <th className="px-3 py-2.5">Description</th>
-                    <th className="w-36 px-3 py-2.5">Payment</th>
-                    <th className="w-24 px-3 py-2.5 text-right">Litre</th>
-                    <th className="w-24 px-3 py-2.5 text-right">RM / L</th>
+                    <th className="w-28 px-3 py-2.5 text-right">Fuel</th>
                     <th className="w-32 px-3 py-2.5 text-right">Total fuel expenses</th>
-                    <th className="w-36 px-3 py-2.5 text-right">Claim payable amount</th>
-                    <th className="w-24 py-2.5 pl-3 pr-5 text-center">Receipt</th>
+                    <th className="w-32 px-3 py-2.5 text-right">Claim payable amount</th>
+                    <th className="w-36 px-3 py-2.5">Payment method</th>
+                    <th className="w-44 px-3 py-2.5">Remark</th>
+                    <th className="w-24 py-2.5 pl-3 pr-5 text-center">Attachment</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {shownLines.map((l, i) => (
                     <tr key={l.id} className="align-middle hover:bg-slate-50/60">
                       <td className="py-3 pl-5 pr-2 text-slate-500">{i + 1}</td>
-                      <td className="whitespace-nowrap px-3 py-3">
-                        <span className="block font-semibold tabular-nums text-slate-800">{day(l.fill_date)}</span>
-                        {l.receipt_no && <span className="block max-w-[7.5rem] truncate text-xs text-slate-400" title={`Receipt no. ${l.receipt_no}`}>{l.receipt_no}</span>}
-                      </td>
+                      {/* Ref no.: the vehicle, or the fleet card of a reload */}
                       <td className="px-3 py-3">
                         {isReload(l) ? (
                           <>
@@ -359,27 +356,37 @@ export default function ClaimView() {
                           <span className="text-slate-400">No vehicle</span>
                         )}
                       </td>
-                      <td className="px-3 py-3 text-slate-700">
-                        <span className="block">{[l.description, l.station].filter(Boolean).join(' · ') || '—'}</span>
-                        {l.bill_to_company_id && (
-                          <span className="mt-0.5 inline-flex max-w-full items-center gap-1 rounded-md bg-slate-800 px-1.5 py-0.5 text-[11px] font-semibold text-white">
-                            <IconBuilding width={12} height={12} className="shrink-0" />
-                            <span className="truncate">Bill to {billName(l.bill_to_company_id)}</span>
+                      {/* Receipt: its date, and the receipt no. in full */}
+                      <td className="px-3 py-3">
+                        <span className="block whitespace-nowrap font-semibold tabular-nums text-slate-800">{day(l.fill_date)}</span>
+                        {l.receipt_no && <span className="block break-all text-xs leading-snug text-slate-500">{l.receipt_no}</span>}
+                      </td>
+                      <td className="px-3 py-3 text-slate-700">{[l.description, l.station].filter(Boolean).join(' · ') || '—'}</td>
+                      {/* Fuel: litres, then RM per litre */}
+                      <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">
+                        <span className="block text-slate-800">{l.litres != null ? `${num(l.litres, 2)} L` : '—'}</span>
+                        {linePrice(l) && (
+                          <span className="block text-xs text-slate-500" title={isSubsidisedFill(l) ? 'Subsidised RM/L = Amount ÷ Litres' : 'Unit price'}>
+                            {linePrice(l)} RM/L
                           </span>
                         )}
-                        {l.remark && <span className="block text-xs text-slate-500">{l.remark}</span>}
-                      </td>
-                      <td className="px-3 py-3">
-                        <span className="block text-slate-800">{l.payment === 'fleet_card' ? 'Fleet card' : 'Cash'}</span>
-                        {!isReload(l) && <span className={`text-xs font-medium ${l.payment === 'fleet_card' ? 'text-emerald-700' : 'text-amber-700'}`}>{l.payment === 'fleet_card' ? 'KPDN subsidy' : 'Non-subsidised'}</span>}
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{l.litres != null ? `${num(l.litres, 2)} L` : '—'}</td>
-                      <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums" title={isSubsidisedFill(l) ? 'Subsidised RM/L = Amount ÷ Litres' : 'Unit price'}>
-                        {linePrice(l) || '—'}
                         {isSubsidisedFill(l) && l.pump_price != null && <span className="block text-[10px] text-slate-400">pump {Number(l.pump_price).toFixed(3)}</span>}
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{money(l.amount)}</td>
                       <td className="whitespace-nowrap px-3 py-3 text-right font-semibold tabular-nums text-slate-900">{money(l.payment === 'cash' ? l.amount : 0)}</td>
+                      <td className="px-3 py-3">
+                        <span className="block text-slate-800">{l.payment === 'fleet_card' ? 'Fleet card' : 'Cash'}</span>
+                        {!isReload(l) && <span className={`text-xs font-medium ${l.payment === 'fleet_card' ? 'text-emerald-700' : 'text-amber-700'}`}>{l.payment === 'fleet_card' ? 'KPDN subsidy' : 'Non-subsidised'}</span>}
+                      </td>
+                      <td className="px-3 py-3 text-slate-600">
+                        {l.bill_to_company_id && (
+                          <span className="mb-0.5 inline-flex max-w-full items-center gap-1 rounded-md bg-slate-800 px-1.5 py-0.5 text-[11px] font-semibold text-white">
+                            <IconBuilding width={12} height={12} className="shrink-0" />
+                            <span className="truncate">Bill to {billName(l.bill_to_company_id)}</span>
+                          </span>
+                        )}
+                        <span className="block">{l.remark || (l.bill_to_company_id ? '' : '—')}</span>
+                      </td>
                       <td className="py-2 pl-3 pr-5">
                         {l.receipt_path ? (
                           <button
@@ -399,13 +406,12 @@ export default function ClaimView() {
                 </tbody>
                 <tfoot>
                   <tr className="border-t border-slate-200 bg-slate-50/60 text-sm font-semibold text-slate-800">
-                    <td className="py-2.5 pl-5 pr-2" colSpan={4} />
+                    <td className="py-2.5 pl-5 pr-2" colSpan={3} />
                     <td className="px-3 py-2.5 text-right">Total :</td>
                     <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{num(litres, 2)} L</td>
-                    <td />
                     <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{money(total)}</td>
                     <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-brand-dark">{money(payable)}</td>
-                    <td />
+                    <td colSpan={3} />
                   </tr>
                 </tfoot>
               </table>
