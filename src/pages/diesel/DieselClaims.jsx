@@ -47,7 +47,6 @@ export default function DieselClaims() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [busyId, setBusyId] = useState(null)
-  const [toReview, setToReview] = useState(0)
   const [docs, setDocs] = useState({}) // payment documents of paid claims
   const [why, setWhy] = useState(null) // rejected claim whose reason is shown
   const [topups, setTopups] = useState([]) // my fleet card top-up requests waiting for approval
@@ -100,28 +99,10 @@ export default function DieselClaims() {
     load()
   }, [load])
 
-  // Number on the Claims Approval button: only what is in its Pending approval
-  // tab (same rules): claims waiting for my approval + top-up requests waiting
-  // for my approval. Approved claims waiting for payment are not counted.
+  // Who sees the Claims Approval button (no number on it)
   const approver = isSuperAdmin || access.admin
   const accountant = isSuperAdmin || access.pay
   const topupApprover = isSuperAdmin || Boolean(access.topupApprover)
-  useEffect(() => {
-    if (!approver && !topupApprover) return setToReview(0)
-    let active = true
-    Promise.all([approver ? listClaims(company.id).catch(() => []) : [], topupApprover ? listTopups(company.id).catch(() => null) : null]).then(([all, tops]) => {
-      if (!active) return
-      const claimsWaiting = all.filter((c) => c.status === 'pending' && (c.claimant_id !== user.id || isSuperAdmin) && access.approvesNamed(c.claimant_id)).length
-      const topupsWaiting = (tops || []).filter(
-        (r) => r.status === 'pending' && (r.requested_by !== user.id || isSuperAdmin) && (isSuperAdmin || access.approvesTopup?.(r.requested_by))
-      ).length
-      setToReview(claimsWaiting + topupsWaiting)
-    })
-    return () => {
-      active = false
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [company.id, user.id, approver, topupApprover])
 
   const person = new Map(people.map((p) => [p.user_id, p]))
   // Cash (claimable) receipts and subsidised fleet-card receipts, summed up.
@@ -344,7 +325,6 @@ export default function DieselClaims() {
             {(isSuperAdmin || access.admin || access.pay || access.topupApprover) && (
               <Button variant="secondary" onClick={() => navigate('/diesel/claims/review')}>
                 Claims Approval
-                {toReview > 0 && <span className="rounded-full bg-amber-500 px-2 py-0.5 text-xs font-bold text-white">{toReview}</span>}
               </Button>
             )}
             {access.claim && (
