@@ -4,28 +4,36 @@ import { IconPrint } from '../icons.jsx'
 import { Empty, ErrorBox, Loading } from './shared.jsx'
 import { dayTime } from './ClaimsTable.jsx'
 import { printTopupRequest } from './TopupPrint.js'
-import { TOPUP_STATUS, listCardData, listPeople, listTopups, listVehicles, personLabel, topupNo } from '../../lib/diesel.js'
+import { TOPUP_STATUS, listCardData, listClaims, listPaymentDocs, listPeople, listTopups, listVehicles, personLabel, topupNo, topupStage } from '../../lib/diesel.js'
 import { day, money } from '../../lib/format.js'
 
 // Fleet Card Manage → Request top up ▾ → "Show top up request list": every
 // fleet card top-up request the person may see (their own, the ones they
 // approve, and all of them for card managers and Accounts), latest first, with
-// who approved it and when. An approved request can be printed for Accounts.
+// who approved it and when. Opens on "In progress"; "Completed" and "All" beside it. An approved request can be printed for Accounts.
 // companies: this company, or every company of the business when Consolidate is on.
-const FILTERS = [
-  ['', 'All'],
-  ['pending', 'Pending for approval'],
-  ['approved', 'Approved'],
-  ['topped_up', 'Topped up'],
-  ['rejected', 'Rejected'],
-  ['cancelled', 'Cancelled']
+// Tabs: In progress (waiting for approval, or approved and not finished yet: payment, reload
+// receipt, checking), Completed (topped up and paid), All (also rejected and cancelled).
+const TABS = [
+  ['progress', 'In progress', (r) => ['pending', 'approved'].includes(r.status)],
+  ['done', 'Completed', (r) => r.status === 'topped_up'],
+  ['all', 'All', () => true]
 ]
-const STATUS_LABEL = { ...Object.fromEntries(Object.entries(TOPUP_STATUS).map(([k, v]) => [k, v.label])), approved: 'Approved' }
+// What the Status column says: for an approved request, where its top-up claim stands
+// (Top-up approved → Paid, pending receipt → Receipt pending verification).
+const statusOf = (r) =>
+  r.status === 'approved' && r.stage
+    ? r.stage
+    : r.status === 'topped_up'
+      ? { label: 'Completed', color: 'green' }
+      : r.status === 'approved'
+        ? { label: 'Top-up approved', color: 'blue' }
+        : { label: TOPUP_STATUS[r.status]?.label || r.status, color: TOPUP_STATUS[r.status]?.color || 'slate' }
 
 export function TopupListModal({ companies, onClose }) {
   const [rows, setRows] = useState(null) // null while loading
   const [error, setError] = useState('')
-  const [status, setStatus] = useState('')
+  const [tab, setTab] = useState('progress')
   const [busy, setBusy] = useState(null)
   const key = companies.map((c) => c.id).join(',')
 
@@ -33,12 +41,16 @@ export function TopupListModal({ companies, onClose }) {
     let live = true
     Promise.all(
       companies.map(async (co) => {
-        const [tu, d, v, pp] = await Promise.all([
+        const [tu, d, v, pp, cl] = await Promise.all([
           listTopups(co.id).catch(() => null),
           listCardData(co.id).catch(() => ({ cards: [] })),
           listVehicles(co.id).catch(() => []),
-          listPeople(co.id).catch(() => [])
+          listPeople(co.id).catch(() => []),
+          listClaims(co.id).catch(() => [])
         ])
+        // the top-up claims the person may see, to say where each approved request stands
+        const claimOf = new Map(cl.filter((c) => c.topup_request_id).map((c) => [c.topup_request_id, c]))
+        const docs = await listPaymentDocs([...claimOf.values()].map((c) => c.id)).catch(() => ({}))
         const card = new Map(d.cards.map((c) => [c.id, c]))
         const vehicle = new Map(v.map((x) => [x.id, x]))
         const person = new Map(pp.map((p) => [p.user_id, p]))
@@ -46,7 +58,8 @@ export function TopupListModal({ companies, onClose }) {
         return (tu || []).map((r) => {
           const c = card.get(r.card_id)
           const veh = c?.vehicle_id ? vehicle.get(c.vehicle_id) : null
-          return { ...r, co, cardLabel: `${c?.card_no || 'Fleet card'}${veh ? ` (${veh.reg_no || veh.name})` : ''}`, requestedBy: who(r.requested_by), decidedBy: who(r.decided_by), cancelledBy: who(r.cancelled_by) }
+          const claim = claimOf.get(r.id)
+          return { ...r, co, stage: claim ? topupStage(claim, docs[claim.id]?.length > 0) : null, cardLabel: `${c?.card_no || 'Fleet card'}${veh ? ` (${veh.reg_no || veh.name})` : ''}`, requestedBy: who(r.requested_by), decidedBy: who(r.decided_by), cancelledBy: who(r.cancelled_by) }
         })
       })
     )
@@ -57,9 +70,8 @@ export function TopupListModal({ companies, onClose }) {
     }
   }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const shown = (rows || []).filter((r) => !status || r.status === status)
+  const shown = (rows || []).filter(TABS.find(([k]) => k === tab)[2])
   const many = companies.length > 1
-  const total = shown.reduce((t, r) => t + Number(r.amount || 0), 0)
   async function print(r) {
     setBusy(r.id)
     setError('')
@@ -75,16 +87,18 @@ export function TopupListModal({ companies, onClose }) {
   return (
     <Modal open onClose={onClose} title="Top up request list" wide="xl">
       <div className="mb-3 flex flex-wrap items-center gap-1.5">
-        {FILTERS.map(([k, label]) => {
-          const n = (rows || []).filter((r) => !k || r.status === k).length
+        {TABS.map(([k, label, test]) => {
+          const n = (rows || []).filter(test).length
           return (
             <button
-              key={k || 'all'}
+              key={k}
               type="button"
-              onClick={() => setStatus(k)}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold ${status === k ? 'border-brand bg-brand text-white' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}
+              role="tab"
+              aria-selected={tab === k}
+              onClick={() => setTab(k)}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold ${tab === k ? 'border-brand bg-brand text-white' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}
             >
-              {label} <span className={`tabular-nums ${status === k ? 'text-white/80' : 'text-slate-400'}`}>{n}</span>
+              {label} <span className={`tabular-nums ${tab === k ? 'text-white/80' : 'text-slate-400'}`}>{n}</span>
             </button>
           )
         })}
@@ -93,7 +107,7 @@ export function TopupListModal({ companies, onClose }) {
       {rows === null ? (
         <Loading />
       ) : shown.length === 0 ? (
-        <Empty>{rows.length === 0 ? 'No top up request yet.' : 'No top up request with this status.'}</Empty>
+        <Empty>{rows.length === 0 ? 'No top up request yet.' : tab === 'progress' ? 'No top up request in progress.' : 'No completed top up request yet.'}</Empty>
       ) : (
         <div className="max-h-[60vh] overflow-auto rounded-xl border border-slate-200">
           <table className="w-full min-w-[600px] text-sm">
@@ -124,11 +138,11 @@ export function TopupListModal({ companies, onClose }) {
                   </td>
                   <td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums text-slate-900">{money(Number(r.amount || 0))}</td>
                   <td className="px-3 py-2.5 text-xs text-slate-600">
-                    <Badge color={TOPUP_STATUS[r.status]?.color || 'slate'} className="whitespace-nowrap">{STATUS_LABEL[r.status] || r.status}</Badge>
+                    <Badge color={statusOf(r).color} className="whitespace-nowrap">{statusOf(r).label}</Badge>
                     {r.is_auto && <span className="mt-0.5 block text-[11px] text-slate-400">Automatic</span>}
                     {r.decided_at && (
                       <span className="mt-1 block leading-snug">
-                        {r.status === 'cancelled' ? 'Approved by' : 'by'} <span className="font-medium text-slate-700">{r.decidedBy || '—'}</span>
+                        {r.status === 'rejected' ? 'Rejected by' : 'Approved by'} <span className="font-medium text-slate-700">{r.decidedBy || '—'}</span>
                         <span className="block whitespace-nowrap">{dayTime(r.decided_at)}</span>
                         {r.decision_note && <span className="block max-w-[200px] truncate" title={r.decision_note}>{r.decision_note}</span>}
                       </span>
@@ -162,10 +176,7 @@ export function TopupListModal({ companies, onClose }) {
           </table>
         </div>
       )}
-      <div className="mt-4 flex items-center justify-between gap-3">
-        <p className="text-xs text-slate-500">
-          {shown.length} request{shown.length === 1 ? '' : 's'} · <b className="tabular-nums text-slate-700">{money(total)}</b>
-        </p>
+      <div className="mt-4 flex justify-end">
         <Button variant="secondary" onClick={onClose}>
           Close
         </Button>

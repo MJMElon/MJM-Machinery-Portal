@@ -780,6 +780,21 @@ export async function cancelTopupClaim(claimId, reason) {
     throw friendly(error)
   }
 }
+/**
+ * Where a fleet card top-up claim stands, for its status badge (null for an ordinary claim):
+ *   Top-up approved              the request is approved; Accounts have not paid yet
+ *   Paid, pending receipt        Accounts attached the payment voucher (hasVoucher)
+ *   Receipt pending verification the requester attached the reload receipt and submitted
+ *   Completed                    Accounts checked the receipt and marked it paid
+ */
+export function topupStage(c, hasVoucher) {
+  if (!c?.topup_request_id) return null
+  if (c.cancelled_at) return { key: 'cancelled', label: 'Cancelled', color: 'slate' }
+  if (c.status === 'draft') return hasVoucher ? { key: 'paid_out', label: 'Paid, pending receipt', color: 'amber' } : { key: 'approved', label: 'Top-up approved', color: 'blue' }
+  if (c.status === 'approved') return { key: 'verify', label: 'Receipt pending verification', color: 'violet' }
+  if (c.status === 'paid') return { key: 'done', label: 'Completed', color: 'green' }
+  return null
+}
 /** A cancelled top-up claim (kept in the lists; it counts nowhere, like a rejected claim). */
 export const isCancelled = (c) => Boolean(c?.cancelled_at)
 /** A top-up claim still waiting for its reload receipt (a draft made when the top-up request was approved). */
