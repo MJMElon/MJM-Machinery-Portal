@@ -126,7 +126,9 @@ function Tip({ title, sub, rows, style }) {
 /** All drivers in one chart: driver name along the bottom, one bar each. */
 // width: a fixed width (the printout); scaleMax / sumAll: the highest bar and the total of ALL
 // drivers when this chart shows only some of them (the printout puts 10 drivers on a chart).
-function DriversChart({ drivers, metric, year, width, scaleMax, sumAll, part }) {
+function DriversChart({ drivers, metric, year, width, scaleMax, sumAll, part, cardOnly }) {
+  // cardOnly (Fleet Card Vehicle tab): there is no cash, so the legend and the tooltip leave it out
+  const shown = cardOnly ? PARTS.filter((p) => p.key === 'card') : PARTS
   const [box, liveW] = useWidth(700)
   const boxW = width || liveW
   const [hover, setHover] = useState(null)
@@ -159,7 +161,7 @@ function DriversChart({ drivers, metric, year, width, scaleMax, sumAll, part }) 
           {part && <span className="ml-2 text-xs font-normal text-slate-500">{part}</span>}
         </p>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
-          {PARTS.map((p) => (
+          {shown.map((p) => (
             <span key={p.key} className="inline-flex items-center gap-1.5">
               <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: p.color }} /> {p.label}
             </span>
@@ -206,7 +208,7 @@ function DriversChart({ drivers, metric, year, width, scaleMax, sumAll, part }) 
             <Tip
               title={h.name}
               sub={h.cars.join(', ') || undefined}
-              rows={[...PARTS.map((p) => ({ color: p.color, value: metric.fmt(h[metric.key][p.key]), label: p.label })), { head: 'total', value: metric.fmt(total(h[metric.key])) }]}
+              rows={[...shown.map((p) => ({ color: p.color, value: metric.fmt(h[metric.key][p.key]), label: p.label })), { head: 'total', value: metric.fmt(total(h[metric.key])) }]}
               // beside the bar; on a narrow screen in the far corner of what is on screen, so it is never cut off
               style={
                 hx - seen.l < seen.w / 2
@@ -230,7 +232,7 @@ function DriversChart({ drivers, metric, year, width, scaleMax, sumAll, part }) 
  * nameOf(driverId | 'none') → name; regOf(vehicleId) → reg no. ('' when unknown);
  * always: driver ids to show even with no fuel in the year (the ticked drivers).
  */
-export default function DriverCharts({ rows, year, nameOf, regOf, always = [] }) {
+export default function DriverCharts({ rows, year, nameOf, regOf, always = [], cardOnly = false }) {
   const drivers = useMemo(() => {
     const by = new Map()
     const get = (id) => {
@@ -262,13 +264,14 @@ export default function DriverCharts({ rows, year, nameOf, regOf, always = [] })
     <>
       <div className={`dash-screen grid gap-3 p-4 ${drivers.length <= 8 ? 'xl:grid-cols-2' : ''}`}>
         {METRICS.map((metric) => (
-          <DriversChart key={metric.key} drivers={drivers} metric={metric} year={year} />
+          <DriversChart key={metric.key} drivers={drivers} metric={metric} year={year} cardOnly={cardOnly} />
         ))}
       </div>
       <div className="dash-print hidden" aria-hidden="true">
         {METRICS.flatMap((metric) =>
           sheets.map((some, i) => (
             <DriversChart
+              cardOnly={cardOnly}
               key={`${metric.key}${i}`}
               drivers={some}
               metric={metric}

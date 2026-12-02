@@ -23,9 +23,10 @@ import {
   personLabel,
   receiptUrls,
   saveDieselPrice,
+  useCardSisters,
   vehicleLabel
 } from '../../lib/diesel.js'
-import { listLocations } from '../../lib/companies.js'
+import { companyLabel, listLocations } from '../../lib/companies.js'
 import { printElement } from '../../lib/printFrame.js'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { day, money, num, today } from '../../lib/format.js'
@@ -57,6 +58,12 @@ import { day, money, num, today } from '../../lib/format.js'
 // under the title: All drivers (every driver in one chart, one in litres and
 // one in RM, DriverDashboard.jsx) or Individual driver (the monthly charts,
 // one row per driver, with the driver's fuel limit of each month as a line). Its own Print button prints what is shown.
+// Fleet Card Vehicle tab: the same views, for fleet card fill-ups only (cash receipts are left
+// out), of ANY vehicle (HQ or not) — every driver and vehicle that refuels on a fleet card.
+// It is consolidated: this company plus the other companies of its business where the
+// signed-in person may see the report, so a driver who is on fleet cards of several companies
+// has all of it in one row. A Company filter narrows it; other companies' cars and cards carry
+// the company's name.
 const ISSUED_COLOR = '#0d9488'
 // every cell of the monthly-chart table has its own border (clear rows and columns, also on paper)
 const CELL = 'border border-slate-300'
@@ -64,22 +71,85 @@ const CELL = 'border border-slate-300'
 const dateCls = 'h-9 w-auto rounded-lg border border-slate-300 bg-white px-2 text-sm font-normal text-slate-900 focus:border-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-300'
 /** 'RM 2.95 / L' (up to 3 decimals) */
 const perL = (v) => `RM ${Number(v).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 3 })} / L`
+// Fill-ups of one or more companies. bundle = { claims, lines, cardData } of a company;
+// people = the users a typed driver name is looked up in.
+//  - receipts on fuel claims (not rejected, not a draft): cash or fleet card;
+//  - fleet card records no counted claim receipt covers (a record matched to a receipt IS that
+//    receipt: count once — also when the claim is in another of the companies).
+function buildFills(bundles, people) {
+  const claims = bundles.flatMap((b) => b.claims)
+  const lines = bundles.flatMap((b) => b.lines)
+  const allCards = bundles.flatMap((b) => b.cardData.cards)
+  const usage = bundles.flatMap((b) => b.cardData.usage)
+  const claimById = new Map(claims.map((c) => [c.id, c]))
+  const cardVehicle = new Map(allCards.map((c) => [c.id, c.vehicle_id]))
+  const userByName = new Map(people.filter((x) => x.full_name?.trim()).map((x) => [x.full_name.trim().toUpperCase(), x.user_id]))
+  const counted = lines.filter((l) => l.line_kind !== 'reload' && !['rejected', 'draft'].includes(claimById.get(l.claim_id)?.status))
+  const countedIds = new Set(counted.map((l) => l.id))
+  return [
+    ...counted.map((l) => {
+      const c = claimById.get(l.claim_id)
+      return {
+        ...l,
+        source: l.payment === 'fleet_card' ? 'card' : 'cash',
+        driver: c?.claimant_id,
+        fromClaim: true,
+        claimedOn: c?.submitted_on || c?.created_at?.slice(0, 10) || '',
+        claimNo: c?.claim_no != null ? String(c.claim_no).padStart(3, '0') : ''
+      }
+    }),
+    ...usage
+      .filter((u) => !u.claim_line_id || !countedIds.has(u.claim_line_id))
+      .map((u) => {
+        // the driver: a user; else the name on the record when it is exactly a user's name;
+        // else that name (a driver without an account, or as the fuel station wrote it)
+        const typed = u.driver_name?.trim() || ''
+        const driver = u.driver_id || (typed ? userByName.get(typed.toUpperCase()) || `name:${typed.toUpperCase()}` : null)
+        return {
+          ...u,
+          source: 'card',
+          driver,
+          driverName: typed,
+          // A fleet card record that no claim covers yet is temporary: it sits on the card's own
+          // vehicle (typed in the card's usage table, or the plate the fuel station prints for the
+          // card), which says nothing about the car that was fuelled.
+          autoVehicle: !u.vehicle_id || u.vehicle_id === cardVehicle.get(u.card_id),
+          remark: u.remark ?? (u.source && u.source !== 'manual' ? `Setel statement, not claimed yet${u.driver_name ? ` (${u.driver_name})` : ''}` : u.notes)
+        }
+      })
+  ]
+}
+
 export default function DieselUsage() {
   const { company, access } = useOutletContext()
   const { companies } = useCompany()
   const billName = (id) => (companies || []).find((c) => c.id === id)?.name || 'Another company'
-  const [rawFills, setFills] = useState([]) // as saved; `fills` below puts each one on the right vehicle
+  // This company's data (ownX); the Fleet Card Vehicle tab swaps in every company's (see `all`).
+  const [ownFills, setFills] = useState([]) // as saved; `fills` below puts each one on the right vehicle
   const [issued, setIssued] = useState([]) // fuel usage records, shaped like fills (estate tab)
   const [locations, setLocations] = useState([])
   const [prices, setPrices] = useState([]) // diesel price per litre by date, newest first
   const [pricing, setPricing] = useState(false)
-  const [vehicles, setVehicles] = useState([])
-  const [cards, setCards] = useState([])
-  const [people, setPeople] = useState([])
-  const [limits, setLimits] = useState([]) // fuel limit (Litre / month) changes of each person, oldest first
+  const [ownVehicles, setVehicles] = useState([])
+  const [ownCards, setCards] = useState([])
+  const [ownPeople, setPeople] = useState([])
+  const [ownLimits, setLimits] = useState([]) // fuel limit (Litre / month) changes of each person, oldest first
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [tab, setTab] = useState('hq') // hq = HQ vehicles; estate = the other machines
+  const [tab, setTab] = useState('hq') // hq = HQ vehicles; estate = the other machines; card = fleet card fill-ups of every company
+  const [coF, setCoF] = useState([]) // Fleet Card Vehicle tab: companies ticked
+  // The Fleet Card Vehicle tab has cards, drivers and vehicles of other companies to tick, which
+  // the HQ tab does not list: going to or from it starts with nothing ticked.
+  const pickTab = (k) => {
+    if (k === tab) return
+    if (k === 'card' || tab === 'card') {
+      setCardF([])
+      setDriverF([])
+      setVehicleF([])
+      setCoF([])
+    }
+    setTab(k)
+  }
   // HQ filters ('cash' in cardF = cash receipts; 'none' in driverF = no driver recorded)
   const [cardF, setCardF] = useState([])
   const [driverF, setDriverF] = useState([])
@@ -91,7 +161,7 @@ export default function DieselUsage() {
   const [from, setFrom] = useState(`${today().slice(0, 7)}-01`)
   const [to, setTo] = useState(today())
   // The report follows the filters straight away; Search reloads the data.
-  const draft = { cardF, driverF, vehicleF, typeF, machineF, locF, from, to }
+  const draft = { cardF, driverF, vehicleF, typeF, machineF, locF, coF, from, to }
   const [printing, setPrinting] = useState(false)
   // Chart view (monthly bars per vehicle) or Table view (every receipt, grouped by fleet card); remembered in this browser
   const [view, setViewState] = useState(() => {
@@ -130,6 +200,8 @@ export default function DieselUsage() {
   const dashBox = useRef(null)
   const [dashPrinting, setDashPrinting] = useState(false)
 
+  const ownBundle = useRef(null)
+  const [stamp, setStamp] = useState(0) // +1 each time this company's data is loaded
   const load = useCallback(async () => {
     try {
       const [v, claims, lines, cardData, p, records, locs, priceList, limitRows] = await Promise.all([
@@ -153,43 +225,10 @@ export default function DieselUsage() {
       setVehicles(v)
       setCards(cardData.cards)
       setPeople(p)
-      const claimById = new Map(claims.map((c) => [c.id, c]))
-      const userByName = new Map(p.filter((x) => x.full_name?.trim()).map((x) => [x.full_name.trim().toUpperCase(), x.user_id]))
-      const counted = lines.filter((l) => l.line_kind !== 'reload' && !['rejected', 'draft'].includes(claimById.get(l.claim_id)?.status))
-      const countedIds = new Set(counted.map((l) => l.id))
-      setFills([
-        ...counted.map((l) => {
-          const c = claimById.get(l.claim_id)
-          return {
-            ...l,
-            source: l.payment === 'fleet_card' ? 'card' : 'cash',
-            driver: c?.claimant_id,
-            fromClaim: true,
-            claimedOn: c?.submitted_on || c?.created_at?.slice(0, 10) || '',
-            claimNo: c?.claim_no != null ? String(c.claim_no).padStart(3, '0') : ''
-          }
-        }),
-        // fuel station statement rows already matched to one of those receipts are that receipt (count once)
-        ...cardData.usage
-          .filter((u) => !u.claim_line_id || !countedIds.has(u.claim_line_id))
-          .map((u) => {
-            // the driver: a user; else the name on the record when it is exactly a user's name;
-            // else that name (a driver without an account, or as the fuel station wrote it)
-            const typed = u.driver_name?.trim() || ''
-            const driver = u.driver_id || (typed ? userByName.get(typed.toUpperCase()) || `name:${typed.toUpperCase()}` : null)
-            return {
-            ...u,
-            source: 'card',
-            driver,
-            driverName: typed,
-            // A fleet card record that no claim covers yet is temporary: it sits on the card's own
-            // vehicle (typed in the card's usage table, or the plate the fuel station prints for the
-            // card), which says nothing about the car that was fuelled.
-            autoVehicle: !u.vehicle_id || u.vehicle_id === cardData.cards.find((c) => c.id === u.card_id)?.vehicle_id,
-            remark: u.remark ?? (u.source && u.source !== 'manual' ? `Setel statement, not claimed yet${u.driver_name ? ` (${u.driver_name})` : ''}` : u.notes)
-            }
-          })
-      ])
+      setFills(buildFills([{ claims, lines, cardData }], p))
+      // kept for the Fleet Card Vehicle tab, which adds the other companies to it
+      ownBundle.current = { company, vehicles: v, claims, lines, cardData, people: p, limits: limitRows }
+      setStamp((n) => n + 1)
       setError('')
     } catch (e) {
       setError(e.message)
@@ -209,6 +248,84 @@ export default function DieselUsage() {
     await load()
     setSearching(false)
   }
+
+  // ---- Fleet Card Vehicle tab: every company of the business where the person may see the report.
+  // Loaded when the tab is first opened (and again with the search button).
+  const sisters = useCardSisters(company, companies, ['usage', 'report'])
+  const sisterKey = sisters.map((c) => c.id).join(',')
+  const [all, setAll] = useState(null) // { companies, vehicles, cards, people, limits, fills, failed }
+  const [allLoading, setAllLoading] = useState(false)
+  useEffect(() => {
+    const own = ownBundle.current
+    if (!own || own.company.id !== company.id || !sisters.length) {
+      setAll(null)
+      return undefined
+    }
+    if (tab !== 'card') return undefined
+    let live = true
+    setAllLoading(true)
+    Promise.all(
+      sisters.map(async (co) => {
+        try {
+          const [vehicles, claims, lines, cardData, people, limits] = await Promise.all([
+            listClaimVehicles(co.id),
+            listClaims(co.id),
+            listClaimLines(co.id).catch(() => []),
+            listCardData(co.id),
+            listPeople(co.id),
+            listFuelLimits(co.id).catch(() => [])
+          ])
+          return { company: co, vehicles, claims, lines, cardData, people, limits }
+        } catch {
+          return { company: co, failed: true } // no access to its data after all: left out
+        }
+      })
+    ).then((got) => {
+      if (!live) return
+      const ok = [own, ...got.filter((b) => !b.failed)]
+      // a vehicle another company borrowed on a claim is listed by both: keep the owner's row
+      const vehicles = new Map()
+      for (const b of ok) for (const v of b.vehicles) if (!vehicles.has(v.id) || vehicles.get(v.id).other_company) vehicles.set(v.id, v)
+      const people = new Map()
+      for (const b of ok) for (const x of b.people) if (!people.has(x.user_id)) people.set(x.user_id, x)
+      // a person's fuel limit: this company's; else the first other company that set one
+      const limitCo = new Map()
+      const limits = ok.flatMap((b) =>
+        b.limits.filter((r) => {
+          if (!limitCo.has(r.user_id)) limitCo.set(r.user_id, b.company.id)
+          return limitCo.get(r.user_id) === b.company.id
+        })
+      )
+      setAll({
+        companies: ok.map((b) => b.company),
+        vehicles: [...vehicles.values()],
+        cards: ok.flatMap((b) => b.cardData.cards),
+        people: [...people.values()],
+        limits,
+        fills: buildFills(ok, [...people.values()]),
+        failed: got.filter((b) => b.failed).map((b) => b.company)
+      })
+      setAllLoading(false)
+    })
+    return () => {
+      live = false
+    }
+  }, [tab, sisterKey, stamp, company.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The data of the tab: this company's; on the Fleet Card Vehicle tab every company's, and
+  // fleet card fill-ups only.
+  const cardTab = tab === 'card'
+  const hq = tab === 'hq' || cardTab // the driver / vehicle views (not the estate machines)
+  const src = cardTab && all ? all : null
+  const vehicles = src ? src.vehicles : ownVehicles
+  const cards = src ? src.cards : ownCards
+  const people = src ? src.people : ownPeople
+  const limits = src ? src.limits : ownLimits
+  const rawFills = cardTab ? (src ? src.fills : ownFills).filter((f) => f.source === 'card') : ownFills
+  const multi = Boolean(src) && src.companies.length > 1 // consolidated over several companies
+  const coShort = (id) => companyLabel((companies || []).find((c) => c.id === id)) || ''
+  // the company's name beside something of another company (consolidated tab only)
+  const coTag = (id) => (multi && id && id !== company.id ? coShort(id) : '')
 
   const vById = new Map(vehicles.map((v) => [v.id, v]))
   const person = new Map(people.map((p) => [p.user_id, p]))
@@ -277,23 +394,32 @@ export default function DieselUsage() {
   const estateMachines = vehicles.filter((v) => !isHq(v) && v.is_active !== false).sort(byReg)
 
   // ---- Filter options
+  // Fleet Card Vehicle tab: no cash; consolidated, the cards are grouped by company (this one first)
+  const coRank = (id) => (id === company.id ? '0' : `1${coShort(id)}`)
   const cardOpts = [
     ...cards
       .filter((c) => c.card_no)
-      .sort((a, b) => (a.status === 'active' ? 0 : 1) - (b.status === 'active' ? 0 : 1) || a.card_no.localeCompare(b.card_no))
+      .sort(
+        (a, b) =>
+          (multi ? coRank(a.company_id).localeCompare(coRank(b.company_id)) : 0) || (a.status === 'active' ? 0 : 1) - (b.status === 'active' ? 0 : 1) || a.card_no.localeCompare(b.card_no)
+      )
       .map((c) => ({
         value: c.id,
         label: `${c.card_no}${c.vehicle_id && vById.get(c.vehicle_id) ? ` (${regOf(vById.get(c.vehicle_id))})` : ''}${c.status !== 'active' ? ` · ${c.status === 'application' ? 'applying' : c.status}` : ''}`,
-        group: 'Fleet cards'
+        group: multi ? coShort(c.company_id) : 'Fleet cards'
       })),
-    { value: 'cash', label: 'Cash claims (no fleet card)', group: 'Cash' }
+    ...(cardTab ? [] : [{ value: 'cash', label: 'Cash claims (no fleet card)', group: 'Cash' }])
   ]
+  // The company a fleet card fill-up belongs to: the card's company (a claim made in one
+  // company for a card of another counts with the card)
+  const coOf = (f) => cardOf(f)?.company_id || f.company_id
+  const coOpts = multi ? src.companies.map((c) => ({ value: c.id, label: c.name })) : []
   // Drivers to choose from: anyone with a receipt, fleet card drivers and the drivers of HQ vehicles.
   const driverIds = [
     ...new Set([
       ...fills.map((f) => f.driver),
       ...cards.flatMap((c) => (c.driver_ids?.length ? c.driver_ids : [c.driver_id])),
-      ...hqVehicles.flatMap((v) => (v.driver_ids?.length ? v.driver_ids : [v.driver_id]))
+      ...(cardTab ? [] : hqVehicles.flatMap((v) => (v.driver_ids?.length ? v.driver_ids : [v.driver_id])))
     ].filter(Boolean))
   ]
   // Drivers of a ticked fleet card are listed first.
@@ -325,15 +451,18 @@ export default function DieselUsage() {
     shownIds.add(v.id)
     return { value: v.id, label: vehicleLabel(v), group }
   }
+  // Fleet Card Vehicle tab: any vehicle (HQ or not) that has a fleet card fill-up
+  const fuelled = new Set(cardTab ? fills.map((f) => f.vehicle_id).filter(Boolean) : [])
+  const inTab = (v) => (cardTab ? fuelled.has(v.id) : isHq(v))
   const vehicleOpts = [
     // HQ vehicles only (general cars and drivers' own cars that are ticked HQ)
-    ...generalCars.filter(isHq).map((v) => opt(v, 'General cars')),
+    ...generalCars.filter(inTab).map((v) => opt(v, 'General cars')),
     ...driverCarIds
       .map((id) => vById.get(id))
-      .filter((v) => v && isHq(v) && !shownIds.has(v.id))
+      .filter((v) => v && inTab(v) && !shownIds.has(v.id))
       .sort(byReg)
       .map((v) => opt(v, "Ticked drivers' own cars")),
-    ...hqVehicles.filter((v) => !isGeneral(v) && !shownIds.has(v.id)).map((v) => opt(v, 'HQ vehicles')),
+    ...(cardTab ? vehicles.filter((v) => fuelled.has(v.id)).sort(byReg) : hqVehicles).filter((v) => !isGeneral(v) && !shownIds.has(v.id)).map((v) => opt(v, cardTab ? 'Refuelled by fleet card' : 'HQ vehicles')),
     ...vehicleF
       .map((id) => vById.get(id))
       .filter((v) => v && !shownIds.has(v.id))
@@ -379,9 +508,10 @@ export default function DieselUsage() {
     setMachineF((m) => m.filter((id) => !v.length || (vById.get(id) && v.includes(locKey(vById.get(id))))))
   }
   const F = {
-    card: (label = 'Type') => <MultiPick head label={label} allLabel="All (fleet card and cash)" options={cardOpts} value={cardF} onChange={pickCards} />,
+    card: (label = cardTab ? 'Fleet card' : 'Type') => <MultiPick head label={label} allLabel={cardTab ? 'All fleet cards' : 'All (fleet card and cash)'} options={cardOpts} value={cardF} onChange={pickCards} />,
+    co: (label = 'Company') => <MultiPick head label={label} allLabel="All companies" options={coOpts} value={coF} onChange={setCoF} />,
     driver: (label = 'Driver') => <MultiPick head searchable searchPlaceholder="Search driver name…" label={label} allLabel="All drivers" options={driverOpts} value={driverF} onChange={pickDrivers} />,
-    vehicle: (label = 'Vehicle') => <MultiPick head searchable searchPlaceholder="Search vehicle…" label={label} allLabel="All HQ vehicles" options={vehicleOpts} value={vehicleF} onChange={setVehicleF} />,
+    vehicle: (label = 'Vehicle') => <MultiPick head searchable searchPlaceholder="Search vehicle…" label={label} allLabel={cardTab ? 'All vehicles' : 'All HQ vehicles'} options={vehicleOpts} value={vehicleF} onChange={setVehicleF} />,
     type: (label = 'Type') => <MultiPick head label={label} allLabel="All types" options={typeOpts} value={typeF} onChange={pickType} />,
     machine: (label = 'Machine') => <MultiPick head label={label} allLabel="All machines" options={machineOpts} value={machineF} onChange={setMachineF} />,
     loc: (label = 'Location') => (locations.length ? <MultiPick head label={label} allLabel="All locations" options={locOpts} value={locF} onChange={pickLoc} /> : label)
@@ -398,19 +528,20 @@ export default function DieselUsage() {
 
   // ---- Receipts that pass the filters of the tab
   // The dashboard (HQ chart view) is always the whole year of its Year box, not From / To.
-  const hqChart = tab === 'hq' && view !== 'table'
+  const hqChart = hq && view !== 'table'
   const A = hqChart ? { ...draft, from: `${dashYear}-01-01`, to: `${dashYear}-12-31` } : draft
   const dashYears = [...new Set([Number(today().slice(0, 4)), dashYear, ...fills.map((f) => Number(String(f.fill_date).slice(0, 4))).filter(Boolean)])].sort((a, b) => b - a)
   const inRange = (d) => (!A.from || d >= A.from) && (!A.to || d <= A.to)
   // HQ Vehicle tab: only receipts of vehicles ticked "HQ vehicle" in Machinery Profile
   const hqIds = new Set(vehicles.filter(isHq).map((v) => v.id))
+  // (Fleet Card Vehicle tab: any vehicle; the Company filter applies)
   const passHq = (f) =>
-    hqIds.has(f.vehicle_id) &&
+    (cardTab ? !multi || !A.coF.length || A.coF.includes(coOf(f)) : hqIds.has(f.vehicle_id)) &&
     (!A.vehicleF.length || A.vehicleF.includes(f.vehicle_id)) &&
     (!A.driverF.length || A.driverF.includes(f.driver || 'none')) &&
     (!A.cardF.length || (f.source === 'cash' ? A.cardF.includes('cash') : A.cardF.includes(cardOf(f)?.id)))
   // HQ: receipts. Estate: fuel usage records.
-  const rows = tab === 'hq' ? fills.filter((f) => inRange(f.fill_date) && passHq(f)) : issued.filter((f) => inRange(f.fill_date) && (!A.machineF.length || A.machineF.includes(f.vehicle_id)))
+  const rows = hq ? fills.filter((f) => inRange(f.fill_date) && passHq(f)) : issued.filter((f) => inRange(f.fill_date) && (!A.machineF.length || A.machineF.includes(f.vehicle_id)))
   const hasVehicle = new Set(rows.map((r) => r.vehicle_id))
   // Why receipts may be missing (HQ tab): in the dates but on a vehicle not ticked HQ, or outside the dates
   const hidden =
@@ -430,7 +561,9 @@ export default function DieselUsage() {
   const hqFiltered = A.cardF.length > 0 || A.driverF.length > 0
   const chosenCardVehicles = new Set(A.cardF.map((id) => cardById.get(id)?.vehicle_id).filter(Boolean))
   const listed =
-    tab === 'hq'
+    cardTab
+      ? vehicles.filter((v) => hasVehicle.has(v.id)).sort(byReg)
+      : tab === 'hq'
       ? hqFiltered
         ? // every vehicle with matching receipts (HQ or not), the chosen cards' own vehicles, then receipts without a vehicle
           [
@@ -451,7 +584,7 @@ export default function DieselUsage() {
   // receipt in the year: bars split fleet card / cash. With drivers ticked: those drivers,
   // bars split by car (own car / general car / other car). The litre chart carries the
   // driver's fuel limit of each month (User setting; the limit that applied in that month).
-  const byDriver = tab === 'hq'
+  const byDriver = hq
   const byCar = byDriver && A.driverF.length > 0
   const shownDrivers = A.driverF.length ? A.driverF : [...new Set(rows.map((f) => f.driver || 'none'))]
   const limitsOf = (d) => Array.from({ length: 12 }, (_, m) => fuelLimitOn(limits, d, `${year}-${String(m + 1).padStart(2, '0')}`))
@@ -477,6 +610,10 @@ export default function DieselUsage() {
             cars,
             // card records left on the card's vehicle because no vehicle has this driver (see `fills`)
             noCar: mine.some((f) => f.noCar),
+            // Fleet Card Vehicle tab: the fleet cards this driver refuelled on (with the company when consolidated)
+            cardsUsed: cardTab
+              ? [...new Set(mine.map((f) => cardOf(f)).filter((c) => c?.card_no))].map((c) => ({ id: c.id, no: c.card_no, co: multi ? coShort(c.company_id) : '' }))
+              : [],
             nameOnly: String(d).startsWith('name:'),
             email: person.get(d)?.email || '',
             rows: byCar ? mine : mine.map((f) => ({ ...f, payment: f.source === 'card' ? 'fleet_card' : 'cash' })),
@@ -499,11 +636,14 @@ export default function DieselUsage() {
     return ids.length ? ids.map(who).join(', ') : '—'
   }
 
+  const tabName = cardTab ? 'Fleet Card Vehicle' : tab === 'hq' ? 'HQ Vehicle' : 'Estate Machinery'
+  const dashTitle = cardTab ? 'Fleet Card Fuel Usage Dashboard' : 'Light Vehicle Fuel Usage Dashboard'
   const names = (vals, opts, all) => (vals.length ? vals.map((v) => opts.find((o) => o.value === v)?.label).filter(Boolean).join(', ') : all)
   const filterLines =
-    tab === 'hq'
+    hq
       ? [
-          `Fleet card: ${names(A.cardF, cardOpts, 'all (fleet card and cash)')}`,
+          ...(multi ? [`Company: ${names(A.coF, coOpts, `all (${src.companies.map((c) => companyLabel(c)).join(', ')})`)}`] : []),
+          `Fleet card: ${names(A.cardF, cardOpts, cardTab ? 'all' : 'all (fleet card and cash)')}`,
           `Driver: ${names(A.driverF, driverOpts, 'all')} · Vehicle: ${names(A.vehicleF, vehicleOpts, 'all')}`
         ]
       : [
@@ -523,7 +663,7 @@ export default function DieselUsage() {
       groups.get(key).rows.push(row)
     }
     for (const f of rows) {
-      if (tab === 'hq') {
+      if (hq) {
         const c = f.source === 'card' ? cardOf(f) : null
         const v = vById.get(f.vehicle_id)
         const row = {
@@ -545,6 +685,7 @@ export default function DieselUsage() {
           card: f.source === 'cash' ? 'Cash' : c ? `Fleet card ${c.card_no}` : 'Fleet card'
         }
         row.cardNo = c?.card_no || ''
+        row.cardCo = c ? coTag(c.company_id) : ''
         // Bill to company chosen on the claim receipt (migration 20261229)
         row.billTo = f.bill_to_company_id ? billName(f.bill_to_company_id) : ''
         // no company name (the printout has the letterhead): claimed by the driver and the claim no.
@@ -553,7 +694,7 @@ export default function DieselUsage() {
         const vk = f.vehicle_id || ''
         const vOrder = v ? `a${regOf(v)}` : 'zz'
         add(`${vk}|${f.source}`, f.source === 'cash' ? 'Cash claim' : 'Fleet card', `${vOrder}|${f.source === 'card' ? 'a' : 'b'}`, row)
-        groups.get(`${vk}|${f.source}`).vehicle = { key: vk, title: v ? regOf(v) : 'No vehicle recorded', name: v && v.reg_no && v.reg_no !== v.name ? v.name : '', general: Boolean(v?.general_use) }
+        groups.get(`${vk}|${f.source}`).vehicle = { key: vk, title: v ? regOf(v) : 'No vehicle recorded', name: v && v.reg_no && v.reg_no !== v.name ? v.name : '', general: Boolean(v?.general_use), co: v ? coTag(v.company_id) : '' }
         groups.get(`${vk}|${f.source}`).kind = f.source
       } else {
         const v = vById.get(f.vehicle_id)
@@ -575,10 +716,11 @@ export default function DieselUsage() {
       .sort((a, b) => a.order.localeCompare(b.order))
       .map((g) => ({ ...g, rows: g.rows.sort((a, b) => a.date.localeCompare(b.date) || a.who.localeCompare(b.who)) }))
     // HQ: the vehicle title only above its first section; the fleet card section names the card(s)
-    if (tab === 'hq')
+    if (hq)
       out.forEach((g, i) => {
         g.first = i === 0 || out[i - 1].vehicle?.key !== g.vehicle?.key
-        const nos = [...new Set(g.rows.map((r) => r.cardNo).filter(Boolean))]
+        // (a card of another company carries that company's name)
+        const nos = [...new Set(g.rows.filter((r) => r.cardNo).map((r) => (r.cardCo ? `${r.cardNo} (${r.cardCo})` : r.cardNo)))]
         if (g.kind === 'card' && nos.length) g.title = `Fleet card ${nos.join(', ')}`
       })
     return out
@@ -596,7 +738,7 @@ export default function DieselUsage() {
     setDashPrinting(true)
     try {
       await printElement(dashBox.current, {
-        title: `Light Vehicle Fuel Usage Dashboard · ${year}`,
+        title: `${dashTitle} · ${year}`,
         lines: [`${company.name} · ${dash === 'all' ? 'All drivers' : 'Individual driver'} · January – December ${year}`, ...filterLines, `Printed ${day(today())}`],
         css: [
           '.dash-screen { display: none !important; } .dash-print { display: block !important; } .dash-print > * { margin-bottom: 10px; }',
@@ -618,7 +760,7 @@ export default function DieselUsage() {
       if (view === 'table') {
         // The summary table, then every claimed receipt by date, one per page.
         const claimed =
-          tab === 'hq'
+          hq
             ? detailGroups
                 .flatMap((g) => g.rows)
                 .filter((r) => r.claimed)
@@ -627,12 +769,12 @@ export default function DieselUsage() {
         const urls = await receiptUrls(claimed.map((r) => r.photo)).catch(() => ({}))
         await printUsageDetail({
           title: 'Reports',
-          hq: tab === 'hq',
+          hq,
           groups: detailGroups,
           // a receipt with nothing attached gets no page (no "No receipt" sheet in the printout)
           receipts: claimed.filter((r) => r.photo).map((r) => ({ ...r, url: urls[r.photo] || '', pdf: /\.pdf$/i.test(r.photo) })).filter((r) => r.url || r.pdf),
           lines: [
-            `${company.name} · ${tab === 'hq' ? 'HQ Vehicle' : 'Estate Machinery'}`,
+            `${company.name} · ${tabName}`,
             `${A.from ? day(A.from) : 'Start'} – ${A.to ? day(A.to) : 'today'}`,
             ...filterLines,
             `Printed ${day(today())}`
@@ -642,14 +784,14 @@ export default function DieselUsage() {
       }
       // The whole year (Jan – Dec of the year the date range ends in), with the other filters.
       const yearRows =
-        tab === 'hq' ? fills.filter(passHq) : issued.filter((f) => !A.machineF.length || A.machineF.includes(f.vehicle_id))
+        hq ? fills.filter(passHq) : issued.filter((f) => !A.machineF.length || A.machineF.includes(f.vehicle_id))
       const byKey = new Map()
       for (const f of yearRows) {
         if (!f.fill_date.startsWith(String(year))) continue
         if (tab === 'estate' && !listed.some((v) => v.id === f.vehicle_id)) continue
-        const k = tab === 'hq' ? f.driver || 'none' : f.vehicle_id || 'none'
+        const k = hq ? f.driver || 'none' : f.vehicle_id || 'none'
         const r = byKey.get(k) || {
-          name: tab === 'hq' ? (k === 'none' ? 'No driver recorded' : who(k)) : k === 'none' ? 'No machine recorded' : vehicleLabel(vById.get(k)),
+          name: hq ? (k === 'none' ? 'No driver recorded' : who(k)) : k === 'none' ? 'No machine recorded' : vehicleLabel(vById.get(k)),
           litres: Array(12).fill(0),
           amount: Array(12).fill(0)
         }
@@ -660,11 +802,11 @@ export default function DieselUsage() {
       }
       await printUsageTable({
         title: 'Reports',
-        nameHeader: tab === 'hq' ? 'User' : 'Machine',
+        nameHeader: hq ? 'User' : 'Machine',
         year,
         rows: [...byKey.values()].sort((a, b) => a.name.localeCompare(b.name)),
         lines: [
-          `${company.name} · ${tab === 'hq' ? 'HQ Vehicle' : 'Estate Machinery'}`,
+          `${company.name} · ${tabName}`,
           `Year ${year}, January – December`,
           ...filterLines,
           `Printed ${day(today())}`
@@ -719,12 +861,13 @@ export default function DieselUsage() {
             <div className="flex border-b border-slate-200">
               {[
                 ['hq', 'HQ Vehicle'],
-                ['estate', 'Estate Machinery']
+                ['estate', 'Estate Machinery'],
+                ['card', 'Fleet Card Vehicle']
               ].map(([k, label]) => (
                 <button
                   key={k}
                   type="button"
-                  onClick={() => setTab(k)}
+                  onClick={() => pickTab(k)}
                   data-noprint={tab === k ? undefined : ''}
                   className={`relative px-6 py-3 text-sm font-bold first:rounded-tl-2xl ${tab === k ? 'fx-tab-on bg-white text-brand' : 'bg-slate-50/60 text-slate-600 hover:bg-white/60'}`}
                 >
@@ -773,18 +916,41 @@ export default function DieselUsage() {
               >
                 <IconSearch width={17} height={17} className={searching ? 'animate-pulse' : ''} />
               </button>
-              {hqChart && dash === 'each' && <span className="ml-2">{F.card('Fleet card')}</span>}
-              {/* HQ table view is by vehicle, and the all-drivers charts have no column titles: their filters sit here */}
-              {tab === 'hq' && (view === 'table' || dash === 'all') && (
+              {hqChart && dash === 'each' && (
                 <span className="ml-2 flex flex-wrap items-center gap-3">
+                  {multi && F.co()}
+                  {F.card('Fleet card')}
+                </span>
+              )}
+              {/* HQ table view is by vehicle, and the all-drivers charts have no column titles: their filters sit here */}
+              {hq && (view === 'table' || dash === 'all') && (
+                <span className="ml-2 flex flex-wrap items-center gap-3">
+                  {multi && F.co()}
                   {F.card()}
                   {F.driver()}
                   {F.vehicle()}
                 </span>
               )}
-              {view !== 'table' && tab !== 'hq' && locations.length > 0 && <span className="ml-2">{F.loc()}</span>}
-              {tab === 'hq' && !cardOpts.some((o) => o.value !== 'cash') && <span className="text-[11px] text-amber-700">No fleet card with a card number in {company.name}.</span>}
+              {view !== 'table' && !hq && locations.length > 0 && <span className="ml-2">{F.loc()}</span>}
+              {hq && !allLoading && !cardOpts.some((o) => o.value !== 'cash') && <span className="text-[11px] text-amber-700">No fleet card with a card number in {company.name}.</span>}
             </div>
+
+            {/* Fleet Card Vehicle: what the tab holds, and which companies are in it */}
+            {cardTab && (
+              <p className="border-b border-slate-200 bg-slate-50/60 px-4 py-2 text-xs text-slate-600">
+                Every driver and vehicle refuelled on a fleet card (cash receipts are not counted here).{' '}
+                {allLoading && !all ? (
+                  'Loading the other companies…'
+                ) : multi ? (
+                  <>
+                    Consolidated: <b className="font-semibold text-slate-800">{src.companies.map((c) => companyLabel(c)).join(', ')}</b>
+                    {allLoading && ' · updating…'}
+                  </>
+                ) : (
+                  <>{company.name} only.</>
+                )}
+              </p>
+            )}
 
             {hidden && (hidden.notHq > 0 || (rows.length === 0 && hidden.outside > 0)) && (
               <div className="space-y-1 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900" data-noprint>
@@ -805,12 +971,12 @@ export default function DieselUsage() {
             )}
 
             {view === 'table' ? (
-              tab === 'hq' ? <VehicleTable groups={detailGroups} total={detailTotal} /> : <DetailTable groups={detailGroups} total={detailTotal} hq={false} F={F} />
+              hq ? <VehicleTable groups={detailGroups} total={detailTotal} /> : <DetailTable groups={detailGroups} total={detailTotal} hq={false} F={F} />
             ) : (
             <div ref={dashBox}>
-            {tab === 'hq' && (
+            {hq && (
               <div className="relative px-4 pb-1 pt-4 text-center" data-noprint>
-                <h2 className="text-lg font-bold text-slate-800">Light Vehicle Fuel Usage Dashboard</h2>
+                <h2 className="text-lg font-bold text-slate-800">{dashTitle}</h2>
                 <div className="mt-2 inline-flex rounded-xl border border-slate-200 bg-white p-0.5 shadow-sm" role="tablist" aria-label="Dashboard">
                   {[
                     ['all', 'All drivers'],
@@ -836,13 +1002,13 @@ export default function DieselUsage() {
               </div>
             )}
             {hqChart && dash === 'all' ? (
-              <DriverCharts rows={rows} year={year} nameOf={(id) => (id === 'none' ? 'No driver recorded' : who(id))} regOf={(id) => regOf(vById.get(id))} always={A.driverF} />
+              <DriverCharts rows={rows} year={year} nameOf={(id) => (id === 'none' ? 'No driver recorded' : who(id))} regOf={(id) => regOf(vById.get(id))} always={A.driverF} cardOnly={cardTab} />
             ) : (
             <>
             <div className="flex flex-wrap items-center justify-end gap-3 px-4 py-2 text-[11px] text-slate-600">
               {byDriver ? (
                 <>
-                  {(byCar ? CAR_PARTS : [{ key: 'card', color: FUEL_COLORS.card, label: 'Fleet card (KPDN)' }, { key: 'cash', color: FUEL_COLORS.cash, label: 'Cash' }]).map((p) => (
+                  {(byCar ? CAR_PARTS : [{ key: 'card', color: FUEL_COLORS.card, label: 'Fleet card (KPDN)' }, ...(cardTab ? [] : [{ key: 'cash', color: FUEL_COLORS.cash, label: 'Cash' }])]).map((p) => (
                     <span key={p.key} className="inline-flex items-center gap-1.5">
                       <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: p.color }} /> {p.label}
                     </span>
@@ -858,7 +1024,7 @@ export default function DieselUsage() {
                     </>
                   )}
                 </>
-              ) : tab === 'hq' ? (
+              ) : hq ? (
                 <>
                   <span className="inline-flex items-center gap-1.5">
                     <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: FUEL_COLORS.card }} /> Fleet card (KPDN)
@@ -901,7 +1067,7 @@ export default function DieselUsage() {
                     {driverRows.length === 0 && (
                       <tr>
                         <td colSpan={4} className={CELL}>
-                          <Empty>No fuel receipt in {year} for this filter.</Empty>
+                          <Empty>{cardTab ? `No fleet card fill-up in ${year} for this filter.` : `No fuel receipt in ${year} for this filter.`}</Empty>
                         </td>
                       </tr>
                     )}
@@ -913,6 +1079,12 @@ export default function DieselUsage() {
                           </span>
                           {d.email && <span className="block break-all text-[11px] text-slate-400" data-noprint>{d.email}</span>}
                           {d.limitNow != null && <span className="block text-[11px] text-slate-500">Limit {num(d.limitNow, 2)} L / month</span>}
+                          {d.cardsUsed.map((c) => (
+                            <span key={c.id} className="block text-[11px] text-slate-500">
+                              Card {c.no}
+                              {c.co && <span className="text-slate-400"> · {c.co}</span>}
+                            </span>
+                          ))}
                         </td>
                         <td className={`px-3 py-2 ${CELL}`}>
                           {d.cars.length === 0 ? (
@@ -924,7 +1096,7 @@ export default function DieselUsage() {
                                 <span key={c.id || 'none'} className="flex flex-wrap items-center gap-x-1.5 py-0.5">
                                   {byCar && <span className="inline-block h-2 w-2 shrink-0 rounded-sm" style={{ background: part.color }} />}
                                   <span className="whitespace-nowrap font-semibold text-slate-800">{c.id ? regOf(vById.get(c.id)) : 'No vehicle'}</span>
-                                  <span className="text-[11px] text-slate-400">{c.kind === 'own' ? 'own' : c.kind === 'general' ? 'general' : ''}</span>
+                                  <span className="text-[11px] text-slate-400">{[c.kind === 'own' ? 'own' : c.kind === 'general' ? 'general' : '', coTag(vById.get(c.id)?.company_id)].filter(Boolean).join(' · ')}</span>
                                 </span>
                               )
                             })
@@ -953,8 +1125,8 @@ export default function DieselUsage() {
                 <table className="dash-table w-full min-w-[980px] border border-slate-300 text-sm">
                   <thead>
                     <tr className="bg-slate-100 text-left text-xs font-semibold uppercase tracking-wide text-slate-600">
-                      <th className={`w-44 px-4 py-2 ${CELL}`}>{tab === 'hq' ? headCell(F.vehicle('Vehicle reg no.'), 'Vehicle reg no.') : F.machine()}</th>
-                      <th className={`w-40 px-3 py-2 ${CELL}`}>{tab === 'hq' ? headCell(F.driver(), 'Driver') : F.type()}</th>
+                      <th className={`w-44 px-4 py-2 ${CELL}`}>{hq ? headCell(F.vehicle('Vehicle reg no.'), 'Vehicle reg no.') : F.machine()}</th>
+                      <th className={`w-40 px-3 py-2 ${CELL}`}>{hq ? headCell(F.driver(), 'Driver') : F.type()}</th>
                       <th className={`px-3 py-2 ${CELL}`}>Monthly Fuel Usage (Litre)</th>
                       <th className={`px-3 py-2 ${CELL}`}>Monthly Fuel Expenses (RM)</th>
                     </tr>
@@ -966,7 +1138,7 @@ export default function DieselUsage() {
                           <Empty>
                             {hqFiltered || A.vehicleF.length || A.typeF.length || A.machineF.length || A.locF.length
                               ? 'No vehicle for this filter.'
-                              : tab === 'hq'
+                              : hq
                                 ? 'No HQ vehicles yet. Tick "HQ vehicle" in Machinery Profile.'
                                 : 'No estate machines in Machinery Profile yet.'}
                           </Empty>
@@ -980,9 +1152,9 @@ export default function DieselUsage() {
                         key={v.id || 'none'}
                         v={v}
                         rows={linesOf(v.id)}
-                        second={tab === 'hq' ? driverOf(v) : [v.machine_type || '—', locations.find((l) => l.id === v.location_id)?.name].filter(Boolean).join(' · ')}
+                        second={hq ? driverOf(v) : [v.machine_type || '—', locations.find((l) => l.id === v.location_id)?.name].filter(Boolean).join(' · ')}
                         year={year}
-                        issued={tab !== 'hq'}
+                        issued={!hq}
                       />
                     ))}
                   </tbody>
@@ -1135,6 +1307,7 @@ function VehicleTable({ groups, total }) {
             <h3 className="mb-2 mt-2 flex items-baseline gap-2 border-b-2 border-slate-800 pb-1 first:mt-0">
               <span className="font-display text-lg font-bold tracking-wide text-slate-900">{g.vehicle.title}</span>
               {g.vehicle.name && <span className="text-sm text-slate-500">{g.vehicle.name}</span>}
+              {g.vehicle.co && <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">{g.vehicle.co}</span>}
               {g.vehicle.general && <span className="rounded-full bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700">general</span>}
             </h3>
           )}
