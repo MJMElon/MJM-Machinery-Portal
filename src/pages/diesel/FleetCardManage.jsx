@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useOutletContext } from 'react-router-dom'
 import PageHeader from '../../components/PageHeader.jsx'
-import { Button, Card } from '../../components/ui.jsx'
+import { Button, Card, Modal } from '../../components/ui.jsx'
 import { IconConsolidate, IconPlus } from '../../components/icons.jsx'
 import { FleetCardTile } from '../../components/diesel/FleetCardTile.jsx'
-import { Empty, ErrorBox, Loading } from '../../components/diesel/shared.jsx'
+import { Empty, ErrorBox, Loading, inputCls } from '../../components/diesel/shared.jsx'
 import { NewTopupModal } from '../../components/diesel/TopupRequests.jsx'
 import { TopupListModal } from '../../components/diesel/TopupList.jsx'
-import { CARD_CHECKLIST, autoTopupCheck, cardBalances, cardLedger, checklistDone, isSubsidyApp, subsidyComplete, listCardData, listCompanyNamedDrivers, listFuelEstimates, driverMonthLitres, listPeople, listVehicles, moveCardDriver, personLabel, saveCard, saveFuelEstimate } from '../../lib/diesel.js'
-import { monthLabel, num, thisMonth, today } from '../../lib/format.js'
+import { useCardSisters, CARD_CHECKLIST, autoTopupCheck, cardBalances, cardLedger, checklistDone, isSubsidyApp, subsidyComplete, listCardData, listCompanyNamedDrivers, listFuelEstimates, driverMonthLitres, listPeople, listVehicles, moveCardDriver, personLabel, saveCard, saveFuelEstimate } from '../../lib/diesel.js'
+import { day, monthLabel, num, thisMonth, today } from '../../lib/format.js'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 
 // Fleet Card Manage (tabs Active / Inactive: inactive and cancelled cards are
@@ -81,10 +81,9 @@ export default function FleetCardManage() {
 
   const { companies } = useCompany()
   const [consolidate, setConsolidate] = useState(readFlag)
-  // Companies under the same business as this one (active, with Fuel Manage)
-  const sisters = (companies || []).filter(
-    (c) => c.id !== company.id && c.is_active !== false && c.diesel_enabled && (c.business_ids || []).some((b) => (company.business_ids || []).includes(b))
-  )
+  // Companies under the same business as this one (active, with Fuel Manage) where the person
+  // has fleet card access: a company they were not given access to is not consolidated
+  const sisters = useCardSisters(company, companies)
   const sisterKey = sisters.map((c) => c.id).join(',')
   const canConsolidate = Boolean(access.procurement) && sisters.length > 0
   const showAll = canConsolidate && consolidate
@@ -211,10 +210,17 @@ export default function FleetCardManage() {
     }
   }
 
-  // A step of a card's subsidy application ticked / unticked in the box below: saved at once
-  async function setStep(g, card, key, done) {
+  // A step of a card's subsidy application changed in the box below (ticked / unticked, or its
+  // note): saved at once. change: { done?, note? }
+  async function setStep(g, card, key, change) {
     const cl = card.checklist || {}
-    const checklist = { ...cl, [key]: { ...(cl[key] || {}), done, date: done ? cl[key]?.date || today() : '' } }
+    const it = { ...(cl[key] || {}) }
+    if ('note' in change) it.note = (change.note || '').trim().slice(0, 200)
+    if ('done' in change) {
+      it.done = Boolean(change.done)
+      it.date = it.done ? it.date || today() : ''
+    }
+    const checklist = { ...cl, [key]: it }
     // a tested card is in use: Applying → Active (as on the application page)
     const patch = { checklist, ...(card.status === 'application' && checklist.card_tested?.done ? { status: 'active' } : {}) }
     setGroups((gs) => gs.map((x) => (x.company.id === g.company.id ? { ...x, cards: x.cards.map((c) => (c.id === card.id ? { ...c, ...patch } : c)) } : x)))
@@ -518,7 +524,7 @@ export default function FleetCardManage() {
       </Card>
 
       {/* Diesel subsidy application: summary of every card being applied for; the page has the details */}
-      {!loading && <SubsidyBox groups={groups} showAll={showAll} canEdit={(g) => (g.company.id === company.id ? access.can('cards', 'edit') : showAll)} onStep={setStep} />}
+      {!loading && <SubsidyBox groups={groups} showAll={showAll} everyone={everyone} canEdit={(g) => (g.company.id === company.id ? access.can('cards', 'edit') : showAll)} onStep={setStep} />}
     </div>
   )
 }
@@ -538,15 +544,58 @@ const STEP_TITLE = {
 }
 const STEP_GROUPS = [...new Set(CARD_CHECKLIST.map((i) => i.group))]
 
-// Every fleet card being applied for (not completed yet): a row per card, a column per
-// step with a tick. Click a tick to mark the step done / not done (saved at once).
-function SubsidyBox({ groups, showAll, canEdit, onStep }) {
+// Diesel subsidy application: every fleet card being applied for.
+//   In progress: a row per card (company, reg no., driver), a column per step.
+//     One click on a step: write a note for it (e.g. the date they are going).
+//     Two clicks (double-click): the step is ticked done (or unticked) at once.
+//   Completed: the cards whose application is finished, in a list below.
+// Both follow the page: this company, or with Consolidate every company of the
+// business the person has fleet card access to.
+function SubsidyBox({ groups, showAll, everyone, canEdit, onStep }) {
   const navigate = useNavigate()
+  const [noting, setNoting] = useState(null) // { a, step } whose note is being written
+  const clickTimer = useRef(null)
   const apps = groups.flatMap((g) => {
     const vById = new Map(g.vehicles.map((v) => [v.id, v]))
-    return g.cards.filter(isSubsidyApp).map((card) => ({ g, card, company: g.company, vehicle: vById.get(card.vehicle_id) }))
+    const local = new Map(g.people.map((p) => [p.user_id, p]))
+    return g.cards.filter(isSubsidyApp).map((card) => {
+      const uid = card.driver_ids?.[0] || card.driver_id
+      const person = uid ? local.get(uid) || everyone.get(uid) : null
+      const named = (g.named || []).find((n) => n.card_id === card.id)
+      const vehicle = vById.get(card.vehicle_id)
+      return { g, card, company: g.company, reg: vehicle ? vehicle.reg_no || vehicle.name : 'No vehicle', driver: person ? personLabel(person) : named?.name || '' }
+    })
   })
-  const open = apps.filter((a) => !subsidyComplete(a.card)).sort((a, b) => checklistDone(a.card) - checklistDone(b.card))
+  const byReg = (a, b) => String(a.reg).localeCompare(String(b.reg))
+  const open = apps.filter((a) => !subsidyComplete(a.card)).sort((a, b) => checklistDone(a.card) - checklistDone(b.card) || byReg(a, b))
+  const completed = apps.filter((a) => subsidyComplete(a.card)).sort((a, b) => String(a.company.name).localeCompare(String(b.company.name)) || byReg(a, b))
+  // the day the last step was done
+  const finishedOn = (card) => CARD_CHECKLIST.map((i) => card.checklist?.[i.key]?.date || '').sort().pop() || ''
+  // one click = the note; two clicks = tick. The single click waits a moment for a second one.
+  const click = (a, i) => {
+    clearTimeout(clickTimer.current)
+    clickTimer.current = setTimeout(() => setNoting({ a, step: i }), 260)
+  }
+  const doubleClick = (a, i) => {
+    clearTimeout(clickTimer.current)
+    onStep(a.g, a.card, i.key, { done: !a.card.checklist?.[i.key]?.done })
+  }
+  const who = (a) => (
+    <>
+      <td className="whitespace-nowrap px-3 py-2 text-slate-600">{a.company.name}</td>
+      <td className="whitespace-nowrap px-3 py-2 font-semibold text-slate-800">{a.reg}</td>
+      <td className="px-3 py-2 text-slate-700">{a.driver || <span className="text-slate-400">No driver</span>}</td>
+    </>
+  )
+  const whoHead = (rowSpan) => (
+    <>
+      {['Company', 'Reg no.', 'Driver'].map((t) => (
+        <th key={t} rowSpan={rowSpan} className="border-b border-slate-200 px-3 py-2 text-left align-bottom text-xs">
+          {t}
+        </th>
+      ))}
+    </>
+  )
   return (
     <Card className="p-4 sm:p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -558,80 +607,166 @@ function SubsidyBox({ groups, showAll, canEdit, onStep }) {
       {open.length === 0 ? (
         <p className="text-sm text-slate-400">{apps.length ? 'Every application is completed.' : 'No application yet.'}</p>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-slate-200">
-          <table className="w-full min-w-[900px] text-sm">
-            <thead>
-              <tr className="bg-slate-50 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                <th rowSpan={2} className="border-b border-slate-200 px-3 py-2 text-left align-bottom text-xs">
-                  Vehicle
-                </th>
-                {STEP_GROUPS.map((gr) => (
-                  <th key={gr} colSpan={CARD_CHECKLIST.filter((i) => i.group === gr).length} className="border-b border-l border-slate-200 px-2 py-1 text-center">
-                    {gr}
+        <>
+          <div className="overflow-x-auto rounded-xl border border-slate-200">
+            <table className="w-full min-w-[1100px] text-sm">
+              <thead>
+                <tr className="bg-slate-50 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                  {whoHead(2)}
+                  {STEP_GROUPS.map((gr) => (
+                    <th key={gr} colSpan={CARD_CHECKLIST.filter((i) => i.group === gr).length} className="border-b border-l border-slate-200 px-2 py-1 text-center">
+                      {gr}
+                    </th>
+                  ))}
+                  <th rowSpan={2} className="border-b border-l border-slate-200 px-3 py-2 text-center align-bottom text-xs">
+                    Done
                   </th>
-                ))}
-                <th rowSpan={2} className="border-b border-l border-slate-200 px-3 py-2 text-center align-bottom text-xs">
-                  Done
-                </th>
-              </tr>
-              <tr className="bg-slate-50 text-[10px] font-semibold leading-tight text-slate-600">
-                {CARD_CHECKLIST.map((i) => (
-                  <th key={i.key} className="w-[76px] border-b border-l border-slate-200 px-1 py-1.5 text-center align-bottom font-semibold normal-case" title={i.label}>
-                    {STEP_TITLE[i.key] || i.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {open.map((a) => {
-                const n = checklistDone(a.card)
-                const edit = canEdit(a.g)
-                return (
+                </tr>
+                <tr className="bg-slate-50 text-[10px] font-semibold leading-tight text-slate-600">
+                  {CARD_CHECKLIST.map((i) => (
+                    <th key={i.key} className="w-[78px] border-b border-l border-slate-200 px-1 py-1.5 text-center align-bottom font-semibold normal-case" title={i.label}>
+                      {STEP_TITLE[i.key] || i.label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {open.map((a) => {
+                  const n = checklistDone(a.card)
+                  const edit = canEdit(a.g)
+                  return (
+                    <tr key={a.card.id} className="align-top hover:bg-slate-50/60">
+                      {who(a)}
+                      {CARD_CHECKLIST.map((i) => {
+                        const it = a.card.checklist?.[i.key] || {}
+                        const inner = (
+                          <>
+                            <span className={`mx-auto flex h-6 w-6 items-center justify-center rounded-full border-2 ${it.done ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 bg-white text-transparent'}`}>
+                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <path d="M5 12.5l4.5 4.5L19 7.5" />
+                              </svg>
+                            </span>
+                            {it.note && <span className={`mt-0.5 block max-w-[72px] break-words text-[10px] leading-tight ${it.done ? 'text-slate-500' : 'font-medium text-amber-800'}`}>{it.note}</span>}
+                          </>
+                        )
+                        const tip = `${i.label}: ${it.done ? `done${it.date ? ` on ${day(it.date)}` : ''}` : 'not done'}${it.note ? ` · ${it.note}` : ''}`
+                        return (
+                          <td key={i.key} className={`border-l border-slate-100 px-1 py-1.5 text-center ${it.done ? 'bg-emerald-50/50' : it.note ? 'bg-amber-50/70' : ''}`}>
+                            {edit ? (
+                              <button
+                                type="button"
+                                onClick={() => click(a, i)}
+                                onDoubleClick={() => doubleClick(a, i)}
+                                className="w-full select-none rounded-lg p-0.5 hover:bg-white/70 hover:ring-2 hover:ring-brand/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                                title={`${tip}. Click: write a note. Double-click: mark it ${it.done ? 'not done' : 'done'}.`}
+                                aria-label={`${a.reg}: ${i.label}`}
+                                aria-pressed={Boolean(it.done)}
+                              >
+                                {inner}
+                              </button>
+                            ) : (
+                              <span title={tip}>{inner}</span>
+                            )}
+                          </td>
+                        )
+                      })}
+                      <td className="whitespace-nowrap border-l border-slate-100 px-3 py-2 text-center text-xs font-semibold tabular-nums text-slate-700">
+                        {n}/{CARD_CHECKLIST.length}
+                        {/* every step ticked, but the application also needs the driver's licence expiry date (on the application page) */}
+                        {n === CARD_CHECKLIST.length && !a.card.licence_expiry && <span className="block max-w-[90px] whitespace-normal text-[10px] font-medium leading-tight text-amber-700">Licence expiry date missing</span>}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-2 text-xs text-slate-500">Click a step to write a note (for example the date they are going). Double-click a step to tick it done.</p>
+        </>
+      )}
+
+      {/* The applications that are finished */}
+      {completed.length > 0 && (
+        <div className="mt-5">
+          <h4 className="mb-2 text-sm font-semibold text-slate-800">
+            Completed <span className="font-normal text-slate-500">· {completed.length} vehicle{completed.length === 1 ? '' : 's'}{showAll ? ' (every company)' : ''}</span>
+          </h4>
+          <div className="overflow-x-auto rounded-xl border border-slate-200">
+            <table className="w-full min-w-[640px] text-sm">
+              <thead>
+                <tr className="bg-slate-50 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                  {whoHead(1)}
+                  <th className="border-b border-slate-200 px-3 py-2 text-left text-xs">Fleet card no.</th>
+                  <th className="border-b border-slate-200 px-3 py-2 text-left text-xs">Completed on</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {completed.map((a) => (
                   <tr key={a.card.id} className="hover:bg-slate-50/60">
-                    <td className="whitespace-nowrap px-3 py-2 font-semibold text-slate-800">
-                      {showAll && <span className="mr-1 rounded bg-slate-100 px-1 text-[10px] font-bold text-slate-600">{shortName(a.company)}</span>}
-                      {a.vehicle ? a.vehicle.reg_no || a.vehicle.name : 'No vehicle'}
-                    </td>
-                    {CARD_CHECKLIST.map((i) => {
-                      const it = a.card.checklist?.[i.key] || {}
-                      const mark = (
-                        <span className={`mx-auto flex h-6 w-6 items-center justify-center rounded-full border-2 ${it.done ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 bg-white text-transparent'}`}>
-                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                            <path d="M5 12.5l4.5 4.5L19 7.5" />
-                          </svg>
-                        </span>
-                      )
-                      const tip = `${i.label}: ${it.done ? `done${it.date ? ` on ${it.date}` : ''}` : 'not done'}`
-                      return (
-                        <td key={i.key} className={`border-l border-slate-100 px-1 py-1.5 text-center ${it.done ? 'bg-emerald-50/50' : ''}`}>
-                          {edit ? (
-                            <button
-                              type="button"
-                              onClick={() => onStep(a.g, a.card, i.key, !it.done)}
-                              className="rounded-full p-0.5 hover:ring-2 hover:ring-brand/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                              title={`${tip}. Click to mark it ${it.done ? 'not done' : 'done'}.`}
-                              aria-label={`${a.vehicle ? a.vehicle.reg_no || a.vehicle.name : 'Card'}: ${i.label}`}
-                              aria-pressed={Boolean(it.done)}
-                            >
-                              {mark}
-                            </button>
-                          ) : (
-                            <span title={tip}>{mark}</span>
-                          )}
-                        </td>
-                      )
-                    })}
-                    <td className="whitespace-nowrap border-l border-slate-100 px-3 py-2 text-center text-xs font-semibold tabular-nums text-slate-700">
-                      {n}/{CARD_CHECKLIST.length}
+                    {who(a)}
+                    <td className="whitespace-nowrap px-3 py-2 tabular-nums text-slate-700">{a.card.card_no || '—'}</td>
+                    <td className="whitespace-nowrap px-3 py-2 text-slate-700">
+                      <span className="mr-1.5 inline-flex h-4 w-4 items-center justify-center rounded-full bg-emerald-600 align-[-2px] text-white">
+                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M5 12.5l4.5 4.5L19 7.5" />
+                        </svg>
+                      </span>
+                      {finishedOn(a.card) ? day(finishedOn(a.card)) : '—'}
                     </td>
                   </tr>
-                )
-              })}
-            </tbody>
-          </table>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
+
+      {noting && (
+        <StepNoteModal
+          title={`${noting.a.reg} · ${noting.step.label}`}
+          item={noting.a.card.checklist?.[noting.step.key] || {}}
+          onClose={() => setNoting(null)}
+          onSave={(change) => {
+            onStep(noting.a.g, noting.a.card, noting.step.key, change)
+            setNoting(null)
+          }}
+        />
+      )}
     </Card>
+  )
+}
+
+// The note of one step of an application (one click on the step): e.g. the date they are going.
+// The step can be ticked done from here too.
+function StepNoteModal({ title, item, onClose, onSave }) {
+  const [note, setNote] = useState(item.note || '')
+  return (
+    <Modal open onClose={onClose} title={title}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          onSave({ note })
+        }}
+        className="space-y-3"
+      >
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-slate-600">Note (for example the date they are going)</span>
+          <input autoFocus maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} className={inputCls} placeholder="e.g. Going on 5 Dec" />
+        </label>
+        <p className="text-xs text-slate-500">{item.done ? `This step is done${item.date ? ` (${day(item.date)})` : ''}.` : 'This step is not done yet.'}</p>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button type="button" size="sm" variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="button" size="sm" variant="secondary" onClick={() => onSave({ note, done: !item.done })}>
+            {item.done ? 'Save and untick' : 'Save and tick done'}
+          </Button>
+          <Button type="submit" size="sm">
+            Save note
+          </Button>
+        </div>
+      </form>
+    </Modal>
   )
 }
 

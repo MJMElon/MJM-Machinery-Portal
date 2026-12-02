@@ -4,7 +4,7 @@ import PageHeader from '../../components/PageHeader.jsx'
 import { Badge, Button, Card } from '../../components/ui.jsx'
 import { ErrorBox, Loading, inputCls } from '../../components/diesel/shared.jsx'
 import { EMBEDDED } from '../../components/Shell.jsx'
-import { CARD_CHECKLIST, CARD_STATUS, checklistDone, isSubsidyApp, listCardData, listPeople, listVehicles, personLabel, saveCard, subsidyComplete, subsidyNextStep } from '../../lib/diesel.js'
+import { useCardSisters, CARD_CHECKLIST, CARD_STATUS, checklistDone, isSubsidyApp, listCardData, listPeople, listVehicles, personLabel, saveCard, subsidyComplete, subsidyNextStep } from '../../lib/diesel.js'
 import { day, today } from '../../lib/format.js'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 
@@ -32,9 +32,8 @@ const GROUPS = ['Company', 'Driver']
 export default function DieselSubsidy() {
   const { company, access } = useOutletContext()
   const { companies } = useCompany()
-  const sisters = (companies || []).filter(
-    (c) => c.id !== company.id && c.is_active !== false && c.diesel_enabled && (c.business_ids || []).some((b) => (company.business_ids || []).includes(b))
-  )
+  // the other companies of the business, only where the person has fleet card access
+  const sisters = useCardSisters(company, companies)
   const showAll = Boolean(access.procurement) && sisters.length > 0 && readFlag()
   const sisterKey = sisters.map((c) => c.id).join(',')
   const [rows, setRows] = useState(null) // [{ card, company, vehicle, driver }]
