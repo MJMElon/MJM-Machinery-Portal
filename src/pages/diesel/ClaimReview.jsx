@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useOutletContext, useSearchParams } from 'react-router-dom'
 import { Card } from '../../components/ui.jsx'
 import { Empty, ErrorBox, Loading } from '../../components/diesel/shared.jsx'
-import { decideTopup, isReload, isTopupDraft, payableLine, sendBackTopupClaim, undoTopup, listCardData, listClaimLines, listClaims, listPaymentDocs, listPeople, listTopups, listVehicles, personLabel, reviewClaim, topupNo } from '../../lib/diesel.js'
+import { decideTopup, isReload, isTopupDraft, ownClaimHint, payableLine, sendBackTopupClaim, undoTopup, listCardData, listClaimLines, listClaims, listPaymentDocs, listPeople, listTopups, listVehicles, personLabel, reviewClaim, topupNo } from '../../lib/diesel.js'
 import { printTopupRequest } from '../../components/diesel/TopupPrint.js'
 import { money } from '../../lib/format.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
@@ -92,8 +92,9 @@ export default function ClaimReview() {
 
   const person = new Map(people.map((p) => [p.user_id, p]))
   const nameOf = (id) => (id === user.id ? `${user.fullName || user.email} (you)` : personLabel(person.get(id)))
+  // Nobody approves their own claim, except a super admin (migration 20270122)
   const canApprove = (c) =>
-    c.kind === 'topup' ? c.claimant_id !== user.id || isSuperAdmin : c.claimant_id !== user.id && access.approves(c.claimant_id)
+    c.kind === 'topup' ? c.claimant_id !== user.id || isSuperAdmin : (c.claimant_id !== user.id || isSuperAdmin) && access.approves(c.claimant_id)
   const canPay = (c) => accountant && (c.claimant_id !== user.id || isSuperAdmin)
   const linesOf = useMemo(() => {
     const m = new Map()
@@ -186,7 +187,7 @@ export default function ClaimReview() {
       announce(list, nextStatus)
       await load()
     } catch (e) {
-      setError(e.message)
+      setError(ownClaimHint(e.message, isSuperAdmin))
       await load()
     } finally {
       setBusy(false)
