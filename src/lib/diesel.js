@@ -875,6 +875,27 @@ export async function listCompanyNamedDrivers(companyId) {
   if (error) return []
   return data || []
 }
+// ---- estimated monthly usage of each driver (Fleet Card Manage; migration 20270127) ----
+// A planning figure: litres a month, kept per driver of the company (key = the user's id, or
+// 'named:<id>' for a name-only driver), so it goes with the driver when they change card.
+const ESTIMATES = 'machinery_fuel_estimates'
+/** { driver key: litres } of a company; null before the migration (the boxes are then not shown). */
+export async function listFuelEstimates(companyId) {
+  const { data, error } = await supabase.from(ESTIMATES).select('driver_key, litres').eq('company_id', companyId)
+  if (error) return ['42P01', 'PGRST205'].includes(error.code) ? null : {}
+  return Object.fromEntries((data || []).map((r) => [r.driver_key, Number(r.litres)]))
+}
+/** Save a driver's estimate (litres a month); null / '' takes it away. */
+export async function saveFuelEstimate(companyId, driverKey, litres) {
+  const n = litres === '' || litres == null ? null : Number(litres)
+  const q =
+    n == null || !(n >= 0)
+      ? supabase.from(ESTIMATES).delete().eq('company_id', companyId).eq('driver_key', driverKey)
+      : supabase.from(ESTIMATES).upsert({ company_id: companyId, driver_key: driverKey, litres: round(n, 2) }, { onConflict: 'company_id,driver_key' })
+  const { error } = await q
+  if (error) throw friendly(error)
+}
+
 /** Move a driver from one fleet card to another (drag and drop in Fleet Card Manage). */
 export async function moveCardDriver(companyId, from, to, userId) {
   const fromIds = (from.driver_ids || []).filter((x) => x !== userId)
