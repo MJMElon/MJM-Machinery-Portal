@@ -858,6 +858,19 @@ export async function listNamedDrivers(cardId) {
   if (error) return []
   return data || []
 }
+/** The name-only drivers of every card of a company (Fleet Card Manage: the driver list under each card). */
+export async function listCompanyNamedDrivers(companyId) {
+  const { data, error } = await supabase.from(NAMED).select('id, card_id, name').eq('company_id', companyId).order('created_at')
+  if (error) return []
+  return data || []
+}
+/** Move a driver from one fleet card to another (drag and drop in Fleet Card Manage). */
+export async function moveCardDriver(companyId, from, to, userId) {
+  const fromIds = (from.driver_ids || []).filter((x) => x !== userId)
+  const toIds = (to.driver_ids || []).includes(userId) ? to.driver_ids : [...(to.driver_ids || []), userId]
+  await saveCard(companyId, { id: to.id, driver_ids: toIds, driver_id: toIds[0] || null })
+  await saveCard(companyId, { id: from.id, driver_ids: fromIds, driver_id: fromIds[0] || null })
+}
 export async function addNamedDriver(companyId, cardId, { name, phone }) {
   const { error } = await supabase.from(NAMED).insert({ company_id: companyId, card_id: cardId, name: name.trim(), phone: phone?.trim() || null })
   if (error) throw needNamed(error)

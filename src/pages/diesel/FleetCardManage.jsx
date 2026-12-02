@@ -9,7 +9,7 @@ import { StatementImportModal } from '../../components/diesel/StatementImport.js
 import { NewTopupModal } from '../../components/diesel/TopupRequests.jsx'
 import { TopupListModal } from '../../components/diesel/TopupList.jsx'
 import { ReloadModal } from '../../components/diesel/CardModals.jsx'
-import { CARD_CHECKLIST, autoTopupCheck, cardBalances, cardLedger, checklistDone, lastImports, listCardData, listVehicles } from '../../lib/diesel.js'
+import { CARD_CHECKLIST, autoTopupCheck, cardBalances, cardLedger, checklistDone, lastImports, listCardData, listCompanyNamedDrivers, listPeople, listVehicles, moveCardDriver, personLabel } from '../../lib/diesel.js'
 import { thisMonth } from '../../lib/format.js'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 
@@ -21,10 +21,13 @@ import { useCompany } from '../../lib/CompanyContext.jsx'
 // request, with its status and who approved it (TopupList.jsx).
 // "+" starts a new fleet card. "Request top up" opens the New Top Up Request
 // pop-up; the requests are approved in Claims Approval → Pending approval.
+// Under each card: its drivers (main driver first, name-only drivers marked).
+// A driver can be dragged onto another card of the same company: they move
+// from one card to the other (saved at once).
 // Procurement (Fuel Manage role) also gets "Consolidate": the fleet cards of
-// every company of the same business on one page, each card with the
-// company's short name in front of its number; cards of another company
-// open read-only (?co=).
+// every company of the same business on one page, a column per company and
+// in it a column per card (the card on top, its drivers below), each card
+// with the company's short name; cards of another company open read-only (?co=).
 
 const CONSOLIDATE_KEY = 'fuel.cards.consolidate'
 const readFlag = () => {
@@ -36,12 +39,14 @@ const readFlag = () => {
 }
 
 async function loadCompany(co) {
-  const [d, v, lg] = await Promise.all([
+  const [d, v, lg, pp, nd] = await Promise.all([
     listCardData(co.id, thisMonth() + '-01').catch(() => ({ cards: [], usage: [] })),
     listVehicles(co.id).catch(() => []),
-    cardLedger(co.id).catch(() => null)
+    cardLedger(co.id).catch(() => null),
+    listPeople(co.id).catch(() => []),
+    listCompanyNamedDrivers(co.id)
   ])
-  return { company: co, cards: d.cards, usage: d.usage, vehicles: v, ledger: lg }
+  return { company: co, cards: d.cards, usage: d.usage, vehicles: v, ledger: lg, people: pp, named: nd }
 }
 
 export default function FleetCardManage() {
@@ -105,6 +110,107 @@ export default function FleetCardManage() {
   const canAdd = access.can('cards', 'add')
   const grid = 'grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-7'
 
+  // Drag a driver from one card to another (same company)
+  const [drag, setDrag] = useState(null) // { uid, from: card, co: company id }
+  const [over, setOver] = useState(null) // card id under the dragged driver
+  const [moving, setMoving] = useState(false)
+  async function dropOn(g, to) {
+    const d = drag
+    setDrag(null)
+    setOver(null)
+    if (!d || d.co !== g.company.id || d.from.id === to.id) return
+    // on the page at once; saved behind
+    const move = (c) =>
+      c.id === d.from.id
+        ? { ...c, driver_ids: (c.driver_ids || []).filter((x) => x !== d.uid) }
+        : c.id === to.id && !(c.driver_ids || []).includes(d.uid)
+          ? { ...c, driver_ids: [...(c.driver_ids || []), d.uid] }
+          : c
+    setGroups((gs) => gs.map((x) => (x.company.id === g.company.id ? { ...x, cards: x.cards.map(move) } : x)))
+    setMoving(true)
+    try {
+      await moveCardDriver(g.company.id, d.from, to, d.uid)
+      const who = g.people.find((p) => p.user_id === d.uid)
+      setSent(`${who ? personLabel(who) : 'Driver'} moved to fleet card ${to.card_no || ''}.`)
+      setError('')
+    } catch (e) {
+      setError(e.message)
+      await load()
+    } finally {
+      setMoving(false)
+    }
+  }
+
+  // One card: the picture, and its drivers below (drag them to another card)
+  const column = (g, own, c, vById, balance, usedLitres) => {
+    const person = new Map(g.people.map((p) => [p.user_id, p]))
+    const ids = c.driver_ids?.length ? c.driver_ids : c.driver_id ? [c.driver_id] : []
+    const named = (g.named || []).filter((n) => n.card_id === c.id)
+    const canDrop = drag && drag.co === g.company.id && drag.from.id !== c.id
+    const canDrag = !moving && (own ? access.can('cards', 'edit') : showAll)
+    return (
+      <div
+        key={c.id}
+        className={`min-w-0 rounded-xl ${showAll ? 'w-52 shrink-0' : ''} ${canDrop && over === c.id ? 'bg-brand/10 ring-2 ring-brand' : ''}`}
+        onDragOver={(e) => {
+          if (!canDrop) return
+          e.preventDefault()
+          if (over !== c.id) setOver(c.id)
+        }}
+        onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget) && over === c.id && setOver(null)}
+        onDrop={(e) => {
+          e.preventDefault()
+          if (canDrop) dropOn(g, c)
+        }}
+      >
+        <FleetCardTile
+          card={c}
+          to={own ? `/diesel/cards/${c.id}${showAll ? '?cons=1' : ''}` : `/diesel/cards/${c.id}?co=${g.company.id}&cons=1`}
+          companyTag={showAll ? shortName(g.company) : null}
+          vehicle={c.vehicle_id ? vById.get(c.vehicle_id)?.reg_no || vById.get(c.vehicle_id)?.name : null}
+          usedL={usedLitres(c.id)}
+          balance={g.ledger ? balance[c.id] || 0 : null}
+          checklist={`${checklistDone(c)} / ${CARD_CHECKLIST.length}`}
+        />
+        <ul className={`mt-1.5 min-h-[2.25rem] space-y-1 rounded-lg p-1 ${canDrop ? 'border border-dashed border-brand/50' : ''}`}>
+          {ids.length === 0 && named.length === 0 && <li className="px-1.5 py-1 text-[11px] text-slate-400">{canDrop ? 'Drop here' : 'No driver'}</li>}
+          {ids.map((uid, i) => {
+            const p = person.get(uid)
+            return (
+              <li
+                key={uid}
+                draggable={canDrag}
+                onDragStart={(e) => {
+                  e.dataTransfer.effectAllowed = 'move'
+                  e.dataTransfer.setData('text/plain', uid)
+                  setDrag({ uid, from: c, co: g.company.id })
+                }}
+                onDragEnd={() => {
+                  setDrag(null)
+                  setOver(null)
+                }}
+                className={`flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[11px] text-slate-700 ${canDrag ? 'cursor-grab active:cursor-grabbing hover:border-brand/50' : ''} ${
+                  drag?.uid === uid && drag?.from.id === c.id ? 'opacity-40' : ''
+                }`}
+                title={canDrag ? 'Drag to another fleet card to move this driver' : undefined}
+              >
+                {canDrag && <span className="shrink-0 text-slate-300" aria-hidden="true">⠿</span>}
+                <span className="min-w-0 flex-1 truncate">{p ? personLabel(p) : 'Unknown user'}</span>
+                {i === 0 && <span className="shrink-0 text-amber-500" title="Main driver">★</span>}
+              </li>
+            )
+          })}
+          {named.map((n) => (
+            <li key={n.id} className="flex items-center gap-1.5 rounded-md border border-amber-100 bg-amber-50/60 px-1.5 py-1 text-[11px] text-slate-700" title="Name only (no account yet)">
+              <span className="min-w-0 flex-1 truncate">{n.name}</span>
+              <span className="shrink-0 text-[9px] font-semibold uppercase text-amber-700">Name</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    )
+  }
+
   const tiles = (g, own) => {
     const vById = new Map(g.vehicles.map((v) => [v.id, v]))
     const balance = cardBalances(g.ledger)
@@ -115,20 +221,9 @@ export default function FleetCardManage() {
         : g.usage.filter((u) => u.card_id === cid && u.fill_date.startsWith(month)).reduce((s, u) => s + Number(u.litres || 0), 0)
     const cards = g.cards.filter(inView).sort((a, b) => String(a.card_no || 'zz').localeCompare(String(b.card_no || 'zz')))
     return (
-      <div className={grid}>
-        {cards.map((c) => (
-          <FleetCardTile
-            key={c.id}
-            card={c}
-            to={own ? `/diesel/cards/${c.id}${showAll ? '?cons=1' : ''}` : `/diesel/cards/${c.id}?co=${g.company.id}&cons=1`}
-            companyTag={showAll ? shortName(g.company) : null}
-            vehicle={c.vehicle_id ? vById.get(c.vehicle_id)?.reg_no || vById.get(c.vehicle_id)?.name : null}
-            usedL={usedLitres(c.id)}
-            balance={g.ledger ? balance[c.id] || 0 : null}
-            checklist={`${checklistDone(c)} / ${CARD_CHECKLIST.length}`}
-          />
-        ))}
-        {own && canAdd && view === 'active' && <AddCardTile />}
+      <div className={showAll ? 'flex items-start gap-3' : grid}>
+        {cards.map((c) => column(g, own, c, vById, balance, usedLitres))}
+        {own && canAdd && view === 'active' && (showAll ? <div className="w-52 shrink-0"><AddCardTile /></div> : <AddCardTile />)}
       </div>
     )
   }
@@ -268,9 +363,9 @@ export default function FleetCardManage() {
         {loading ? (
           <Loading />
         ) : (
-          <div className="space-y-6">
+          <div className={showAll ? 'flex items-start gap-6 overflow-x-auto pb-2' : 'space-y-6'}>
             {mineGroup && (mineShown || (canAdd && view === 'active')) ? (
-              <section>
+              <section className={showAll ? 'shrink-0 rounded-2xl border border-slate-200 bg-slate-50/60 p-3' : ''}>
                 {showAll && <GroupTitle company={mineGroup.company} />}
                 {tiles(mineGroup, true)}
               </section>
@@ -279,7 +374,7 @@ export default function FleetCardManage() {
             )}
             {showAll &&
               others.map((g) => (
-                <section key={g.company.id}>
+                <section key={g.company.id} className="shrink-0 rounded-2xl border border-slate-200 bg-slate-50/60 p-3">
                   <GroupTitle company={g.company} />
                   {tiles(g, false)}
                 </section>
