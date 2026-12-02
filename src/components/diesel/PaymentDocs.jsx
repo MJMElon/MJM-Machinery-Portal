@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Modal } from '../ui.jsx'
 import { IconPaperclip, IconTrash } from '../icons.jsx'
-import { addPaymentDoc, paymentDocUrl } from '../../lib/diesel.js'
+import { addPaymentDoc, openPaymentDoc, paymentDocUrl } from '../../lib/diesel.js'
 import { money } from '../../lib/format.js'
 
 // Payment documents of a fuel claim (the accountant's bank slip, transfer
@@ -51,12 +51,12 @@ function DocsModal({ docs, onClose }) {
     <Modal open onClose={onClose} title="Payment documents" wide>
       <div className="grid gap-3 sm:grid-cols-2">
         {docs.map((d) => (
-          <a
+          <button
             key={d.id}
-            href={urls[d.id] || undefined}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="group block overflow-hidden rounded-xl border border-slate-200 bg-slate-50 hover:border-brand"
+            type="button"
+            // opens in a floating window over the page (not a new tab)
+            onClick={() => openPaymentDoc(d).catch((e) => setError(e.message))}
+            className="group block overflow-hidden rounded-xl border border-slate-200 bg-slate-50 text-left hover:border-brand"
           >
             <div className="flex h-48 items-center justify-center bg-white">
               {isPdf(d) ? (
@@ -68,7 +68,7 @@ function DocsModal({ docs, onClose }) {
               )}
             </div>
             <p className="truncate border-t border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 group-hover:text-brand">{d.file_name || 'Document'} · open</p>
-          </a>
+          </button>
         ))}
       </div>
       {error && <p className="mt-3 text-sm text-red-600">{error}</p>}

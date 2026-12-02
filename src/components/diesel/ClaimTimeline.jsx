@@ -46,7 +46,8 @@ export function claimSteps(claim, t, nameOf = () => '') {
       step('submitted', 'Claim submitted', true, [when(r.requested_at)]),
       step('approved', 'Approved', true, [r.decided_by_name, when(r.decided_at)]),
       step('payment', 'Payment made', k.voucher_at, [k.voucher_by_name, when(k.voucher_at)]),
-      step('receipt', 'Receipt attached', ['approved', 'paid'].includes(s), [when(k.approved_at)]),
+      // when the reload receipt was uploaded (else when the claim was submitted with it)
+      step('receipt', 'Receipt attached', ['approved', 'paid'].includes(s), [when(k.receipt_at || k.approved_at)]),
       step('complete', 'Complete', s === 'paid', [k.paid_by_name, when(k.paid_at)])
     ]
     if (k.cancelled_at) bad = { key: 'cancelled', label: 'Cancelled', lines: [k.cancelled_by_name, when(k.cancelled_at), k.review_note].filter(Boolean) }

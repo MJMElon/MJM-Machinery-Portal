@@ -1,3 +1,4 @@
+import { viewFile } from './fileViewer.js'
 import { supabase, DIESEL } from './supabase.js'
 import { FUEL_SECTIONS, topupApproveFor, usePerms } from './perms.js'
 
@@ -457,10 +458,15 @@ export function removeReceipt(path) {
 }
 
 /** Opens a receipt in a new tab with a 60-second signed link. */
+/** Show a receipt in a floating window over the page (not a new tab). */
 export async function openReceipt(path) {
-  const { data, error } = await supabase.storage.from(DIESEL.bucket).createSignedUrl(path, 60)
+  const { data, error } = await supabase.storage.from(DIESEL.bucket).createSignedUrl(path, 600)
   if (error || !data) throw new Error('Could not open the receipt.')
-  window.open(data.signedUrl, '_blank', 'noopener')
+  viewFile({ url: data.signedUrl, name: 'Receipt', pdf: /\.pdf$/i.test(path) })
+}
+/** Show a payment document (payment voucher, bank slip) in a floating window over the page. */
+export async function openPaymentDoc(doc) {
+  viewFile({ url: await paymentDocUrl(doc.path), name: doc.file_name || 'Payment document', pdf: /\.pdf$/i.test(doc.path || '') })
 }
 
 // ---- payment documents of a paid claim (bank slip etc.; migration 20261217) ----
@@ -583,9 +589,9 @@ export function removeRecordPhoto(path) {
   if (path) supabase.storage.from(RECORD_PHOTOS).remove([path]).catch(() => {})
 }
 export async function openRecordPhoto(path) {
-  const { data, error } = await supabase.storage.from(RECORD_PHOTOS).createSignedUrl(path, 60)
+  const { data, error } = await supabase.storage.from(RECORD_PHOTOS).createSignedUrl(path, 600)
   if (error || !data) throw new Error('Could not open the photo.')
-  window.open(data.signedUrl, '_blank', 'noopener')
+  viewFile({ url: data.signedUrl, name: 'Photo', pdf: /\.pdf$/i.test(path) })
 }
 
 /** Meter unit of a machine: hours for machines served per hour, else km. */

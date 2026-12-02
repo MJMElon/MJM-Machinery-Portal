@@ -30,7 +30,7 @@ export function loadScript(src, ready) {
 }
 
 let pdfLoading = null
-async function loadPdfJs() {
+export async function loadPdfJs() {
   if (!pdfLoading) pdfLoading = loadScript(PDFJS_URL, () => Boolean(window.pdfjsLib)).then(() => {
     window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER
     return window.pdfjsLib
