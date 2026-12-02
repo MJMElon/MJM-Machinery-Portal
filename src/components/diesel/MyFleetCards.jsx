@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Card } from '../ui.jsx'
 import { fleetCardsOverview, myFleetCards, myFleetCardsAll } from '../../lib/diesel.js'
 import { useCompany } from '../../lib/CompanyContext.jsx'
-import { day, money, monthLabel, num } from '../../lib/format.js'
+import { day, monthLabel, num } from '../../lib/format.js'
 
 // Fuel Manage main page → My fleet card: for each fleet card the signed-in
 // person is a driver on, a meter of this month's subsidy quota (Fleet Card
@@ -123,7 +123,7 @@ function FleetCardsOverview({ company, cards }) {
                   <span className="mt-1.5 flex flex-wrap items-baseline justify-between gap-x-3 text-xs text-slate-600">
                     <span>
                       <b className="tabular-nums text-slate-800">{num(c.used, 2)} L</b>
-                      {c.quota != null && <> of {num(c.quota, 0)} L</>} · <span className="tabular-nums">{money(Number(c.used_amount || 0))}</span>
+                      {c.quota != null && <> of {num(c.quota, 0)} L</>}
                     </span>
                     {c.quota == null ? (
                       <span className="text-slate-400">No quota set</span>
