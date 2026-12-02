@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Button } from '../ui.jsx'
-import { IconChevron, IconCheck, IconEye, IconPrint, IconRefresh, IconSearch, IconX } from '../icons.jsx'
+import { IconChevron, IconCheck, IconEye, IconPaperclip, IconPrint, IconRefresh, IconSearch, IconX } from '../icons.jsx'
 import { StatusBadge } from './shared.jsx'
 import { PaymentDocsButton } from './PaymentDocs.jsx'
-import { CLAIM_STATUS, isCancelled, isReload, isTopupDraft, openReceipt, receiptUrls, topupStage } from '../../lib/diesel.js'
+import { CLAIM_STATUS, isCancelled, isReload, isTopupDraft, openReceipt, paymentDocUrl, receiptUrls, topupStage } from '../../lib/diesel.js'
 import { day, money, num } from '../../lib/format.js'
 
 // Claims Approval: one table for the three tabs, same columns and spacing.
@@ -14,8 +14,9 @@ import { day, money, num } from '../../lib/format.js'
 //   To pay            ☐ | … | Status (approved by … on …) | Mark paid
 //                     An approved fleet card top-up is here from the day its request is
 //                     approved (its claim is still a draft): "Payment voucher" attaches the
-//                     voucher; once the requester has attached the reload receipt and
-//                     submitted, "Mark paid" (or send it back when the receipt is not right).
+//                     voucher; the row then waits for the requester's reload receipt (the
+//                     Receipts column shows the voucher file and the receipt); once the
+//                     receipt is in, "Mark as complete" (or send it back when it is not right).
 //   All claims        … | Status (click the title to filter) | what I may do
 // Toolbar on top (as in a mail inbox): tick all, refresh and ⋮ (Approve all /
 // Approve all selected, or Mark all paid / Mark all selected paid); on All
@@ -43,6 +44,7 @@ export function ClaimsTable({
   onReject,
   onPay,
   onVoucher, // (claim) attach the payment voucher of an approved top-up
+  onComplete, // (claim) a top-up whose reload receipt is right: finished (Paid) with no further window
   onSendBack, // (claim) a top-up claim whose reload receipt is not right
   onPrintTopup, // (claim) print the approved top-up request
   topupOf = () => null, // the top-up request of a claim ({ decided_by, decided_at })
@@ -95,6 +97,29 @@ export function ClaimsTable({
   }
 
   const receiptsOf = (c) => linesOf(c.id).filter((l) => l.receipt_path)
+  // The receipt pictures of a claim: click one to see it big
+  const receiptThumbs = (c, pics) => (
+    <div className="flex flex-wrap gap-1.5">
+      {pics.map((l, i) => (
+        <button
+          key={l.id}
+          type="button"
+          onClick={() => setViewing({ claim: c, index: i })}
+          className="h-11 w-11 overflow-hidden rounded-md border border-slate-200 bg-slate-50 transition hover:border-brand hover:ring-2 hover:ring-brand/30"
+          title={`Receipt ${i + 1} · ${day(l.fill_date)} · ${money(l.amount)}`}
+        >
+          {isPdf(l.receipt_path) ? (
+            <span className="flex h-full items-center justify-center text-[10px] font-bold text-red-600">PDF</span>
+          ) : urls[l.receipt_path] ? (
+            <img src={urls[l.receipt_path]} alt={`Receipt ${i + 1}`} loading="lazy" className="h-full w-full object-cover" />
+          ) : (
+            <span className="block h-full w-full animate-pulse bg-slate-100" />
+          )}
+        </button>
+      ))}
+    </div>
+  )
+
   const bulkLabel =
     mode === 'pending'
       ? chosen.length
@@ -224,35 +249,29 @@ export function ClaimsTable({
                           <span className="block font-medium leading-snug text-slate-700">{c.card}</span>
                           {c.reason && <span className="block truncate text-xs text-slate-500" title={c.reason}>{c.reason}</span>}
                         </span>
+                      ) : c.topup_request_id ? (
+                        // a top-up: the payment voucher from Accounts, then the requester's reload receipt
+                        <div className="space-y-1.5">
+                          <div>
+                            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Payment voucher</p>
+                            <VoucherFiles docs={docs[c.id]} />
+                          </div>
+                          <div>
+                            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Receipt</p>
+                            {pics.length === 0 ? <span className="text-xs text-slate-400">Not attached yet</span> : receiptThumbs(c, pics)}
+                          </div>
+                        </div>
                       ) : pics.length === 0 ? (
                         <span className="text-xs text-slate-400">No receipt attached</span>
                       ) : (
-                        <div className="flex flex-wrap gap-1.5">
-                          {pics.map((l, i) => (
-                            <button
-                              key={l.id}
-                              type="button"
-                              onClick={() => setViewing({ claim: c, index: i })}
-                              className="h-11 w-11 overflow-hidden rounded-md border border-slate-200 bg-slate-50 transition hover:border-brand hover:ring-2 hover:ring-brand/30"
-                              title={`Receipt ${i + 1} · ${day(l.fill_date)} · ${money(l.amount)}`}
-                            >
-                              {isPdf(l.receipt_path) ? (
-                                <span className="flex h-full items-center justify-center text-[10px] font-bold text-red-600">PDF</span>
-                              ) : urls[l.receipt_path] ? (
-                                <img src={urls[l.receipt_path]} alt={`Receipt ${i + 1}`} loading="lazy" className="h-full w-full object-cover" />
-                              ) : (
-                                <span className="block h-full w-full animate-pulse bg-slate-100" />
-                              )}
-                            </button>
-                          ))}
-                        </div>
+                        receiptThumbs(c, pics)
                       )}
                     </td>
                     {showStatus && (
                       <td className="px-3 py-2.5">
                         <span className="inline-flex items-center gap-1.5">
                           <StatusBadge status={c.status} cancelled={isCancelled(c)} stage={topup ? null : topupStage(c, docs[c.id]?.length > 0)} />
-                          {!topup && <PaymentDocsButton docs={docs[c.id]} />}
+                          {!topup && !c.topup_request_id && <PaymentDocsButton docs={docs[c.id]} />}
                         </span>
                         {topup ? (
                           <span className="mt-1 block pl-2 text-xs leading-snug text-slate-500">Fleet card top-up request</span>
@@ -290,7 +309,18 @@ export function ClaimsTable({
                             </Tip>
                           </>
                         )}
-                        {payHere && (
+                        {payHere && c.topup_request_id && onComplete ? (
+                          // a top-up: the voucher is in already; the receipt is right → finished
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => onComplete(c)}
+                            className="flex h-9 items-center justify-center whitespace-nowrap rounded-full bg-emerald-600 px-3 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
+                            title="The reload receipt is right: this top-up is complete"
+                          >
+                            Mark as complete
+                          </button>
+                        ) : payHere && (
                           <button
                             type="button"
                             disabled={busy}
@@ -301,7 +331,8 @@ export function ClaimsTable({
                             Mark paid
                           </button>
                         )}
-                        {waiting && canPay(c) && onVoucher && (
+                        {/* the voucher is attached once; after that the row waits for the requester's receipt */}
+                        {waiting && canPay(c) && onVoucher && !docs[c.id]?.length && (
                           <button
                             type="button"
                             disabled={busy}
@@ -309,7 +340,7 @@ export function ClaimsTable({
                             className="flex h-9 items-center justify-center whitespace-nowrap rounded-full bg-sky-600 px-3 text-xs font-semibold text-white shadow-sm hover:bg-sky-700 disabled:opacity-50"
                             title="Attach the payment voucher"
                           >
-                            {docs[c.id]?.length ? 'Add voucher' : 'Payment voucher'}
+                            Payment voucher
                           </button>
                         )}
                         {payHere && c.topup_request_id && onSendBack && (
@@ -355,6 +386,39 @@ export function ClaimsTable({
         />
       )}
     </>
+  )
+}
+
+/** The payment voucher files of a top-up claim: click a name to open the file. */
+function VoucherFiles({ docs }) {
+  const [busy, setBusy] = useState(null)
+  if (!docs?.length) return <span className="text-xs text-slate-400">Not attached yet</span>
+  const open = async (d) => {
+    setBusy(d.id)
+    try {
+      window.open(await paymentDocUrl(d.path), '_blank', 'noopener')
+    } catch (e) {
+      window.alert(e.message)
+    } finally {
+      setBusy(null)
+    }
+  }
+  return (
+    <span className="flex flex-col items-start gap-0.5">
+      {docs.map((d) => (
+        <button
+          key={d.id}
+          type="button"
+          disabled={busy === d.id}
+          onClick={() => open(d)}
+          className="inline-flex max-w-full items-center gap-1 rounded-md bg-blue-50 px-1.5 py-0.5 text-xs font-medium text-blue-700 hover:bg-blue-100 disabled:opacity-60"
+          title={`Open ${d.file_name || 'the payment voucher'}`}
+        >
+          <IconPaperclip width={12} height={12} className="shrink-0" />
+          <span className="truncate">{d.file_name || 'Payment voucher'}</span>
+        </button>
+      ))}
+    </span>
   )
 }
 
