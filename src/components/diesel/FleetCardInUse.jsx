@@ -405,7 +405,19 @@ export function FleetCardInUse({ company, access, card, vehicles, people, ledger
                           Not in company
                         </span>
                       )}
-                      {i === 0 && <span className="shrink-0 text-xs text-slate-500">Main driver</span>}
+                      {/* the first driver is the main driver; any other can be made main */}
+                      {i === 0 ? (
+                        <span className="shrink-0 rounded bg-brand/10 px-1.5 py-0.5 text-[11px] font-semibold text-brand-dark">★ Main driver</span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setDrivers((d) => [uid, ...d.filter((x) => x !== uid)])}
+                          className="shrink-0 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-600 hover:border-brand hover:text-brand-dark"
+                          title="Make this person the main driver"
+                        >
+                          ☆ Set as main
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => setDrivers((d) => d.filter((x) => x !== uid))}
