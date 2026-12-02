@@ -717,6 +717,12 @@ export async function cardMonthUsage(companyId, cardId, month) {
 }
 
 /** Fuel Manage main page: the fleet cards the signed-in person drives, with this month's quota / use and the latest purchases; null before migration 20261210. */
+/** My fleet cards of every company (with company_id / company_name); null before migration 20270126. */
+export async function myFleetCardsAll() {
+  const { data, error } = await supabase.rpc('machinery_my_fleet_cards_all')
+  if (error) return null
+  return data || []
+}
 export async function myFleetCards(companyId) {
   const { data, error } = await supabase.rpc('machinery_my_fleet_cards', { p_company: companyId })
   if (error) return null

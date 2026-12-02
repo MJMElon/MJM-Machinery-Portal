@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Card } from '../ui.jsx'
-import { fleetCardsOverview, myFleetCards } from '../../lib/diesel.js'
+import { fleetCardsOverview, myFleetCards, myFleetCardsAll } from '../../lib/diesel.js'
+import { useCompany } from '../../lib/CompanyContext.jsx'
 import { day, money, monthLabel, num } from '../../lib/format.js'
 
 // Fuel Manage main page → My fleet card: for each fleet card the signed-in
@@ -20,7 +21,8 @@ export function MyFleetCards({ company, admin = false }) {
     ;(admin ? fleetCardsOverview(company.id) : Promise.resolve(null)).then((o) => {
       if (!live) return
       if (o) return setAll(o)
-      myFleetCards(company.id).then((c) => live && setCards(c))
+      // my cards of every company (older database: this company only)
+      myFleetCardsAll().then((c) => (c ? live && setCards(c) : myFleetCards(company.id).then((x) => live && setCards(x))))
     })
     return () => {
       live = false
@@ -28,15 +30,31 @@ export function MyFleetCards({ company, admin = false }) {
   }, [company.id, admin])
 
   if (all) return <FleetCardsOverview company={company} cards={all} />
+  return <MyCards company={company} cards={cards} />
+}
+
+// The driver's own cards, of every company: the company's full name above the reg no.;
+// a card of another company has a button to switch there (its fuel is claimed there).
+function MyCards({ company, cards }) {
+  const { companies, select } = useCompany()
   if (!cards) return null // loading, or the database function is not there yet
   if (!cards.length)
-    return <p className="mx-auto mb-3 max-w-3xl text-center text-xs text-slate-400">You are not a driver on any fleet card in {company.name}.</p>
+    return <p className="mx-auto mb-3 max-w-3xl text-center text-xs text-slate-400">You are not a driver on any fleet card.</p>
 
   return (
     <div className="mx-auto mb-3 max-w-3xl space-y-3">
       {cards.map((c) => (
         <Card key={c.id} className="overflow-hidden">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-slate-100 px-4 py-2.5">
+            {/* the card's company, full name, above */}
+            <p className="w-full text-xs font-semibold uppercase tracking-wide text-slate-500">
+              {c.company_name || company.name}
+              {c.company_id && c.company_id !== company.id && (companies || []).some((x) => x.id === c.company_id) && (
+                <button type="button" onClick={() => select(c.company_id)} className="ml-2 rounded-full bg-brand-light px-2 py-0.5 text-[10px] font-semibold normal-case tracking-normal text-brand-dark hover:bg-brand/20" title="Its fuel is claimed in that company">
+                  Switch to this company to claim
+                </button>
+              )}
+            </p>
             <h3 className="font-semibold text-slate-800">My fleet card</h3>
             {/* vehicle reg no. first, then the fleet card number in grey */}
             {c.vehicle && <span className="font-bold tracking-wide text-brand-dark">{c.vehicle}</span>}
@@ -73,10 +91,6 @@ function FleetCardsOverview({ company, cards }) {
     })
     .sort((a, b) => (b.pct ?? -1) - (a.pct ?? -1) || b.used - a.used || String(a.vehicle || a.card_no).localeCompare(String(b.vehicle || b.card_no)))
   const month = rows[0]?.month
-  const usedAll = rows.reduce((t, c) => t + c.used, 0)
-  const quotaAll = rows.reduce((t, c) => t + (c.quota || 0), 0)
-  const rmAll = rows.reduce((t, c) => t + Number(c.used_amount || 0), 0)
-  const over = rows.filter((c) => c.pct != null && c.pct > 100).length
 
   return (
     <Card className="mx-auto mb-3 max-w-3xl overflow-hidden">
@@ -84,11 +98,6 @@ function FleetCardsOverview({ company, cards }) {
         <h3 className="font-semibold text-slate-800">
           Fleet card usage <span className="font-normal text-slate-500">· {month ? monthLabel(month) : company.name}</span>
         </h3>
-        <p className="text-xs text-slate-600">
-          {rows.length} card{rows.length === 1 ? '' : 's'} · <b className="tabular-nums text-slate-800">{num(usedAll, 2)} L</b>
-          {quotaAll > 0 && <> of {num(quotaAll, 0)} L</>} · <b className="tabular-nums text-slate-800">{money(rmAll)}</b>
-          {over > 0 && <span className="font-semibold text-red-600"> · {over} over the quota</span>}
-        </p>
       </div>
       {rows.length === 0 ? (
         <p className="px-4 py-8 text-center text-sm text-slate-400">No fleet card in use in {company.name} yet.</p>
@@ -102,6 +111,7 @@ function FleetCardsOverview({ company, cards }) {
             return (
               <div key={c.id} className={`rounded-xl border bg-white ${shown ? 'border-brand' : 'border-slate-200'}`}>
                 <button type="button" onClick={() => setOpen(shown ? null : c.id)} aria-expanded={shown} className="block w-full rounded-xl px-3 py-2.5 text-left hover:bg-slate-50/70" title={shown ? 'Hide the purchases' : 'Show the latest purchases'}>
+                  <span className="block truncate text-[10px] font-semibold uppercase tracking-wide text-slate-400">{company.name}</span>
                   <span className="flex flex-wrap items-baseline gap-x-2">
                     <span className="font-bold tracking-wide text-brand-dark">{c.vehicle || c.card_no}</span>
                     {c.vehicle && <span className="text-xs text-slate-500">{c.card_no}</span>}
