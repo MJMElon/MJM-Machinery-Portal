@@ -405,19 +405,17 @@ export function FleetCardInUse({ company, access, card, vehicles, people, ledger
                           Not in company
                         </span>
                       )}
-                      {/* the first driver is the main driver; any other can be made main */}
-                      {i === 0 ? (
-                        <span className="shrink-0 rounded bg-brand/10 px-1.5 py-0.5 text-[11px] font-semibold text-brand-dark">★ Main driver</span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setDrivers((d) => [uid, ...d.filter((x) => x !== uid)])}
-                          className="shrink-0 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-600 hover:border-brand hover:text-brand-dark"
-                          title="Make this person the main driver"
-                        >
-                          ☆ Set as main
-                        </button>
-                      )}
+                      {/* star: filled on the main driver (first); click another's star to make them main */}
+                      {i === 0 && <span className="shrink-0 text-xs font-semibold text-amber-600">Main driver</span>}
+                      <button
+                        type="button"
+                        onClick={() => i !== 0 && setDrivers((d) => [uid, ...d.filter((x) => x !== uid)])}
+                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-lg leading-none ${i === 0 ? 'cursor-default text-amber-500' : 'text-slate-300 hover:bg-amber-50 hover:text-amber-500'}`}
+                        aria-label={i === 0 ? 'Main driver' : `Make ${nameOf(uid)} the main driver`}
+                        title={i === 0 ? 'Main driver' : 'Make main driver'}
+                      >
+                        {i === 0 ? '★' : '☆'}
+                      </button>
                       <button
                         type="button"
                         onClick={() => setDrivers((d) => d.filter((x) => x !== uid))}
