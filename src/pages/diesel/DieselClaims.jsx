@@ -241,7 +241,7 @@ export default function DieselClaims() {
     }
   }
 
-  const canEdit = (c) => ['pending', 'draft'].includes(c.status) && c.claimant_id === user.id && access.can('claims', 'edit')
+  const canEdit = (c) => ['pending', 'draft', 'recorded'].includes(c.status) && c.claimant_id === user.id && access.can('claims', 'edit')
   // Approved (pending for reimbursement) and paid claims are never deleted, not even by a super admin
   const canDelete = (c) =>
     !['approved', 'paid'].includes(c.status) &&

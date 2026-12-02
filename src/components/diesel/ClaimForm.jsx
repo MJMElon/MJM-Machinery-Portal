@@ -283,7 +283,7 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
   // status: 'draft' (Save as draft) or 'pending' (Submit). A pending claim being edited stays pending.
   async function save(e, status = 'pending') {
     e?.preventDefault?.()
-    const asDraft = status === 'draft' && (!claim || claim.status === 'draft')
+    const asDraft = status === 'draft' && draftable
     if (!(asDraft ? draftValid : valid) || busy) return
     setBusy(true)
     setError('')
@@ -313,9 +313,9 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
             pump_price: Number(l.pump_price) > 0 ? l.pump_price : ''
           })
       }
-      const wasDraft = claim?.status === 'draft'
-      const next = claim && !wasDraft ? undefined : status // only a new claim or a draft changes status here
-      const header = { submitted_on: submittedOn, notes: claim?.notes || '', status: next }
+      const wasDraft = draftable // new, draft or recorded
+      const next = claim && !wasDraft ? undefined : status // only a new claim, a draft or a recorded claim changes status here
+      const header = { submitted_on: submittedOn, notes: claim?.notes || '', status: next, from: claim?.status }
       const id = claim ? (await updateClaimWithLines(claim.id, header, prepared), claim.id) : await createClaimWithLines(company.id, user.id, header, prepared)
       if ((!claim || wasDraft) && status === 'pending') notifyClaim(id) // email the approvers about the submitted claim
       onSaved(id)
@@ -326,8 +326,10 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
     }
   }
 
-  // New claim or a draft: Save as draft / Submit claim. A pending claim: Save changes.
-  const draftable = !claim || claim.status === 'draft'
+  // New claim, a draft or a recorded claim: Save as draft / Submit claim. A pending claim: Save changes.
+  // A recorded claim (fleet card only) or one edited after it: submitting sends it for approval.
+  const draftable = !claim || ['draft', 'recorded'].includes(claim.status)
+  const reapprove = claim && (claim.status === 'recorded' || claim.resubmitted)
   const buttons = (
     <div className="flex justify-end gap-2">
       <Button type="button" variant="secondary" onClick={onCancel}>
@@ -339,7 +341,7 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
         </Button>
       )}
       <Button type="submit" disabled={busy || !valid || reading}>
-        {busy ? 'Saving…' : reading ? 'Reading receipts…' : draftable ? 'Submit claim' : 'Save changes'}
+        {busy ? 'Saving…' : reading ? 'Reading receipts…' : draftable ? (reapprove ? 'Resubmit for approval' : 'Submit claim') : 'Save changes'}
       </Button>
     </div>
   )
@@ -350,6 +352,11 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
   return (
     <form onSubmit={save} className="space-y-4">
       {error && <p className="rounded-lg bg-red-100 p-2.5 text-sm text-red-700">{error}</p>}
+      {reapprove && (
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          This claim was already recorded. After you change it, <b>Resubmit for approval</b> sends it to your approver again. You can also save it as a draft first.
+        </p>
+      )}
       {buttons}
       {topup && (
         <p className={`rounded-xl px-4 py-2.5 text-sm ${topupOk ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-900'}`}>

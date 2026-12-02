@@ -95,7 +95,8 @@ export default function ClaimView() {
   const own = claim?.claimant_id === user.id
   // An approver / accountant looking at someone else's claim sees only what is paid back
   // (cash receipts and fleet card reloads); fleet card fill-ups need no approval.
-  const shownLines = own ? lines : lines.filter(payableLine)
+  // A resubmitted fleet card claim (edited after Recorded) is approved as a whole: all rows shown.
+  const shownLines = own || claim?.resubmitted ? lines : lines.filter(payableLine)
   const hiddenFills = lines.length - shownLines.length
   const { companies } = useCompany()
   const billName = (id) => {
@@ -114,7 +115,7 @@ export default function ClaimView() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, claim, params])
-  const canEdit = claim && own && ['pending', 'draft'].includes(claim.status) && access.can('claims', 'edit')
+  const canEdit = claim && own && ['pending', 'draft', 'recorded'].includes(claim.status) && access.can('claims', 'edit')
   const canDelete = claim && own && ['pending', 'draft'].includes(claim.status) && access.can('claims', 'delete')
   const canSubmit = claim && own && claim.status === 'draft' && access.can('claims', 'edit')
   // Approve / reject: an approver named for this claimant. Mark paid: an
@@ -414,7 +415,7 @@ export default function ClaimView() {
                 </tfoot>
               </table>
             </div>
-            {(claim.notes || claim.reviewed_at || payable === 0 || hiddenFills > 0) && (
+            {(claim.notes || claim.reviewed_at || payable === 0 || hiddenFills > 0 || claim.resubmitted) && (
               <div className="space-y-1 px-4 py-3 text-sm text-slate-600">
                 {claim.notes && <p>Notes: {claim.notes}</p>}
                 {claim.reviewed_at && (
@@ -429,6 +430,9 @@ export default function ClaimView() {
                   </p>
                 )}
                 {payable === 0 && <Badge>Nothing to pay back — fleet card only</Badge>}
+                {claim.resubmitted && (
+                  <p className="text-xs text-amber-700">Edited and resubmitted after it was recorded: it needs approval again{payable === 0 ? '; once approved it is Recorded (nothing to pay)' : ''}.</p>
+                )}
               </div>
             )}
           </Card>

@@ -260,7 +260,7 @@ export default function ClaimReview() {
           <ClaimsTable
             mode={tab}
             rows={rows}
-            linesOf={(id) => linesOf(id).filter(payableLine)}
+            linesOf={(id) => (claims.find((c) => c.id === id)?.resubmitted ? linesOf(id) : linesOf(id).filter(payableLine))}
             nameOf={nameOf}
             claimNo={noOf}
             payableOf={payableOf}

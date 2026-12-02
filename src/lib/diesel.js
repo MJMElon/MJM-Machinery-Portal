@@ -333,6 +333,8 @@ export async function createClaimWithLines(companyId, userId, header, lines) {
 
 /** Update a pending / draft claim's header and replace its lines; header.status ('draft' / 'pending') changes it after. */
 export async function updateClaimWithLines(claimId, header, lines) {
+  // a Recorded claim (fleet card only) goes back to Draft to be edited; submitted again it needs approval
+  if (header.from === 'recorded') await setClaimStatus(claimId, 'draft')
   const { error } = await supabase
     .from(DIESEL.claims)
     .update({ submitted_on: header.submitted_on, fill_date: header.submitted_on, notes: header.notes || null })
