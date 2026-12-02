@@ -7,8 +7,8 @@ import { FleetCardTile } from '../../components/diesel/FleetCardTile.jsx'
 import { Empty, ErrorBox, Loading } from '../../components/diesel/shared.jsx'
 import { NewTopupModal } from '../../components/diesel/TopupRequests.jsx'
 import { TopupListModal } from '../../components/diesel/TopupList.jsx'
-import { CARD_CHECKLIST, autoTopupCheck, cardBalances, cardLedger, checklistDone, isSubsidyApp, subsidyComplete, subsidyNextStep, listCardData, listCompanyNamedDrivers, listPeople, listVehicles, moveCardDriver, personLabel } from '../../lib/diesel.js'
-import { thisMonth } from '../../lib/format.js'
+import { CARD_CHECKLIST, autoTopupCheck, cardBalances, cardLedger, checklistDone, isSubsidyApp, subsidyComplete, listCardData, listCompanyNamedDrivers, listFuelEstimates, listPeople, listVehicles, moveCardDriver, personLabel, saveCard, saveFuelEstimate } from '../../lib/diesel.js'
+import { num, thisMonth, today } from '../../lib/format.js'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 
 // Fleet Card Manage (tabs Active / Inactive: inactive and cancelled cards are
@@ -22,6 +22,12 @@ import { useCompany } from '../../lib/CompanyContext.jsx'
 // Under each card: its drivers (main driver first, name-only drivers marked).
 // A driver can be dragged onto another card of the same company: they move
 // from one card to the other (saved at once).
+// Beside each driver: their estimated monthly usage in litres (a planning
+// figure, typed here; it stays with the driver when they change card), and
+// under the card the total against the card's monthly quota — to see which
+// driver fits on which card (migration 20270127).
+// Below the cards: Diesel subsidy application — every card being applied
+// for, a column per step with a tick; a tick is changed right there.
 // Procurement (Fuel Manage role) also gets "Consolidate": the fleet cards of
 // every company of the same business on one page, a column per company and
 // in it a column per card (the card on top, its drivers below), each card
@@ -37,14 +43,16 @@ const readFlag = () => {
 }
 
 async function loadCompany(co) {
-  const [d, v, lg, pp, nd] = await Promise.all([
+  const [d, v, lg, pp, nd, est] = await Promise.all([
     listCardData(co.id, thisMonth() + '-01').catch(() => ({ cards: [], usage: [] })),
     listVehicles(co.id).catch(() => []),
     cardLedger(co.id).catch(() => null),
     listPeople(co.id).catch(() => []),
-    listCompanyNamedDrivers(co.id)
+    listCompanyNamedDrivers(co.id),
+    listFuelEstimates(co.id).catch(() => null)
   ])
-  return { company: co, cards: d.cards, usage: d.usage, vehicles: v, ledger: lg, people: pp, named: nd }
+  // estimates: { driver key: litres a month }; null before migration 20270127 (no boxes then)
+  return { company: co, cards: d.cards, usage: d.usage, vehicles: v, ledger: lg, people: pp, named: nd, estimates: est }
 }
 
 export default function FleetCardManage() {
@@ -135,6 +143,45 @@ export default function FleetCardManage() {
     }
   }
 
+  // A driver's estimated monthly usage (litres): on the page at once, saved behind
+  async function setEstimate(g, key, value) {
+    const n = value === '' ? null : Number(value)
+    if (n != null && !(n >= 0)) return
+    if ((g.estimates?.[key] ?? null) === n) return
+    setGroups((gs) =>
+      gs.map((x) => {
+        if (x.company.id !== g.company.id) return x
+        const next = { ...(x.estimates || {}) }
+        if (n == null) delete next[key]
+        else next[key] = n
+        return { ...x, estimates: next }
+      })
+    )
+    try {
+      await saveFuelEstimate(g.company.id, key, n)
+      setError('')
+    } catch (e) {
+      setError(e.message)
+      await load()
+    }
+  }
+
+  // A step of a card's subsidy application ticked / unticked in the box below: saved at once
+  async function setStep(g, card, key, done) {
+    const cl = card.checklist || {}
+    const checklist = { ...cl, [key]: { ...(cl[key] || {}), done, date: done ? cl[key]?.date || today() : '' } }
+    // a tested card is in use: Applying → Active (as on the application page)
+    const patch = { checklist, ...(card.status === 'application' && checklist.card_tested?.done ? { status: 'active' } : {}) }
+    setGroups((gs) => gs.map((x) => (x.company.id === g.company.id ? { ...x, cards: x.cards.map((c) => (c.id === card.id ? { ...c, ...patch } : c)) } : x)))
+    try {
+      await saveCard(g.company.id, { id: card.id, ...patch })
+      setError('')
+    } catch (e) {
+      setError(e.message)
+      await load()
+    }
+  }
+
   // One card: the picture, and its drivers below (drag them to another card)
   const column = (g, own, c, vById, balance, usedLitres) => {
     const person = new Map(g.people.map((p) => [p.user_id, p]))
@@ -142,6 +189,34 @@ export default function FleetCardManage() {
     const named = (g.named || []).filter((n) => n.card_id === c.id)
     const canDrop = drag && drag.co === g.company.id && drag.from.id !== c.id
     const canDrag = !moving && (own ? access.can('cards', 'edit') : showAll)
+    // estimated monthly usage: one box per driver, the total under the card
+    const est = g.estimates
+    const canEst = own ? access.can('cards', 'edit') : showAll
+    const keys = [...ids, ...named.map((n) => `named:${n.id}`)]
+    const estTotal = est ? keys.reduce((t, k) => t + (est[k] || 0), 0) : 0
+    const estAny = est ? keys.some((k) => est[k] != null) : false
+    const quota = c.subsidy_litres != null ? Number(c.subsidy_litres) : null
+    const estBox = (key, who) =>
+      est ? (
+        canEst ? (
+          <input
+            key={`${key}:${est[key] ?? ''}`}
+            type="number"
+            min="0"
+            step="1"
+            inputMode="decimal"
+            defaultValue={est[key] ?? ''}
+            onBlur={(e) => setEstimate(g, key, e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            placeholder="L"
+            title={`Estimated monthly usage of ${who} (litres)`}
+            aria-label={`Estimated monthly usage of ${who} in litres`}
+            className="h-6 w-12 shrink-0 rounded border border-slate-200 bg-white px-1 text-right text-[11px] tabular-nums text-slate-800 focus:border-brand focus:outline-none"
+          />
+        ) : (
+          est[key] != null && <span className="shrink-0 tabular-nums text-slate-500">{num(est[key], 0)} L</span>
+        )
+      ) : null
     return (
       <div
         key={c.id}
@@ -173,34 +248,50 @@ export default function FleetCardManage() {
             return (
               <li
                 key={uid}
-                draggable={canDrag}
-                onDragStart={(e) => {
-                  e.dataTransfer.effectAllowed = 'move'
-                  e.dataTransfer.setData('text/plain', uid)
-                  setDrag({ uid, from: c, co: g.company.id })
-                }}
-                onDragEnd={() => {
-                  setDrag(null)
-                  setOver(null)
-                }}
-                className={`flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[11px] text-slate-700 ${canDrag ? 'cursor-grab active:cursor-grabbing hover:border-brand/50' : ''} ${
+                className={`flex items-center gap-1 rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[11px] text-slate-700 ${canDrag ? 'hover:border-brand/50' : ''} ${
                   drag?.uid === uid && drag?.from.id === c.id ? 'opacity-40' : ''
                 }`}
-                title={canDrag ? 'Drag to another fleet card to move this driver' : undefined}
               >
-                {canDrag && <span className="shrink-0 text-slate-300" aria-hidden="true">⠿</span>}
-                <span className="min-w-0 flex-1 truncate">{p ? personLabel(p) : 'Unknown user'}</span>
-                {i === 0 && <span className="shrink-0 text-amber-500" title="Main driver">★</span>}
+                {/* the name is what is dragged (the litres box beside it stays a normal box to type in) */}
+                <span
+                  draggable={canDrag}
+                  onDragStart={(e) => {
+                    e.dataTransfer.effectAllowed = 'move'
+                    e.dataTransfer.setData('text/plain', uid)
+                    setDrag({ uid, from: c, co: g.company.id })
+                  }}
+                  onDragEnd={() => {
+                    setDrag(null)
+                    setOver(null)
+                  }}
+                  className={`flex min-w-0 flex-1 items-center gap-1.5 ${canDrag ? 'cursor-grab active:cursor-grabbing' : ''}`}
+                  title={canDrag ? 'Drag to another fleet card to move this driver' : undefined}
+                >
+                  {canDrag && <span className="shrink-0 text-slate-300" aria-hidden="true">⠿</span>}
+                  <span className="min-w-0 flex-1 truncate">{p ? personLabel(p) : 'Unknown user'}</span>
+                  {i === 0 && <span className="shrink-0 text-amber-500" title="Main driver">★</span>}
+                </span>
+                {estBox(uid, p ? personLabel(p) : 'this driver')}
               </li>
             )
           })}
           {named.map((n) => (
-            <li key={n.id} className="flex items-center gap-1.5 rounded-md border border-amber-100 bg-amber-50/60 px-1.5 py-1 text-[11px] text-slate-700" title="Name only (no account yet)">
+            <li key={n.id} className="flex items-center gap-1 rounded-md border border-amber-100 bg-amber-50/60 px-1.5 py-1 text-[11px] text-slate-700" title="Name only (no account yet)">
               <span className="min-w-0 flex-1 truncate">{n.name}</span>
               <span className="shrink-0 text-[9px] font-semibold uppercase text-amber-700">Name</span>
+              {estBox(`named:${n.id}`, n.name)}
             </li>
           ))}
         </ul>
+        {/* the drivers' estimates summed up, against the card's monthly quota */}
+        {est && keys.length > 0 && (canEst || estAny) && (
+          <p className="mt-1 flex items-baseline justify-between gap-2 border-t border-slate-200 px-2 pt-1 text-[11px]" title="Estimated monthly usage of this card's drivers, added up">
+            <span className="font-semibold text-slate-600">Est. / month</span>
+            <span className={`tabular-nums ${quota != null && estTotal > quota ? 'font-bold text-red-600' : 'font-semibold text-slate-800'}`}>
+              {num(estTotal, 0)} L{quota != null && <span className="font-normal text-slate-500"> / {num(quota, 0)} L</span>}
+            </span>
+          </p>
+        )}
       </div>
     )
   }
@@ -357,28 +448,39 @@ export default function FleetCardManage() {
       </Card>
 
       {/* Diesel subsidy application: summary of every card being applied for; the page has the details */}
-      {!loading && <SubsidyBox groups={groups} showAll={showAll} />}
+      {!loading && <SubsidyBox groups={groups} showAll={showAll} canEdit={(g) => (g.company.id === company.id ? access.can('cards', 'edit') : showAll)} onStep={setStep} />}
     </div>
   )
 }
 
-function SubsidyBox({ groups, showAll }) {
+// Short column titles for the steps of a subsidy application (the full name is the tooltip)
+const STEP_TITLE = {
+  vehicle_sticker: 'Vehicle sticker',
+  puspakom: 'Puspakom test',
+  insurance: 'Convert insurance',
+  road_tax: 'Renew road tax',
+  subsidy_apply: 'Subsidy application',
+  subsidy_awarded: 'Awarded subsidy',
+  card_apply: 'Apply fleet card',
+  card_tested: 'Tested fleet card',
+  medical: 'Medical check',
+  gdl: 'GDL course'
+}
+const STEP_GROUPS = [...new Set(CARD_CHECKLIST.map((i) => i.group))]
+
+// Every fleet card being applied for (not completed yet): a row per card, a column per
+// step with a tick. Click a tick to mark the step done / not done (saved at once).
+function SubsidyBox({ groups, showAll, canEdit, onStep }) {
   const navigate = useNavigate()
   const apps = groups.flatMap((g) => {
     const vById = new Map(g.vehicles.map((v) => [v.id, v]))
-    return g.cards.filter(isSubsidyApp).map((card) => ({ card, company: g.company, vehicle: vById.get(card.vehicle_id) }))
+    return g.cards.filter(isSubsidyApp).map((card) => ({ g, card, company: g.company, vehicle: vById.get(card.vehicle_id) }))
   })
   const open = apps.filter((a) => !subsidyComplete(a.card)).sort((a, b) => checklistDone(a.card) - checklistDone(b.card))
-  const done = apps.length - open.length
   return (
     <Card className="p-4 sm:p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 className="font-semibold text-slate-800">Diesel subsidy application</h3>
-          <p className="text-xs text-slate-500">
-            {apps.length} application{apps.length === 1 ? '' : 's'} · <span className="text-amber-700">{open.length} in progress</span> · <span className="text-emerald-700">{done} completed</span>
-          </p>
-        </div>
+        <h3 className="font-semibold text-slate-800">Diesel subsidy application</h3>
         <Button variant="secondary" onClick={() => navigate('/diesel/cards/subsidy')}>
           Diesel subsidy application →
         </Button>
@@ -386,30 +488,78 @@ function SubsidyBox({ groups, showAll }) {
       {open.length === 0 ? (
         <p className="text-sm text-slate-400">{apps.length ? 'Every application is completed.' : 'No application yet.'}</p>
       ) : (
-        <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
-          {open.slice(0, 6).map((a) => {
-            const n = checklistDone(a.card)
-            const next = subsidyNextStep(a.card)
-            return (
-              <li key={a.card.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 text-sm">
-                <span className="min-w-[9rem] font-semibold text-slate-800">
-                  {showAll && <span className="mr-1 rounded bg-slate-100 px-1 text-[10px] font-bold text-slate-600">{shortName(a.company)}</span>}
-                  {a.vehicle ? a.vehicle.reg_no || a.vehicle.name : 'No vehicle'}
-                </span>
-                <span className="flex w-40 items-center gap-2">
-                  <span className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
-                    <span className="block h-full rounded-full bg-brand" style={{ width: `${(n / CARD_CHECKLIST.length) * 100}%` }} />
-                  </span>
-                  <span className="text-xs tabular-nums text-slate-600">
-                    {n}/{CARD_CHECKLIST.length}
-                  </span>
-                </span>
-                <span className="min-w-0 flex-1 truncate text-xs text-slate-500">Next: {next?.label}</span>
-              </li>
-            )
-          })}
-          {open.length > 6 && <li className="px-3 py-2 text-xs text-slate-500">and {open.length - 6} more…</li>}
-        </ul>
+        <div className="overflow-x-auto rounded-xl border border-slate-200">
+          <table className="w-full min-w-[900px] text-sm">
+            <thead>
+              <tr className="bg-slate-50 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                <th rowSpan={2} className="border-b border-slate-200 px-3 py-2 text-left align-bottom text-xs">
+                  Vehicle
+                </th>
+                {STEP_GROUPS.map((gr) => (
+                  <th key={gr} colSpan={CARD_CHECKLIST.filter((i) => i.group === gr).length} className="border-b border-l border-slate-200 px-2 py-1 text-center">
+                    {gr}
+                  </th>
+                ))}
+                <th rowSpan={2} className="border-b border-l border-slate-200 px-3 py-2 text-center align-bottom text-xs">
+                  Done
+                </th>
+              </tr>
+              <tr className="bg-slate-50 text-[10px] font-semibold leading-tight text-slate-600">
+                {CARD_CHECKLIST.map((i) => (
+                  <th key={i.key} className="w-[76px] border-b border-l border-slate-200 px-1 py-1.5 text-center align-bottom font-semibold normal-case" title={i.label}>
+                    {STEP_TITLE[i.key] || i.label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {open.map((a) => {
+                const n = checklistDone(a.card)
+                const edit = canEdit(a.g)
+                return (
+                  <tr key={a.card.id} className="hover:bg-slate-50/60">
+                    <td className="whitespace-nowrap px-3 py-2 font-semibold text-slate-800">
+                      {showAll && <span className="mr-1 rounded bg-slate-100 px-1 text-[10px] font-bold text-slate-600">{shortName(a.company)}</span>}
+                      {a.vehicle ? a.vehicle.reg_no || a.vehicle.name : 'No vehicle'}
+                    </td>
+                    {CARD_CHECKLIST.map((i) => {
+                      const it = a.card.checklist?.[i.key] || {}
+                      const mark = (
+                        <span className={`mx-auto flex h-6 w-6 items-center justify-center rounded-full border-2 ${it.done ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 bg-white text-transparent'}`}>
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M5 12.5l4.5 4.5L19 7.5" />
+                          </svg>
+                        </span>
+                      )
+                      const tip = `${i.label}: ${it.done ? `done${it.date ? ` on ${it.date}` : ''}` : 'not done'}`
+                      return (
+                        <td key={i.key} className={`border-l border-slate-100 px-1 py-1.5 text-center ${it.done ? 'bg-emerald-50/50' : ''}`}>
+                          {edit ? (
+                            <button
+                              type="button"
+                              onClick={() => onStep(a.g, a.card, i.key, !it.done)}
+                              className="rounded-full p-0.5 hover:ring-2 hover:ring-brand/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                              title={`${tip}. Click to mark it ${it.done ? 'not done' : 'done'}.`}
+                              aria-label={`${a.vehicle ? a.vehicle.reg_no || a.vehicle.name : 'Card'}: ${i.label}`}
+                              aria-pressed={Boolean(it.done)}
+                            >
+                              {mark}
+                            </button>
+                          ) : (
+                            <span title={tip}>{mark}</span>
+                          )}
+                        </td>
+                      )
+                    })}
+                    <td className="whitespace-nowrap border-l border-slate-100 px-3 py-2 text-center text-xs font-semibold tabular-nums text-slate-700">
+                      {n}/{CARD_CHECKLIST.length}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
     </Card>
   )
