@@ -18,7 +18,7 @@ export default function DieselHome() {
   const modules = DIESEL_MODULES.filter((m) => m.need(access)).map(fuelWindow)
   return (
     <div>
-      <MyFleetCards company={company} admin={Boolean(access.fuelAdmin)} />
+      <MyFleetCards company={company} />
       <TaskBar company={company} access={access} />
       <ModuleList modules={modules} orderKey="fuel-list" columns={2} />
     </div>
