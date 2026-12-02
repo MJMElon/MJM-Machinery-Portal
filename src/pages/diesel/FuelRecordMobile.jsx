@@ -11,21 +11,18 @@ import { day, num, sum, today } from '../../lib/format.js'
 import { useT } from '../worker/prefs.jsx'
 
 // Diesel Usage Record in Worker CMMS (/app/fuel), for site workers. The
-// module opens straight on the camera; three photos, in any order:
-//   qr     the machine's QR label — read live, the photo is taken by itself
-//   zero   the pump meter showing 0000 before filling
-//   after  the pump meter after filling (the litres)
-// Each is checked as it is taken (QR found and a machine of this company,
-// meter at 0000, litres readable). Then the record: plate and litres (both
-// changeable), date, time and recorder (fixed), the three photos (tap one to
-// take it again), and Submit. Entries land in Estate Fuel Record with the
-// three photos attached.
+// module opens straight on the camera. The recorder takes three photos in any
+// order and the system works out which is which:
+//   qr     a photo with the machine's QR label (also caught live, by itself)
+//   zero   a photo of the pump meter showing 0000
+//   after  a photo of the pump meter with the litres
+// Each is checked as it is taken (QR is a machine of this company, a meter
+// that should be 0000 is 0000, the litres are readable). Then the record:
+// plate and litres (both changeable), date, time and recorder (fixed), the
+// three photos (tap one to take it again), and Submit. Entries land in
+// Estate Fuel Record with the three photos attached.
 const SLOTS = ['qr', 'zero', 'after']
-const PROMPT = {
-  qr: 'Point at the machine’s QR code',
-  zero: 'Photo of the meter showing 0000',
-  after: 'Photo of the meter after filling'
-}
+const NEED = { qr: 'QR code', zero: 'Meter 0000', after: 'Meter litres' }
 const SHORT = { qr: 'QR code', zero: '0000', after: 'After' }
 const SCAN_MS = 350
 // After this many failed tries on one photo, a way round is offered (the worker is never stuck).
@@ -52,8 +49,7 @@ export default function FuelRecordMobile() {
   const [error, setError] = useState('')
   const [shots, setShots] = useState({}) // slot → { file, url, value?, unchecked? } ; qr also { machineId }
   const shotsRef = useRef({}) // the same, for callbacks of the live camera
-  const [active, setActive] = useState('qr')
-  const [fails, setFails] = useState({ qr: 0, zero: 0, after: 0 })
+  const [fails, setFails] = useState(0) // photos in a row that could not be read
   const [message, setMessage] = useState(null) // { tone: 'error' | 'ok', text }
   const [checking, setChecking] = useState(false)
   const [review, setReview] = useState(false)
@@ -94,20 +90,28 @@ export default function FuelRecordMobile() {
     const next = { ...prev, [slot]: shot }
     shotsRef.current = next
     setShots(next)
-    const missing = firstMissing(next)
-    if (missing) setActive(missing)
-    else {
+    if (!firstMissing(next)) {
       // All three: the record, with what was read
       setMachineId(next.qr?.machineId || '')
       setLitres(next.after?.value != null ? String(next.after.value) : '')
       setReview(true)
     }
-    setFails((f) => ({ ...f, [slot]: 0 }))
+    setFails(0)
     if (navigator.vibrate) navigator.vibrate(80)
   }
-  const fail = (slot, text) => {
-    setFails((f) => ({ ...f, [slot]: f[slot] + 1 }))
+  const fail = (text, unreadable) => {
+    if (unreadable) setFails((n) => n + 1)
     setMessage({ tone: 'error', text })
+  }
+  // Take a photo out of the set (tap its picture) to take it again.
+  function dropShot(slot) {
+    const prev = shotsRef.current
+    if (prev[slot]?.url) URL.revokeObjectURL(prev[slot].url)
+    const next = { ...prev }
+    delete next[slot]
+    shotsRef.current = next
+    setShots(next)
+    setMessage(null)
   }
 
   /** A QR text seen (live or in a photo): the machine, or why not. */
@@ -118,34 +122,40 @@ export default function FuelRecordMobile() {
     return { machine: m }
   }
 
-  /** A photo for the slot in hand: check it, then keep it or say what is wrong. */
-  async function takeFor(slot, file, source) {
+  /**
+   * A photo, whatever it shows: a QR label → the machine; a meter at 0000 →
+   * the 0000 photo; a meter with litres → the litres photo. Kept, or the
+   * reason it is not.
+   */
+  async function takePhoto(file, source) {
     setMessage(null)
     setChecking(true)
     try {
-      if (slot === 'qr') {
-        const text = await readQrFrom(source)
-        if (!text) return fail('qr', t('QR not clear — please take it again.'))
+      const have = shotsRef.current
+      const text = await readQrFrom(source)
+      if (text) {
         const r = qrMachine(text)
-        if (r.error) return fail('qr', r.error)
+        if (r.error) return fail(r.error)
         setShot('qr', { file, url: URL.createObjectURL(file), machineId: r.machine.id })
-        return setMessage({ tone: 'ok', text: vehicleLabel(r.machine) })
+        return setMessage({ tone: 'ok', text: `✓ ${vehicleLabel(r.machine)}` })
       }
       const { litres: value } = await readMeterPhoto(file, { allowZero: true })
-      if (slot === 'zero') {
-        if (value == null) return fail('zero', t('Could not read the meter — please take it again.'))
-        if (value !== 0) return fail('zero', t('Meter not reset — it shows {n}, not 0000.', { n: value }))
-        return setShot('zero', { file, url: URL.createObjectURL(file), value: 0 })
+      if (value == null) return fail(have.qr ? t('Could not read the meter — please take it again.') : t('QR or meter not clear — please take it again.'), true)
+      if (value === 0) {
+        setShot('zero', { file, url: URL.createObjectURL(file), value: 0 })
+        return setMessage({ tone: 'ok', text: t('✓ Meter at 0000') })
       }
-      if (value == null) return fail('after', t('Could not read the litres — please take it again.'))
-      if (value === 0) return fail('after', t('The meter still shows 0000. Fill first, then take this photo.'))
+      // A second meter photo with litres while the 0000 photo is still missing: the meter was not reset.
+      if (have.after && !have.zero) return fail(t('Meter not reset — it shows {n}, not 0000.', { n: value }))
       setShot('after', { file, url: URL.createObjectURL(file), value })
+      setMessage({ tone: 'ok', text: t('✓ {n} litres', { n: value }) })
     } finally {
       setChecking(false)
     }
   }
 
-  // A way round after repeated failures: keep the photo unchecked (the office sees it on the record).
+  // A way round after photos that cannot be read: keep the photo as one of the
+  // missing ones, unchecked (the office sees it on the record).
   async function keepUnchecked(slot, file) {
     setMessage(null)
     setShot(slot, { file, url: URL.createObjectURL(file), unchecked: true, value: null, machineId: '' })
@@ -194,8 +204,7 @@ export default function FuelRecordMobile() {
     Object.values(shotsRef.current).forEach((s) => s?.url && URL.revokeObjectURL(s.url))
     shotsRef.current = {}
     setShots({})
-    setActive('qr')
-    setFails({ qr: 0, zero: 0, after: 0 })
+    setFails(0)
     setReview(false)
     setMachineId('')
     setLitres('')
@@ -258,8 +267,7 @@ export default function FuelRecordMobile() {
         busy={busy}
         onRetake={(slot) => {
           setReview(false)
-          setActive(slot)
-          setMessage(null)
+          dropShot(slot)
         }}
         onSubmit={submit}
       />
@@ -268,22 +276,18 @@ export default function FuelRecordMobile() {
   return (
     <Camera
       shots={shots}
-      active={active}
-      setActive={(s) => {
-        setActive(s)
-        setMessage(null)
-      }}
+      onDrop={dropShot}
       fails={fails}
       message={message}
       checking={checking}
-      onPhoto={takeFor}
+      onPhoto={takePhoto}
       onLiveQr={(text, video) => {
         // Seen live while the QR photo is still missing: take it straight away.
         const r = qrMachine(text)
         if (r.error) return setMessage({ tone: 'error', text: r.error })
         grab(video).then((file) => {
           setShot('qr', { file, url: URL.createObjectURL(file), machineId: r.machine.id })
-          setMessage({ tone: 'ok', text: vehicleLabel(r.machine) })
+          setMessage({ tone: 'ok', text: `✓ ${vehicleLabel(r.machine)}` })
         })
       }}
       onKeepUnchecked={keepUnchecked}
@@ -294,12 +298,12 @@ export default function FuelRecordMobile() {
 
 // ---- camera -----------------------------------------------------------------
 
-function Camera({ shots, active, setActive, fails, message, checking, onPhoto, onLiveQr, onKeepUnchecked, onCancel }) {
+function Camera({ shots, onDrop, fails, message, checking, onPhoto, onLiveQr, onKeepUnchecked, onCancel }) {
   const t = useT()
   const video = useRef(null)
   const fileInput = useRef(null)
   const [live, setLive] = useState(null) // null = starting, true = live camera, false = no camera (photo picker instead)
-  const [lastFile, setLastFile] = useState(null) // the last photo of this slot, for "use it anyway"
+  const [lastFile, setLastFile] = useState(null) // the last photo, for "use it anyway"
   const checkingRef = useRef(false)
   checkingRef.current = checking
   const scanning = useRef(false)
@@ -330,8 +334,8 @@ function Camera({ shots, active, setActive, fails, message, checking, onPhoto, o
     }
   }, [])
 
-  // While the QR photo is missing (or being taken again), look for a QR in the live picture.
-  const needQr = !shots.qr || active === 'qr'
+  // While the QR photo is missing, look for a QR in the live picture too.
+  const needQr = !shots.qr
   useEffect(() => {
     if (!live || !needQr) return
     let alive = true
@@ -356,46 +360,50 @@ function Camera({ shots, active, setActive, fails, message, checking, onPhoto, o
     }
   }, [live, needQr]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => setLastFile(null), [active])
-
   async function shoot() {
     if (checking) return
     if (!live) return fileInput.current?.click()
     const file = await grab(video.current)
     setLastFile(file)
-    onPhoto(active, file, video.current)
+    onPhoto(file, video.current)
   }
   async function picked(file) {
     if (!file) return
     setLastFile(file)
     const bmp = await createImageBitmap(file).catch(() => null)
-    onPhoto(active, file, bmp || (await fileImage(file)))
+    onPhoto(file, bmp || (await fileImage(file)))
   }
 
+  const missing = SLOTS.filter((s) => !shots[s])
   return (
     <div className="mx-auto max-w-md space-y-3">
-      {/* The big prompt: what to photograph now */}
+      {/* What is still needed, in any order */}
       <div className="rounded-2xl bg-slate-900 px-4 py-3 text-center text-white">
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">
-          {t('Photo {n} of 3', { n: SLOTS.indexOf(active) + 1 })}
-        </p>
-        <p className="mt-0.5 text-2xl font-extrabold leading-tight">{t(PROMPT[active])}</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">{t('Take 3 photos, any order')}</p>
+        <div className="mt-1.5 flex flex-wrap justify-center gap-2">
+          {SLOTS.map((s) => (
+            <span key={s} className={`rounded-full px-3 py-1 text-lg font-extrabold ${shots[s] ? 'bg-green-600 text-white' : 'bg-white text-slate-900'}`}>
+              {shots[s] ? '✓ ' : ''}
+              {t(NEED[s])}
+            </span>
+          ))}
+        </div>
       </div>
 
-      <div className="relative overflow-hidden rounded-2xl bg-black" style={{ aspectRatio: '3 / 4' }}>
-        <video ref={video} playsInline muted autoPlay className={`h-full w-full object-cover ${live ? '' : 'hidden'}`} />
+      {/* The camera as it is: nothing to line up with */}
+      <div className="relative overflow-hidden rounded-2xl bg-black">
+        <video ref={video} playsInline muted autoPlay className={`block h-auto w-full ${live ? '' : 'hidden'}`} />
         {live === null && (
-          <div className="absolute inset-0 flex items-center justify-center text-white">
+          <div className="flex h-72 items-center justify-center text-white">
             <Spinner className="h-8 w-8" />
           </div>
         )}
         {live === false && (
-          <button type="button" onClick={() => fileInput.current?.click()} className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-white">
+          <button type="button" onClick={() => fileInput.current?.click()} className="flex h-72 w-full flex-col items-center justify-center gap-3 text-white">
             <IconCamera width={56} height={56} />
             <span className="px-6 text-center text-lg font-bold">{t('Tap to open the camera')}</span>
           </button>
         )}
-        {live && active === 'qr' && <div className="pointer-events-none absolute inset-[18%] rounded-3xl border-4 border-white/80" />}
         {checking && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/50 text-white">
             <Spinner className="h-8 w-8" />
@@ -419,11 +427,19 @@ function Camera({ shots, active, setActive, fails, message, checking, onPhoto, o
         <p className={`rounded-2xl p-3 text-center text-lg font-bold ${message.tone === 'ok' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>{message.text}</p>
       )}
 
-      {/* A way round after repeated failures */}
-      {fails[active] >= TRIES && lastFile && !checking && (
-        <button type="button" onClick={() => onKeepUnchecked(active, lastFile)} className="w-full rounded-2xl border-2 border-dashed border-amber-400 bg-amber-50 px-4 py-3 text-base font-semibold text-amber-900">
-          {active === 'qr' ? t('Use this photo and choose the machine by hand') : active === 'zero' ? t('Use this photo anyway (marked unchecked)') : t('Use this photo and type the litres by hand')}
-        </button>
+      {/* A way round after photos that cannot be read: keep the last one as a missing photo */}
+      {fails >= TRIES && lastFile && !checking && missing.length > 0 && (
+        <div className="space-y-2 rounded-2xl border-2 border-dashed border-amber-400 bg-amber-50 p-3">
+          <p className="text-sm font-semibold text-amber-900">{t('Still not read? Keep the last photo as:')}</p>
+          <div className="flex flex-wrap gap-2">
+            {missing.map((s) => (
+              <button key={s} type="button" onClick={() => onKeepUnchecked(s, lastFile)} className="rounded-xl bg-white px-3 py-2 text-base font-semibold text-amber-900 ring-1 ring-amber-300">
+                {t(NEED[s])}
+              </button>
+            ))}
+          </div>
+          <p className="text-xs text-amber-800">{t('It is marked unchecked; you choose the machine or type the litres on the next screen.')}</p>
+        </div>
       )}
 
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
@@ -442,24 +458,26 @@ function Camera({ shots, active, setActive, fails, message, checking, onPhoto, o
         <span />
       </div>
 
-      {/* The three photos: tap one to take (or retake) it */}
+      {/* The photos taken so far: tap one to take it out and take it again */}
       <div className="grid grid-cols-3 gap-2">
-        {SLOTS.map((s, i) => (
+        {SLOTS.map((s) => (
           <button
             key={s}
             type="button"
-            onClick={() => setActive(s)}
-            aria-pressed={active === s}
-            className={`relative h-24 overflow-hidden rounded-2xl border-2 text-sm font-semibold ${active === s ? 'border-brand' : 'border-slate-200'} ${shots[s] ? 'bg-slate-800' : 'bg-white text-slate-500'}`}
+            disabled={!shots[s]}
+            onClick={() => onDrop(s)}
+            title={shots[s] ? t('Tap to take it again') : undefined}
+            className={`relative h-24 overflow-hidden rounded-2xl border-2 text-sm font-semibold ${shots[s] ? 'border-green-600 bg-slate-800' : 'border-dashed border-slate-300 bg-white text-slate-400'}`}
           >
-            {shots[s] ? <img src={shots[s].url} alt="" className="h-full w-full object-cover" /> : <span className="text-2xl font-extrabold text-slate-300">{i + 1}</span>}
-            <span className={`absolute inset-x-0 bottom-0 px-1 py-0.5 text-xs ${shots[s] ? 'bg-black/60 text-white' : 'text-slate-600'}`}>
+            {shots[s] && <img src={shots[s].url} alt="" className="h-full w-full object-cover" />}
+            <span className={`absolute inset-x-0 bottom-0 px-1 py-0.5 text-xs ${shots[s] ? 'bg-black/60 text-white' : ''}`}>
               {shots[s] && !shots[s].unchecked ? '✓ ' : ''}
               {t(SHORT[s])}
             </span>
           </button>
         ))}
       </div>
+      {Object.keys(shots).length > 0 && <p className="text-center text-xs text-slate-500">{t('Tap a photo to take it again.')}</p>}
       <p className="text-center text-xs text-slate-400">
         {t('Meter reader')} v{METER_READER_VERSION}
       </p>
@@ -552,7 +570,8 @@ function Review({ company, user, shots, machines, machineId, setMachineId, litre
         </div>
       </div>
 
-      {message && <p className={`rounded-2xl p-3 text-center text-base font-bold ${message.tone === 'ok' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>{message.text}</p>}
+      {/* Only problems here; the camera's "✓ …" notes stay behind */}
+      {message?.tone === 'error' && <p className="rounded-2xl bg-red-100 p-3 text-center text-base font-bold text-red-800">{message.text}</p>}
 
       <button onClick={onSubmit} disabled={busy} className="h-16 w-full rounded-2xl bg-brand text-xl font-bold text-white active:bg-brand-dark disabled:opacity-50">
         {busy ? t('Sending…') : t('Submit')}
