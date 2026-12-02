@@ -126,9 +126,7 @@ function Tip({ title, sub, rows, style }) {
 /** All drivers in one chart: driver name along the bottom, one bar each. */
 // width: a fixed width (the printout); scaleMax / sumAll: the highest bar and the total of ALL
 // drivers when this chart shows only some of them (the printout puts 10 drivers on a chart).
-function DriversChart({ drivers, metric, year, width, scaleMax, sumAll, part, cardOnly }) {
-  // cardOnly (Fleet Card Vehicle tab): there is no cash, so the legend and the tooltip leave it out
-  const shown = cardOnly ? PARTS.filter((p) => p.key === 'card') : PARTS
+function DriversChart({ drivers, metric, year, width, scaleMax, sumAll, part, onPick }) {
   const [box, liveW] = useWidth(700)
   const boxW = width || liveW
   const [hover, setHover] = useState(null)
@@ -161,7 +159,7 @@ function DriversChart({ drivers, metric, year, width, scaleMax, sumAll, part, ca
           {part && <span className="ml-2 text-xs font-normal text-slate-500">{part}</span>}
         </p>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
-          {shown.map((p) => (
+          {PARTS.map((p) => (
             <span key={p.key} className="inline-flex items-center gap-1.5">
               <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: p.color }} /> {p.label}
             </span>
@@ -187,7 +185,7 @@ function DriversChart({ drivers, metric, year, width, scaleMax, sumAll, part, ca
               const t = total(m)
               const x0 = padL + i * slot
               return (
-                <g key={d.id} tabIndex={0} onMouseEnter={() => point(i)} onTouchStart={() => point(i)} onFocus={() => point(i)} onBlur={() => setHover(null)} style={{ outline: 'none' }}>
+                <g key={d.id} tabIndex={0} onMouseEnter={() => point(i)} onTouchStart={() => point(i)} onFocus={() => point(i)} onBlur={() => setHover(null)} onClick={onPick ? () => onPick(d.id) : undefined} style={{ outline: 'none', cursor: onPick ? 'pointer' : undefined }}>
                   <rect x={x0} y={0} width={slot} height={H} rx="4" fill={hover === i ? '#f1f5f9' : 'transparent'} />
                   <StackBar x={x0 + (slot - barW) / 2} w={barW} y={y} parts={PARTS.map((p) => ({ ...p, v: m[p.key] }))} />
                   {t > 0 && (
@@ -208,7 +206,7 @@ function DriversChart({ drivers, metric, year, width, scaleMax, sumAll, part, ca
             <Tip
               title={h.name}
               sub={h.cars.join(', ') || undefined}
-              rows={[...shown.map((p) => ({ color: p.color, value: metric.fmt(h[metric.key][p.key]), label: p.label })), { head: 'total', value: metric.fmt(total(h[metric.key])) }]}
+              rows={[...PARTS.map((p) => ({ color: p.color, value: metric.fmt(h[metric.key][p.key]), label: p.label })), { head: 'total', value: metric.fmt(total(h[metric.key])) }]}
               // beside the bar; on a narrow screen in the far corner of what is on screen, so it is never cut off
               style={
                 hx - seen.l < seen.w / 2
@@ -232,7 +230,7 @@ function DriversChart({ drivers, metric, year, width, scaleMax, sumAll, part, ca
  * nameOf(driverId | 'none') → name; regOf(vehicleId) → reg no. ('' when unknown);
  * always: driver ids to show even with no fuel in the year (the ticked drivers).
  */
-export default function DriverCharts({ rows, year, nameOf, regOf, always = [], cardOnly = false }) {
+export default function DriverCharts({ rows, year, nameOf, regOf, always = [], onPick }) {
   const drivers = useMemo(() => {
     const by = new Map()
     const get = (id) => {
@@ -264,14 +262,13 @@ export default function DriverCharts({ rows, year, nameOf, regOf, always = [], c
     <>
       <div className={`dash-screen grid gap-3 p-4 ${drivers.length <= 8 ? 'xl:grid-cols-2' : ''}`}>
         {METRICS.map((metric) => (
-          <DriversChart key={metric.key} drivers={drivers} metric={metric} year={year} cardOnly={cardOnly} />
+          <DriversChart key={metric.key} drivers={drivers} metric={metric} year={year} onPick={onPick} />
         ))}
       </div>
       <div className="dash-print hidden" aria-hidden="true">
         {METRICS.flatMap((metric) =>
           sheets.map((some, i) => (
             <DriversChart
-              cardOnly={cardOnly}
               key={`${metric.key}${i}`}
               drivers={some}
               metric={metric}
