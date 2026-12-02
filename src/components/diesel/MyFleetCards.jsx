@@ -94,10 +94,8 @@ function FleetCardsOverview({ company, cards }) {
 
   return (
     <Card className="mx-auto mb-3 max-w-3xl overflow-hidden">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-slate-100 px-4 py-2.5">
-        <h3 className="font-semibold text-slate-800">
-          Fleet card usage <span className="font-normal text-slate-500">· {month ? monthLabel(month) : company.name}</span>
-        </h3>
+      <div className="border-b border-slate-100 px-4 py-2.5 text-center">
+        <h3 className="font-semibold text-slate-800">Fleet Card Usage in {month ? monthLabel(month) : company.name}</h3>
       </div>
       {rows.length === 0 ? (
         <p className="px-4 py-8 text-center text-sm text-slate-400">No fleet card in use in {company.name} yet.</p>
@@ -106,12 +104,11 @@ function FleetCardsOverview({ company, cards }) {
           {rows.map((c) => {
             const t = tone(c.pct)
             const left = c.quota != null ? c.quota - c.used : null
-            const last = c.recent?.[0]
             const shown = open === c.id
             return (
               <div key={c.id} className={`rounded-xl border bg-white ${shown ? 'border-brand' : 'border-slate-200'}`}>
-                <button type="button" onClick={() => setOpen(shown ? null : c.id)} aria-expanded={shown} className="block w-full rounded-xl px-3 py-2.5 text-left hover:bg-slate-50/70" title={shown ? 'Hide the purchases' : 'Show the latest purchases'}>
-                  <span className="block truncate text-[10px] font-semibold uppercase tracking-wide text-slate-400">{company.name}</span>
+                <div className="block w-full px-3 pt-2.5 pb-1.5 text-left">
+                  <span className="block truncate text-[11px] font-semibold uppercase tracking-wide text-slate-900">{company.name}</span>
                   <span className="flex flex-wrap items-baseline gap-x-2">
                     <span className="font-bold tracking-wide text-brand-dark">{c.vehicle || c.card_no}</span>
                     {c.vehicle && <span className="text-xs text-slate-500">{c.card_no}</span>}
@@ -136,13 +133,22 @@ function FleetCardsOverview({ company, cards }) {
                       <span className="font-semibold text-red-600">{num(-left, 2)} L over the quota</span>
                     )}
                   </span>
-                  <span className="mt-0.5 block truncate text-[11px] text-slate-400">
-                    {last ? `Last: ${day(last.fill_date)} · ${last.driver || 'no driver recorded'} · ${num(last.litres, 2)} L` : 'No purchase yet'}
+                </div>
+                {/* Details ›: the latest purchases (date, driver, litres) only when opened */}
+                <button
+                  type="button"
+                  onClick={() => setOpen(shown ? null : c.id)}
+                  aria-expanded={shown}
+                  className="flex w-full items-center gap-1 border-t border-slate-100 px-3 py-1.5 text-left text-xs font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-dark"
+                >
+                  <span className={`inline-block transition-transform ${shown ? 'rotate-90' : ''}`} aria-hidden="true">
+                    ›
                   </span>
+                  Details
                 </button>
                 {shown && (
                   <div className="border-t border-slate-100 px-3 py-2.5">
-                    <Recent rows={c.recent || []} />
+                    <Recent rows={c.recent || []} title={false} />
                   </div>
                 )}
               </div>
@@ -217,10 +223,10 @@ function Meter({ quota, used, month }) {
 
 // Last purchases: Date, Driver, Litre (the vehicle is in the card heading).
 // The headings stay when there is no purchase yet.
-function Recent({ rows }) {
+function Recent({ rows, title = true }) {
   return (
     <div>
-      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Last purchases on this card</p>
+      {title && <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Last purchases on this card</p>}
       <p className="mb-1.5 text-[10px] text-slate-400">(Data Linked from Fuel Station Portal)</p>
       <table className="w-full text-sm">
         <thead>
