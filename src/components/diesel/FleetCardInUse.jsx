@@ -52,6 +52,7 @@ export function FleetCardInUse({ company, access, card, vehicles, people, ledger
   const [newName, setNewName] = useState({ name: '', phone: '' })
   const [linking, setLinking] = useState(null) // name-only driver being linked to a user
   const [namedTick, setNamedTick] = useState(0)
+  const [userQuery, setUserQuery] = useState('')
   const [form, setForm] = useState(() => detailsOf(card))
   const [drivers, setDrivers] = useState(() => driversOf(card))
   const [vehicleQuery, setVehicleQuery] = useState('')
@@ -124,10 +125,25 @@ export function FleetCardInUse({ company, access, card, vehicles, people, ledger
       for (const n of namedDraft) if (!n.id) await addNamedDriver(company.id, card.id, n)
       for (const n of named) if (!namedDraft.some((x) => x.id === n.id)) await deleteNamedDriver(n.id)
       setNewName({ name: '', phone: '' })
+      setUserQuery('')
       setEditDrivers(false)
       setNamedTick((t) => t + 1)
       await reload()
     })
+  const cancelDrivers = () => {
+    setDrivers(driversOf(card))
+    setNamedDraft(named)
+    setNewName({ name: '', phone: '' })
+    setUserQuery('')
+    setError('')
+    setEditDrivers(false)
+  }
+  // the company's Fuel Manage users (anyone with Fuel Manage access here), searchable
+  const uq = userQuery.trim().toLowerCase()
+  const fuelUsers = people
+    .filter((p) => p.has_access || p.is_super_admin || drivers.includes(p.user_id))
+    .filter((p) => !uq || [p.full_name, p.email].some((v) => String(v || '').toLowerCase().includes(uq)))
+    .sort((a, b) => personLabel(a).localeCompare(personLabel(b)))
   const remove = () => {
     if (!window.confirm(`Delete fleet card ${card.card_no || ''}? This cannot be undone.`)) return
     run(async () => {
@@ -323,28 +339,18 @@ export function FleetCardInUse({ company, access, card, vehicles, people, ledger
               {!editDrivers && editBtn(() => setEditDrivers(true))}
             </div>
             <div className="max-h-72 min-h-0 flex-1 overflow-y-auto rounded-xl border border-slate-200 lg:max-h-none">
-              {drivers.length === 0 && <p className="px-3 py-4 text-sm text-slate-400">No driver set.</p>}
+              {driversOf(card).length === 0 && named.length === 0 && <p className="px-3 py-4 text-sm text-slate-400">No driver set.</p>}
               <ul className="divide-y divide-slate-100">
-                {drivers.map((uid, i) => (
+                {driversOf(card).map((uid, i) => (
                   <li key={uid} className="flex items-center gap-3 px-3 py-2 text-sm">
                     <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold text-slate-600">{i + 1}</span>
                     <span className="flex-1 truncate text-slate-800">{nameOf(uid)}</span>
                     {i === 0 && <span className="text-xs text-slate-500">Main driver</span>}
-                    {editDrivers && (
-                      <button
-                        type="button"
-                        onClick={() => setDrivers((d) => d.filter((x) => x !== uid))}
-                        className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600"
-                        aria-label={`Remove ${nameOf(uid)}`}
-                      >
-                        <IconTrash width={15} height={15} />
-                      </button>
-                    )}
                   </li>
                 ))}
-                {(editDrivers ? namedDraft : named).map((n, i) => (
-                  <li key={n.id || `new-${i}`} className="flex items-center gap-3 px-3 py-2 text-sm">
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-50 text-xs font-semibold text-amber-700">{drivers.length + i + 1}</span>
+                {named.map((n, i) => (
+                  <li key={n.id} className="flex items-center gap-3 px-3 py-2 text-sm">
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-50 text-xs font-semibold text-amber-700">{driversOf(card).length + i + 1}</span>
                     <span className="min-w-0 flex-1 truncate text-slate-800">
                       {n.name}
                       {n.phone && <span className="ml-1.5 text-xs text-slate-500">{n.phone}</span>}
@@ -352,101 +358,152 @@ export function FleetCardInUse({ company, access, card, vehicles, people, ledger
                     <span className="shrink-0 rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-700" title="No Intranet / OPIS PRO account yet">
                       Name only
                     </span>
-                    {editDrivers && n.id && (
-                      <button
-                        type="button"
-                        onClick={() => setLinking(n)}
-                        className="shrink-0 rounded-lg border border-slate-200 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                        title="This person now has an account: move their fuel records to it"
-                      >
-                        Link to user
-                      </button>
-                    )}
-                    {editDrivers && (
-                      <button
-                        type="button"
-                        onClick={() => setNamedDraft((d) => d.filter((x) => x !== n))}
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600"
-                        aria-label={`Remove ${n.name}`}
-                      >
-                        <IconTrash width={15} height={15} />
-                      </button>
-                    )}
                   </li>
                 ))}
               </ul>
             </div>
-            {editDrivers && (
-              <div className="mt-3 space-y-2">
-                <select
-                  value=""
-                  onChange={(e) => e.target.value && setDrivers((d) => (d.includes(e.target.value) ? d : [...d, e.target.value]))}
-                  className={box}
-                  aria-label="Add driver"
-                >
-                  <option value="">+ Add driver…</option>
-                  {people
-                    .filter((p) => !drivers.includes(p.user_id))
-                    .map((p) => (
-                      <option key={p.user_id} value={p.user_id}>
-                        {personLabel(p)}
-                      </option>
-                    ))}
-                </select>
-                {/* a driver without an account yet: name + phone only */}
-                <div className="flex gap-2">
-                  <input
-                    value={newName.name}
-                    onChange={(e) => setNewName((x) => ({ ...x, name: e.target.value }))}
-                    maxLength={80}
-                    placeholder="Name (no account yet)"
-                    className={`${box} min-w-0 flex-1`}
-                    aria-label="Name of a driver without an account"
-                  />
-                  <input
-                    value={newName.phone}
-                    onChange={(e) => setNewName((x) => ({ ...x, phone: e.target.value }))}
-                    maxLength={30}
-                    inputMode="tel"
-                    placeholder="Phone"
-                    className={`${box} w-32`}
-                    aria-label="Phone"
-                  />
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={!newName.name.trim()}
-                    onClick={() => {
-                      setNamedDraft((d) => [...d, { name: newName.name.trim(), phone: newName.phone.trim() }])
-                      setNewName({ name: '', phone: '' })
-                    }}
-                  >
-                    Add
-                  </Button>
-                </div>
-                <div className="flex justify-end gap-2">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={busy}
-                    onClick={() => {
-                      setDrivers(driversOf(card))
-                      setNamedDraft(named)
-                      setNewName({ name: '', phone: '' })
-                      setEditDrivers(false)
-                    }}
-                  >
-                    Cancel
-                  </Button>
-                  <Button type="button" disabled={busy} onClick={saveDrivers}>
-                    {busy ? 'Saving…' : 'Save'}
-                  </Button>
-                </div>
-              </div>
-            )}
           </div>
         </Card>
       </div>
+
+      {/* Edit drivers: pop-up with the card's drivers on top and the company's Fuel Manage users below */}
+      {editDrivers && (
+        <Modal
+          open
+          onClose={() => !busy && cancelDrivers()}
+          title={`Fleet card drivers${card.card_no ? ` · ${card.card_no}` : ''}`}
+        >
+          {error && <p className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+          <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">Drivers of this card</p>
+          <div className="max-h-56 overflow-y-auto rounded-xl border border-slate-200">
+            {drivers.length === 0 && namedDraft.length === 0 && <p className="px-3 py-4 text-sm text-slate-400">No driver yet. Add from the list below.</p>}
+            <ul className="divide-y divide-slate-100">
+              {drivers.map((uid, i) => (
+                <li key={uid} className="flex items-center gap-3 px-3 py-2 text-sm">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold text-slate-600">{i + 1}</span>
+                  <span className="min-w-0 flex-1 truncate text-slate-800">{nameOf(uid)}</span>
+                  {i === 0 && <span className="shrink-0 text-xs text-slate-500">Main driver</span>}
+                  <button
+                    type="button"
+                    onClick={() => setDrivers((d) => d.filter((x) => x !== uid))}
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600"
+                    aria-label={`Remove ${nameOf(uid)}`}
+                    title="Remove"
+                  >
+                    <IconTrash width={15} height={15} />
+                  </button>
+                </li>
+              ))}
+              {namedDraft.map((n, i) => (
+                <li key={n.id || `new-${i}`} className="flex items-center gap-3 px-3 py-2 text-sm">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-50 text-xs font-semibold text-amber-700">{drivers.length + i + 1}</span>
+                  <span className="min-w-0 flex-1 truncate text-slate-800">
+                    {n.name}
+                    {n.phone && <span className="ml-1.5 text-xs text-slate-500">{n.phone}</span>}
+                  </span>
+                  <span className="shrink-0 rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-700" title="No Intranet / OPIS PRO account yet">
+                    Name only
+                  </span>
+                  {n.id && (
+                    <button
+                      type="button"
+                      onClick={() => setLinking(n)}
+                      className="shrink-0 rounded-lg border border-slate-200 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      title="This person now has an account: move their fuel records to it"
+                    >
+                      Link to user
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setNamedDraft((d) => d.filter((x) => x !== n))}
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600"
+                    aria-label={`Remove ${n.name}`}
+                    title="Remove"
+                  >
+                    <IconTrash width={15} height={15} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+          {/* a driver without an account yet: name + phone only */}
+          <div className="mt-2 flex gap-2">
+            <input
+              value={newName.name}
+              onChange={(e) => setNewName((x) => ({ ...x, name: e.target.value }))}
+              maxLength={80}
+              placeholder="Name (no account yet)"
+              className={`${box} min-w-0 flex-1`}
+              aria-label="Name of a driver without an account"
+            />
+            <input
+              value={newName.phone}
+              onChange={(e) => setNewName((x) => ({ ...x, phone: e.target.value }))}
+              maxLength={30}
+              inputMode="tel"
+              placeholder="Phone"
+              className={`${box} w-28`}
+              aria-label="Phone"
+            />
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={!newName.name.trim()}
+              onClick={() => {
+                setNamedDraft((d) => [...d, { name: newName.name.trim(), phone: newName.phone.trim() }])
+                setNewName({ name: '', phone: '' })
+              }}
+            >
+              Add
+            </Button>
+          </div>
+
+          <div className="mt-4 mb-1.5 flex items-center justify-between gap-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Fuel Manage users of {company.short_name || company.name}</p>
+          </div>
+          <input value={userQuery} onChange={(e) => setUserQuery(e.target.value)} placeholder="Search name or email…" className={`${box} mb-2 w-full`} aria-label="Search user" />
+          <div className="max-h-64 overflow-y-auto rounded-xl border border-slate-200">
+            {fuelUsers.length === 0 && <p className="px-3 py-4 text-sm text-slate-400">{userQuery.trim() ? 'Nobody matches the search.' : 'No Fuel Manage user in this company.'}</p>}
+            <ul className="divide-y divide-slate-100">
+              {fuelUsers.map((p) => {
+                const added = drivers.includes(p.user_id)
+                return (
+                  <li key={p.user_id} className="flex items-center gap-3 px-3 py-2 text-sm">
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium text-slate-800">{personLabel(p)}</span>
+                      <span className="block truncate text-xs text-slate-500">{p.email}</span>
+                    </span>
+                    {added ? (
+                      <button
+                        type="button"
+                        onClick={() => setDrivers((d) => d.filter((x) => x !== p.user_id))}
+                        className="shrink-0 rounded-lg px-2 py-1 text-xs font-semibold text-emerald-700 hover:bg-red-50 hover:text-red-600"
+                        title="Driver of this card: click to remove"
+                      >
+                        Driver ✓
+                      </button>
+                    ) : (
+                      <Button type="button" size="sm" variant="secondary" onClick={() => setDrivers((d) => (d.includes(p.user_id) ? d : [...d, p.user_id]))}>
+                        Add
+                      </Button>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+
+          <div className="mt-4 flex justify-end gap-2">
+            <Button type="button" variant="secondary" disabled={busy} onClick={cancelDrivers}>
+              Cancel
+            </Button>
+            <Button type="button" disabled={busy} onClick={saveDrivers}>
+              {busy ? 'Saving…' : 'Save'}
+            </Button>
+          </div>
+        </Modal>
+      )}
 
       {linking && (
         <LinkDriverModal
