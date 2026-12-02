@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import PageHeader from '../../components/PageHeader.jsx'
 import { Button, Card, Modal } from '../../components/ui.jsx'
@@ -58,8 +58,11 @@ import { day, money, num, today } from '../../lib/format.js'
 // under the title: All drivers (every driver in one chart, one in litres and
 // one in RM, DriverDashboard.jsx) or Individual driver (the monthly charts,
 // one row per driver, with the driver's fuel limit of each month as a line). Its own Print button prints what is shown.
-// Fleet Card Vehicle tab: the same views, for fleet card fill-ups only (cash receipts are left
-// out), of ANY vehicle (HQ or not) — every driver and vehicle that refuels on a fleet card.
+// Fleet Card Vehicle tab: the same views, for every driver and vehicle that refuels on a fleet
+// card, ANY vehicle (HQ or not). Once a driver or a vehicle has a fleet card fill-up, the tab
+// shows all their fuel: the fleet card fill-ups and the cash claims. Clicking a bar (or a
+// driver's bar in All drivers) opens a window: the driver's year by month, litres and RM from
+// each company.
 // It is consolidated: this company plus the other companies of its business where the
 // signed-in person may see the report, so a driver who is on fleet cards of several companies
 // has all of it in one row. A Company filter narrows it; other companies' cars and cards carry
@@ -138,6 +141,7 @@ export default function DieselUsage() {
   const [error, setError] = useState('')
   const [tab, setTab] = useState('hq') // hq = HQ vehicles; estate = the other machines; card = fleet card fill-ups of every company
   const [coF, setCoF] = useState([]) // Fleet Card Vehicle tab: companies ticked
+  const [pick, setPick] = useState(null) // Fleet Card Vehicle tab: { driver, month 0–11 | null } of the bar clicked
   // The Fleet Card Vehicle tab has cards, drivers and vehicles of other companies to tick, which
   // the HQ tab does not list: going to or from it starts with nothing ticked.
   const pickTab = (k) => {
@@ -312,8 +316,8 @@ export default function DieselUsage() {
     }
   }, [tab, sisterKey, stamp, company.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The data of the tab: this company's; on the Fleet Card Vehicle tab every company's, and
-  // fleet card fill-ups only.
+  // The data of the tab: this company's; on the Fleet Card Vehicle tab every company's (narrowed
+  // below, at `fills`, to the drivers and vehicles that refuel on a fleet card).
   const cardTab = tab === 'card'
   const hq = tab === 'hq' || cardTab // the driver / vehicle views (not the estate machines)
   const src = cardTab && all ? all : null
@@ -321,7 +325,7 @@ export default function DieselUsage() {
   const cards = src ? src.cards : ownCards
   const people = src ? src.people : ownPeople
   const limits = src ? src.limits : ownLimits
-  const rawFills = cardTab ? (src ? src.fills : ownFills).filter((f) => f.source === 'card') : ownFills
+  const rawFills = src ? src.fills : ownFills
   const multi = Boolean(src) && src.companies.length > 1 // consolidated over several companies
   const coShort = (id) => companyLabel((companies || []).find((c) => c.id === id)) || ''
   // the company's name beside something of another company (consolidated tab only)
@@ -383,18 +387,28 @@ export default function DieselUsage() {
     if (!inUse(v)) continue
     for (const d of v.driver_ids?.length ? v.driver_ids : v.driver_id ? [v.driver_id] : []) defaultCars.set(d, [...(defaultCars.get(d) || []), v.id])
   }
-  const fills = rawFills.map((f) => {
+  const placed = rawFills.map((f) => {
     if (!f.autoVehicle || !f.driver) return f
     const own = defaultCars.get(f.driver)
     if (!own) return { ...f, noCar: true } // no vehicle has this driver: it stays on the card's vehicle
     if (own.includes(f.vehicle_id)) return f
     return { ...f, vehicle_id: own[0], cardVehicle: f.vehicle_id }
   })
+  // Fleet Card Vehicle tab: the drivers and the vehicles with a fleet card fill-up — and then
+  // everything of theirs, the cash claims too.
+  const onCard = { drivers: new Set(), vehicles: new Set() }
+  if (cardTab)
+    for (const f of placed) {
+      if (f.source !== 'card') continue
+      if (f.driver) onCard.drivers.add(f.driver)
+      if (f.vehicle_id) onCard.vehicles.add(f.vehicle_id)
+    }
+  const fills = cardTab ? placed.filter((f) => f.source === 'card' || onCard.drivers.has(f.driver) || onCard.vehicles.has(f.vehicle_id)) : placed
   const hqVehicles = vehicles.filter((v) => isHq(v) && v.is_active !== false).sort(byReg)
   const estateMachines = vehicles.filter((v) => !isHq(v) && v.is_active !== false).sort(byReg)
 
   // ---- Filter options
-  // Fleet Card Vehicle tab: no cash; consolidated, the cards are grouped by company (this one first)
+  // Fleet Card Vehicle tab, consolidated: the cards are grouped by company (this one first)
   const coRank = (id) => (id === company.id ? '0' : `1${coShort(id)}`)
   const cardOpts = [
     ...cards
@@ -408,10 +422,10 @@ export default function DieselUsage() {
         label: `${c.card_no}${c.vehicle_id && vById.get(c.vehicle_id) ? ` (${regOf(vById.get(c.vehicle_id))})` : ''}${c.status !== 'active' ? ` · ${c.status === 'application' ? 'applying' : c.status}` : ''}`,
         group: multi ? coShort(c.company_id) : 'Fleet cards'
       })),
-    ...(cardTab ? [] : [{ value: 'cash', label: 'Cash claims (no fleet card)', group: 'Cash' }])
+    { value: 'cash', label: 'Cash claims (no fleet card)', group: 'Cash' }
   ]
-  // The company a fleet card fill-up belongs to: the card's company (a claim made in one
-  // company for a card of another counts with the card)
+  // The company a fill-up belongs to. Fleet card: the card's company (a claim made in one
+  // company for a card of another counts with the card). Cash: the company of the claim.
   const coOf = (f) => cardOf(f)?.company_id || f.company_id
   const coOpts = multi ? src.companies.map((c) => ({ value: c.id, label: c.name })) : []
   // Drivers to choose from: anyone with a receipt, fleet card drivers and the drivers of HQ vehicles.
@@ -451,7 +465,7 @@ export default function DieselUsage() {
     shownIds.add(v.id)
     return { value: v.id, label: vehicleLabel(v), group }
   }
-  // Fleet Card Vehicle tab: any vehicle (HQ or not) that has a fleet card fill-up
+  // Fleet Card Vehicle tab: any vehicle (HQ or not) in the tab
   const fuelled = new Set(cardTab ? fills.map((f) => f.vehicle_id).filter(Boolean) : [])
   const inTab = (v) => (cardTab ? fuelled.has(v.id) : isHq(v))
   const vehicleOpts = [
@@ -462,7 +476,7 @@ export default function DieselUsage() {
       .filter((v) => v && inTab(v) && !shownIds.has(v.id))
       .sort(byReg)
       .map((v) => opt(v, "Ticked drivers' own cars")),
-    ...(cardTab ? vehicles.filter((v) => fuelled.has(v.id)).sort(byReg) : hqVehicles).filter((v) => !isGeneral(v) && !shownIds.has(v.id)).map((v) => opt(v, cardTab ? 'Refuelled by fleet card' : 'HQ vehicles')),
+    ...(cardTab ? vehicles.filter((v) => fuelled.has(v.id)).sort(byReg) : hqVehicles).filter((v) => !isGeneral(v) && !shownIds.has(v.id)).map((v) => opt(v, cardTab ? 'Vehicles' : 'HQ vehicles')),
     ...vehicleF
       .map((id) => vById.get(id))
       .filter((v) => v && !shownIds.has(v.id))
@@ -508,7 +522,7 @@ export default function DieselUsage() {
     setMachineF((m) => m.filter((id) => !v.length || (vById.get(id) && v.includes(locKey(vById.get(id))))))
   }
   const F = {
-    card: (label = cardTab ? 'Fleet card' : 'Type') => <MultiPick head label={label} allLabel={cardTab ? 'All fleet cards' : 'All (fleet card and cash)'} options={cardOpts} value={cardF} onChange={pickCards} />,
+    card: (label = 'Type') => <MultiPick head label={label} allLabel="All (fleet card and cash)" options={cardOpts} value={cardF} onChange={pickCards} />,
     co: (label = 'Company') => <MultiPick head label={label} allLabel="All companies" options={coOpts} value={coF} onChange={setCoF} />,
     driver: (label = 'Driver') => <MultiPick head searchable searchPlaceholder="Search driver name…" label={label} allLabel="All drivers" options={driverOpts} value={driverF} onChange={pickDrivers} />,
     vehicle: (label = 'Vehicle') => <MultiPick head searchable searchPlaceholder="Search vehicle…" label={label} allLabel={cardTab ? 'All vehicles' : 'All HQ vehicles'} options={vehicleOpts} value={vehicleF} onChange={setVehicleF} />,
@@ -610,10 +624,6 @@ export default function DieselUsage() {
             cars,
             // card records left on the card's vehicle because no vehicle has this driver (see `fills`)
             noCar: mine.some((f) => f.noCar),
-            // Fleet Card Vehicle tab: the fleet cards this driver refuelled on (with the company when consolidated)
-            cardsUsed: cardTab
-              ? [...new Set(mine.map((f) => cardOf(f)).filter((c) => c?.card_no))].map((c) => ({ id: c.id, no: c.card_no, co: multi ? coShort(c.company_id) : '' }))
-              : [],
             nameOnly: String(d).startsWith('name:'),
             email: person.get(d)?.email || '',
             rows: byCar ? mine : mine.map((f) => ({ ...f, payment: f.source === 'card' ? 'fleet_card' : 'cash' })),
@@ -643,7 +653,7 @@ export default function DieselUsage() {
     hq
       ? [
           ...(multi ? [`Company: ${names(A.coF, coOpts, `all (${src.companies.map((c) => companyLabel(c)).join(', ')})`)}`] : []),
-          `Fleet card: ${names(A.cardF, cardOpts, cardTab ? 'all' : 'all (fleet card and cash)')}`,
+          `Fleet card: ${names(A.cardF, cardOpts, 'all (fleet card and cash)')}`,
           `Driver: ${names(A.driverF, driverOpts, 'all')} · Vehicle: ${names(A.vehicleF, vehicleOpts, 'all')}`
         ]
       : [
@@ -938,7 +948,7 @@ export default function DieselUsage() {
             {/* Fleet Card Vehicle: what the tab holds, and which companies are in it */}
             {cardTab && (
               <p className="border-b border-slate-200 bg-slate-50/60 px-4 py-2 text-xs text-slate-600">
-                Every driver and vehicle refuelled on a fleet card (cash receipts are not counted here).{' '}
+                Every driver and vehicle that refuels on a fleet card, with their fleet card usage and their cash claims. Click a bar for the months by company.{' '}
                 {allLoading && !all ? (
                   'Loading the other companies…'
                 ) : multi ? (
@@ -1002,13 +1012,13 @@ export default function DieselUsage() {
               </div>
             )}
             {hqChart && dash === 'all' ? (
-              <DriverCharts rows={rows} year={year} nameOf={(id) => (id === 'none' ? 'No driver recorded' : who(id))} regOf={(id) => regOf(vById.get(id))} always={A.driverF} cardOnly={cardTab} />
+              <DriverCharts rows={rows} year={year} nameOf={(id) => (id === 'none' ? 'No driver recorded' : who(id))} regOf={(id) => regOf(vById.get(id))} always={A.driverF} onPick={cardTab ? (id) => setPick({ driver: id, month: null }) : undefined} />
             ) : (
             <>
             <div className="flex flex-wrap items-center justify-end gap-3 px-4 py-2 text-[11px] text-slate-600">
               {byDriver ? (
                 <>
-                  {(byCar ? CAR_PARTS : [{ key: 'card', color: FUEL_COLORS.card, label: 'Fleet card (KPDN)' }, ...(cardTab ? [] : [{ key: 'cash', color: FUEL_COLORS.cash, label: 'Cash' }])]).map((p) => (
+                  {(byCar ? CAR_PARTS : [{ key: 'card', color: FUEL_COLORS.card, label: 'Fleet card (KPDN)' }, { key: 'cash', color: FUEL_COLORS.cash, label: 'Cash' }]).map((p) => (
                     <span key={p.key} className="inline-flex items-center gap-1.5">
                       <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: p.color }} /> {p.label}
                     </span>
@@ -1067,7 +1077,7 @@ export default function DieselUsage() {
                     {driverRows.length === 0 && (
                       <tr>
                         <td colSpan={4} className={CELL}>
-                          <Empty>{cardTab ? `No fleet card fill-up in ${year} for this filter.` : `No fuel receipt in ${year} for this filter.`}</Empty>
+                          <Empty>No fuel receipt in {year} for this filter.</Empty>
                         </td>
                       </tr>
                     )}
@@ -1077,14 +1087,8 @@ export default function DieselUsage() {
                           <span className="font-semibold text-slate-800" title={d.nameOnly ? 'A driver without a user account' : d.email || undefined}>
                             {d.name}
                           </span>
-                          {d.email && <span className="block break-all text-[11px] text-slate-400" data-noprint>{d.email}</span>}
+                          {d.email && !cardTab && <span className="block break-all text-[11px] text-slate-400" data-noprint>{d.email}</span>}
                           {d.limitNow != null && <span className="block text-[11px] text-slate-500">Limit {num(d.limitNow, 2)} L / month</span>}
-                          {d.cardsUsed.map((c) => (
-                            <span key={c.id} className="block text-[11px] text-slate-500">
-                              Card {c.no}
-                              {c.co && <span className="text-slate-400"> · {c.co}</span>}
-                            </span>
-                          ))}
                         </td>
                         <td className={`px-3 py-2 ${CELL}`}>
                           {d.cars.length === 0 ? (
@@ -1110,10 +1114,10 @@ export default function DieselUsage() {
                           )}
                         </td>
                         <td className={`px-3 py-1.5 ${CELL}`}>
-                          <MiniBars rows={d.rows} year={year} metric="litres" fmt={(x) => `${num(x, 1)} L`} series={d.series} limits={d.limits} />
+                          <MiniBars rows={d.rows} year={year} metric="litres" fmt={(x) => `${num(x, 1)} L`} series={d.series} limits={d.limits} onPick={cardTab ? (m) => setPick({ driver: d.id, month: m }) : undefined} />
                         </td>
                         <td className={`px-3 py-1.5 ${CELL}`}>
-                          <MiniBars rows={d.rows} year={year} metric="amount" fmt={money} series={d.series} />
+                          <MiniBars rows={d.rows} year={year} metric="amount" fmt={money} series={d.series} onPick={cardTab ? (m) => setPick({ driver: d.id, month: m }) : undefined} />
                         </td>
                       </tr>
                     ))}
@@ -1168,8 +1172,117 @@ export default function DieselUsage() {
           </div>
         </Card>
       )}
+      {pick && cardTab && (
+        <MonthsModal
+          title={`${pick.driver === 'none' ? 'No driver recorded' : who(pick.driver)} · ${year}`}
+          rows={rows.filter((f) => (f.driver || 'none') === pick.driver && String(f.fill_date).startsWith(String(year)))}
+          month={pick.month}
+          coOf={coOf}
+          coName={(id) => coShort(id) || 'Other company'}
+          first={company.id}
+          onClose={() => setPick(null)}
+        />
+      )}
       {pricing && <PriceModal company={company} prices={prices} canEdit={access.can('fuel_record', 'edit')} onClose={() => setPricing(false)} onChanged={load} />}
     </div>
+  )
+}
+
+// Fleet Card Vehicle tab, a bar clicked: the driver's year, a row per month, the litres and RM
+// from each company (fleet card: the card's company; cash: the company of the claim), with the
+// month that was clicked marked.
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+function MonthsModal({ title, rows, month, coOf, coName, first, onClose }) {
+  const n2 = (v) => (v ? Number(v).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—')
+  // companies with fuel in the year: this company first, then by name
+  const cos = [...new Set(rows.map(coOf))].sort((a, b) => (a === first ? 0 : 1) - (b === first ? 0 : 1) || coName(a).localeCompare(coName(b)))
+  const cell = () => ({ litres: 0, amount: 0 })
+  const grid = MONTH_NAMES.map(() => new Map(cos.map((c) => [c, cell()])))
+  for (const f of rows) {
+    const c = grid[Number(String(f.fill_date).slice(5, 7)) - 1]?.get(coOf(f))
+    if (!c) continue
+    c.litres += Number(f.litres) || 0
+    c.amount += Number(f.amount) || 0
+  }
+  const sum = (cells) => cells.reduce((t, c) => ({ litres: t.litres + c.litres, amount: t.amount + c.amount }), cell())
+  const colTotal = (co) => sum(grid.map((m) => m.get(co)))
+  const all = sum(grid.flatMap((m) => [...m.values()]))
+  const num2 = 'px-3 py-1.5 text-right tabular-nums'
+  return (
+    <Modal open onClose={onClose} title={title} wide>
+      {rows.length === 0 ? (
+        <Empty>No fuel in this year.</Empty>
+      ) : (
+        <div className="overflow-x-auto rounded-xl border border-slate-200">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="bg-slate-50 text-xs font-semibold text-slate-600">
+                <th rowSpan={2} className="border-b border-slate-200 px-3 py-2 text-left align-bottom">
+                  Month
+                </th>
+                {cos.map((c) => (
+                  <th key={c} colSpan={2} className="border-b border-l border-slate-200 px-3 py-1.5 text-center">
+                    {coName(c)}
+                  </th>
+                ))}
+                {cos.length > 1 && (
+                  <th colSpan={2} className="border-b border-l border-slate-200 px-3 py-1.5 text-center">
+                    Total
+                  </th>
+                )}
+              </tr>
+              <tr className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                {[...cos, ...(cos.length > 1 ? ['total'] : [])].map((c) => (
+                  <Fragment key={c}>
+                    <th className="border-b border-l border-slate-200 px-3 py-1 text-right">Litre</th>
+                    <th className="border-b border-slate-200 px-3 py-1 text-right">RM</th>
+                  </Fragment>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {grid.map((m, i) => {
+                const t = sum([...m.values()])
+                return (
+                  <tr key={i} className={i === month ? 'bg-brand/10 font-semibold' : t.litres || t.amount ? '' : 'text-slate-400'}>
+                    <td className="px-3 py-1.5 text-slate-800">{MONTH_NAMES[i]}</td>
+                    {cos.map((c) => (
+                      <Fragment key={c}>
+                        <td className={`border-l border-slate-100 ${num2}`}>{n2(m.get(c).litres)}</td>
+                        <td className={num2}>{n2(m.get(c).amount)}</td>
+                      </Fragment>
+                    ))}
+                    {cos.length > 1 && (
+                      <>
+                        <td className={`border-l border-slate-200 ${num2}`}>{n2(t.litres)}</td>
+                        <td className={num2}>{n2(t.amount)}</td>
+                      </>
+                    )}
+                  </tr>
+                )
+              })}
+            </tbody>
+            <tfoot>
+              <tr className="bg-slate-100 font-bold">
+                <td className="px-3 py-2 text-xs uppercase tracking-wide text-slate-600">Total</td>
+                {cos.map((c) => (
+                  <Fragment key={c}>
+                    <td className={`border-l border-slate-200 ${num2}`}>{n2(colTotal(c).litres)}</td>
+                    <td className={num2}>{n2(colTotal(c).amount)}</td>
+                  </Fragment>
+                ))}
+                {cos.length > 1 && (
+                  <>
+                    <td className={`border-l border-slate-200 ${num2}`}>{n2(all.litres)}</td>
+                    <td className={num2}>{n2(all.amount)}</td>
+                  </>
+                )}
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
+    </Modal>
   )
 }
 

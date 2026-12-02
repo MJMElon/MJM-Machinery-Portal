@@ -346,7 +346,8 @@ export const LIMIT = "#0f172a";
 export const OVER = "#b91c1c";
 // limits: 12 numbers (or null), the limit of each month in the unit of `metric`: drawn as a
 // line across the month; a month above its limit has its number in red.
-export function MiniBars({ rows, year, metric, fmt, plain, series, limits }) {
+// onPick(month 0–11): a month can be clicked (Fleet Card Vehicle tab: the months by company)
+export function MiniBars({ rows, year, metric, fmt, plain, series, limits, onPick }) {
   const [hover, setHover] = useState(null);
   // The stacked parts of each bar, bottom first: { key, color, label?, test(row) }.
   // Default: fleet card (blue) and cash (orange); `plain` (a colour): one part.
@@ -410,6 +411,8 @@ export function MiniBars({ rows, year, metric, fmt, plain, series, limits }) {
               key={i}
               onMouseEnter={() => setHover(i)}
               onTouchStart={() => setHover(i)}
+              onClick={onPick ? () => onPick(i) : undefined}
+              style={onPick ? { cursor: "pointer" } : undefined}
             >
               <rect
                 x={i * slot}
