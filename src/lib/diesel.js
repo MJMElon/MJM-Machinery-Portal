@@ -778,6 +778,10 @@ export async function sendBackTopupClaim(claimId, note) {
   }
   notifyClaim(claimId)
 }
+/** A super admin approving their own claim before the database allows it: say which SQL is missing. */
+export const ownClaimHint = (message, isSuperAdmin) =>
+  isSuperAdmin && /your own claim/i.test(message || '') ? `${message} Run the SQL migration 20270122 (a super admin may approve their own claim) first.` : message
+
 /** The steps of a claim with who did each and when (the status bar on View claim); null before migration 20270120. */
 export async function claimTimeline(claimId) {
   const { data, error } = await supabase.rpc('machinery_claim_timeline', { p_claim: claimId })

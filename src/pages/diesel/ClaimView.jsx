@@ -15,6 +15,7 @@ import {
   isReload,
   isSubsidisedFill,
   isTopupDraft,
+  ownClaimHint,
   claimTimeline,
   topupStage,
   isCancelled,
@@ -137,7 +138,8 @@ export default function ClaimView() {
   const canSubmit = claim && own && claim.status === 'draft' && access.can('claims', 'edit')
   // Approve / reject: an approver named for this claimant. Mark paid: an
   // accountant, on approved claims. Nobody approves their own claim.
-  const canApprove = claim && !own && access.approves(claim.claimant_id)
+  // nobody approves their own claim, except a super admin (migration 20270122)
+  const canApprove = claim && (!own || isSuperAdmin) && access.approves(claim.claimant_id)
   const canPay = claim && access.pay && (!own || isSuperAdmin)
   const total = shownLines.reduce((s, l) => s + Number(l.amount || 0), 0)
   const payable = shownLines.filter((l) => l.payment === 'cash').reduce((s, l) => s + Number(l.amount || 0), 0)
@@ -149,7 +151,7 @@ export default function ClaimView() {
     try {
       await fn()
     } catch (e) {
-      setError(e.message)
+      setError(ownClaimHint(e.message, isSuperAdmin))
     } finally {
       setBusy(false)
     }
@@ -182,7 +184,7 @@ export default function ClaimView() {
   if (loading) return <Loading />
 
   // Someone else's claim: only the review buttons (approver: approve / reject; accountant: mark paid).
-  const reviewButtons = !claim || own ? null : claim.status === 'pending' && canApprove ? (
+  const reviewButtons = !claim || (own && !isSuperAdmin) ? null : claim.status === 'pending' && canApprove ? (
     <>
       <Button disabled={busy} onClick={() => review('approved')}>
         <IconCheck width={18} height={18} /> Approve
@@ -197,9 +199,11 @@ export default function ClaimView() {
       <Button disabled={busy} onClick={() => setVouchering(true)}>
         {docs.length ? 'Add payment voucher' : 'Attach payment voucher'}
       </Button>
-      <Button variant="secondary" disabled={busy} onClick={() => act(() => printTopupRequest(company, claim.topup_request_id))}>
-        Print top-up request
-      </Button>
+      {!own && (
+        <Button variant="secondary" disabled={busy} onClick={() => act(() => printTopupRequest(company, claim.topup_request_id))}>
+          Print top-up request
+        </Button>
+      )}
     </>
   ) : claim.status === 'approved' ? (
     <>
@@ -267,6 +271,8 @@ export default function ClaimView() {
               reviewButtons && <div className="flex flex-wrap gap-2">{reviewButtons}</div>
             ) : (
               <div className="flex flex-wrap gap-2">
+                {/* a super admin's own claim: the review buttons too */}
+                {reviewButtons}
                 {/* a draft or a rejected claim is not printed */}
                 {!['draft', 'rejected'].includes(claim.status) && (
                   <Button variant="secondary" disabled={busy} onClick={print}>
