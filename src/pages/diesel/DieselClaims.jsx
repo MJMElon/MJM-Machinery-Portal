@@ -5,7 +5,7 @@ import { Button, Card, Modal } from '../../components/ui.jsx'
 import { IconBell, IconClock, IconEye, IconPencil, IconPlus, IconPrint, IconSend, IconTrash, IconX } from '../../components/icons.jsx'
 import { Empty, ErrorBox, Loading, StatusBadge } from '../../components/diesel/shared.jsx'
 import { FuelDashboard } from '../../components/diesel/FuelDashboard.jsx'
-import { CLAIM_STATUS, cancelTopup, cancelTopupClaim, deleteClaim, isCancelled, listTopups, topupNo, isReload, isTopupDraft, topupPrintInfo, topupStage, listClaimCards, listClaimLines, listClaims, listPaymentDocs, listPeople, listClaimVehicles, notifyClaim, personLabel, remindApprovers, removeReceipt, setClaimStatus } from '../../lib/diesel.js'
+import { CLAIM_STATUS, cancelTopup, cancelTopupClaim, deleteClaim, isCancelled, listTopups, topupNo, isReload, isTopupDraft, topupStage, listClaimCards, listClaimLines, listClaims, listPaymentDocs, listPeople, listClaimVehicles, notifyClaim, personLabel, remindApprovers, removeReceipt, setClaimStatus } from '../../lib/diesel.js'
 import { printClaim } from '../../components/diesel/ClaimPrint.js'
 import { printTopupRequest } from '../../components/diesel/TopupPrint.js'
 import { dayTime } from '../../components/diesel/ClaimsTable.jsx'
@@ -51,7 +51,6 @@ export default function DieselClaims() {
   const [docs, setDocs] = useState({}) // payment documents of paid claims
   const [why, setWhy] = useState(null) // rejected claim whose reason is shown
   const [topups, setTopups] = useState([]) // my fleet card top-up requests waiting for approval
-  const [tuInfo, setTuInfo] = useState({}) // approved top-up request of a draft top-up claim, by request id (approved by, when)
 
   const load = useCallback(async () => {
     try {
@@ -83,10 +82,6 @@ export default function DieselClaims() {
         ls = ls.filter((l) => !gone.has(l.claim_id))
       }
       setDocs(await listPaymentDocs(c.filter((x) => x.status === 'paid' || x.topup_request_id).map((x) => x.id)).catch(() => ({})))
-      // who approved the top-up requests whose claims are still drafts, and when
-      const waiting = c.filter(isTopupDraft)
-      const infos = await Promise.all(waiting.map((x) => topupPrintInfo(x.topup_request_id).catch(() => null)))
-      setTuInfo(Object.fromEntries(waiting.map((x, i) => [x.topup_request_id, infos[i]]).filter(([, v]) => v)))
       setClaims(c)
       setLines(ls)
       setVehicles(v)
@@ -406,27 +401,14 @@ export default function DieselClaims() {
                       <td className="px-3 py-3 align-middle">
                         {/* Side by side when there is room; each on its own line when the column is narrow */}
                         <Link to={`/diesel/claims/${c.id}`} className="flex flex-wrap gap-x-5 gap-y-0.5 text-slate-800 hover:text-brand">
-                          <span className="whitespace-nowrap text-amber-700">Cash fuel claim: {cash.n}</span>
-                          <span className="whitespace-nowrap text-emerald-700">Subsidy fuel claim: {sub.n}</span>
+                          {/* only what the claim has */}
+                          {cash.n > 0 && <span className="whitespace-nowrap text-amber-700">Cash fuel claim: {cash.n}</span>}
+                          {sub.n > 0 && <span className="whitespace-nowrap text-emerald-700">Subsidy fuel claim: {sub.n}</span>}
                           {reload.n > 0 && <span className="whitespace-nowrap text-sky-700">Fleet card reload: {reload.n}</span>}
+                          {cash.n + sub.n + reload.n === 0 && <span className="text-slate-400">No receipt yet</span>}
                         </Link>
-                        {isTopupDraft(c) && (
-                          <span className="mt-0.5 block text-xs leading-snug text-slate-500">
-                            {tuInfo[c.topup_request_id]?.decided_at && (
-                              <span className="block">
-                                Top-up request approved by {tuInfo[c.topup_request_id].decided_by_name || '—'} on {dayTime(tuInfo[c.topup_request_id].decided_at)}
-                              </span>
-                            )}
-                            {c.review_note && <span className="block font-semibold text-red-600">Sent back by Accounts: {c.review_note}</span>}
-                            <span className="block">
-                              {c.review_note
-                                ? 'Attach the right reload receipt (Edit) and submit again.'
-                                : docs[c.id]?.length
-                                  ? 'Payment voucher attached. After topping up, attach the reload receipt (Edit) and submit.'
-                                  : 'Print it for Accounts to make the payment.'}
-                            </span>
-                          </span>
-                        )}
+                        {/* a top-up Accounts sent back: the reason, so the requester knows what to correct */}
+                        {isTopupDraft(c) && c.review_note && <span className="mt-0.5 block text-xs font-semibold leading-snug text-red-600">Sent back by Accounts: {c.review_note}</span>}
                       </td>
                       <td className="px-3 py-3 text-right tabular-nums align-middle">{num(cash.litres + sub.litres, 2)} L</td>
                       <td className="px-3 py-3 text-right tabular-nums align-middle">{money(cash.amount + sub.amount)}</td>

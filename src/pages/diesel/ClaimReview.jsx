@@ -154,7 +154,7 @@ export default function ClaimReview() {
     }
   }
   function announce(list, nextStatus) {
-    const word = { approved: 'approved', rejected: 'rejected', paid: 'marked paid', pending: 'back to pending' }[nextStatus] || 'saved'
+    const word = { approved: 'approved', rejected: 'rejected', paid: list.every((c) => c.topup_request_id) ? 'completed' : 'marked paid', pending: 'back to pending' }[nextStatus] || 'saved'
     const tone = nextStatus === 'rejected' ? 'red' : nextStatus === 'paid' ? 'blue' : 'green'
     const tops = list.filter((c) => c.kind === 'topup')
     const claimsDone = list.filter((c) => c.kind !== 'topup')
@@ -271,6 +271,7 @@ export default function ClaimReview() {
             onReject={setRejecting}
             onPay={(list) => list.length && setPaying(list)}
             onVoucher={(c) => setVouchering(c)}
+            onComplete={(c) => window.confirm(`Top-up claim ${claimNo(c, 0)}: the reload receipt is right, mark it as complete?`) && act([c], 'paid')}
             onSendBack={setSendingBack}
             onPrintTopup={printRequest}
             topupOf={topupOf}
