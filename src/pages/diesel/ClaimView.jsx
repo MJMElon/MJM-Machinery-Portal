@@ -203,11 +203,17 @@ export default function ClaimView() {
     </>
   ) : claim.status === 'approved' ? (
     <>
-      {canPay && (
-        <Button disabled={busy} onClick={() => setPaying(true)}>
-          Mark paid
-        </Button>
-      )}
+      {canPay &&
+        (claim.topup_request_id ? (
+          // a top-up: the voucher is in already; the receipt is right → finished
+          <Button disabled={busy} onClick={() => window.confirm('The reload receipt is right: mark this top-up as complete?') && review('paid')}>
+            Mark as complete
+          </Button>
+        ) : (
+          <Button disabled={busy} onClick={() => setPaying(true)}>
+            Mark paid
+          </Button>
+        ))}
       {canPay && claim.topup_request_id && (
         <Button variant="secondary" className="text-red-600" disabled={busy} onClick={() => setSendingBack(true)}>
           Send back
