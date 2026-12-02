@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
 import PageHeader from '../../components/PageHeader.jsx'
 import { Button, Card, Modal } from '../../components/ui.jsx'
-import { IconConsolidate, IconPlus } from '../../components/icons.jsx'
+import { IconConsolidate, IconEye, IconPlus } from '../../components/icons.jsx'
 import { FleetCardTile } from '../../components/diesel/FleetCardTile.jsx'
 import { Empty, ErrorBox, Loading, inputCls } from '../../components/diesel/shared.jsx'
 import { NewTopupModal } from '../../components/diesel/TopupRequests.jsx'
@@ -554,6 +554,7 @@ const STEP_GROUPS = [...new Set(CARD_CHECKLIST.map((i) => i.group))]
 // business the person has fleet card access to.
 function SubsidyBox({ groups, showAll, everyone, canEdit, onStep }) {
   const [noting, setNoting] = useState(null) // { a, step } whose note is being written
+  const [viewing, setViewing] = useState(null) // a completed application whose record is shown
   const clickTimer = useRef(null)
   const apps = groups.flatMap((g) => {
     const vById = new Map(g.vehicles.map((v) => [v.id, v]))
@@ -683,7 +684,7 @@ function SubsidyBox({ groups, showAll, everyone, canEdit, onStep }) {
       {completed.length > 0 && (
         <div className="mt-5">
           <h4 className="mb-2 text-sm font-semibold text-slate-800">
-            Completed <span className="font-normal text-slate-500">· {completed.length} vehicle{completed.length === 1 ? '' : 's'}{showAll ? ' (every company)' : ''}</span>
+            Completed
           </h4>
           <div className="overflow-x-auto rounded-xl border border-slate-200">
             <table className="w-full min-w-[640px] text-sm">
@@ -692,6 +693,7 @@ function SubsidyBox({ groups, showAll, everyone, canEdit, onStep }) {
                   {whoHead(1)}
                   <th className="border-b border-slate-200 px-3 py-2 text-left text-xs">Fleet card no.</th>
                   <th className="border-b border-slate-200 px-3 py-2 text-left text-xs">Completed on</th>
+                  <th className="w-12 border-b border-slate-200 px-2 py-2" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -707,6 +709,17 @@ function SubsidyBox({ groups, showAll, everyone, canEdit, onStep }) {
                       </span>
                       {finishedOn(a.card) ? day(finishedOn(a.card)) : '—'}
                     </td>
+                    <td className="px-2 py-1 text-center">
+                      <button
+                        type="button"
+                        onClick={() => setViewing(a)}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-brand"
+                        title="View the application record"
+                        aria-label={`View the application record of ${a.reg}`}
+                      >
+                        <IconEye width={18} height={18} />
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -715,6 +728,7 @@ function SubsidyBox({ groups, showAll, everyone, canEdit, onStep }) {
         </div>
       )}
 
+      {viewing && <ApplicationRecord a={viewing} own={viewing.company.id === groups[0]?.company.id} onClose={() => setViewing(null)} />}
       {noting && (
         <StepNoteModal
           title={`${noting.a.reg} · ${noting.step.label}`}
@@ -727,6 +741,66 @@ function SubsidyBox({ groups, showAll, everyone, canEdit, onStep }) {
         />
       )}
     </Card>
+  )
+}
+
+// A finished application's record (eye button in Completed): the card, and every
+// step with the day it was done and its note. Kept on the fleet card itself
+// (machinery_diesel_cards.checklist), so the card page shows the same.
+function ApplicationRecord({ a, own, onClose }) {
+  const c = a.card
+  return (
+    <Modal open wide onClose={onClose} title={`Diesel subsidy application · ${a.reg}`}>
+      <dl className="mb-4 grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl bg-slate-50 px-4 py-3 text-sm sm:grid-cols-4">
+        {[
+          ['Company', a.company.name],
+          ['Reg no.', a.reg],
+          ['Driver', a.driver || '—'],
+          ['Fleet card no.', c.card_no || '—'],
+          ['Fuel station', c.provider || '—'],
+          ['Subsidy quota', c.subsidy_litres != null ? `${num(c.subsidy_litres, 0)} L / month` : '—'],
+          ['Licence expiry', c.licence_expiry ? day(c.licence_expiry) : '—']
+        ].map(([k, v]) => (
+          <div key={k} className="min-w-0">
+            <dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{k}</dt>
+            <dd className="truncate font-medium text-slate-800">{v}</dd>
+          </div>
+        ))}
+      </dl>
+      {STEP_GROUPS.map((gr) => (
+        <div key={gr} className="mb-3">
+          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{gr}</p>
+          <ol className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+            {CARD_CHECKLIST.filter((i) => i.group === gr).map((i) => {
+              const it = c.checklist?.[i.key] || {}
+              return (
+                <li key={i.key} className="flex items-start gap-3 px-3 py-2 text-sm">
+                  <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${it.done ? 'bg-emerald-600 text-white' : 'border-2 border-slate-300 text-transparent'}`}>
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M5 12.5l4.5 4.5L19 7.5" />
+                    </svg>
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-medium text-slate-800">{i.label}</span>
+                    {it.note && <span className="block whitespace-pre-wrap text-xs text-slate-500">{it.note}</span>}
+                  </span>
+                  <span className="shrink-0 text-xs tabular-nums text-slate-600">{it.date ? day(it.date) : it.done ? 'Done' : 'Not done'}</span>
+                </li>
+              )
+            })}
+          </ol>
+        </div>
+      ))}
+      <div className="mt-4 flex justify-end gap-2">
+        <Link
+          to={own ? `/diesel/cards/${c.id}` : `/diesel/cards/${c.id}?co=${a.company.id}&cons=1`}
+          className="inline-flex h-10 items-center rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+        >
+          Open fleet card
+        </Link>
+        <Button onClick={onClose}>Close</Button>
+      </div>
+    </Modal>
   )
 }
 
