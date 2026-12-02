@@ -239,13 +239,13 @@ export default function ClaimReview() {
       <ErrorBox>{error}</ErrorBox>
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-200 bg-slate-50/80 px-2 pt-2">
-          <div className="flex">
+          <div className="flex w-full sm:w-auto">
             {TABS.map(([k, label]) => (
               <button
                 key={k}
                 type="button"
                 onClick={() => setTab(k)}
-                className={`relative flex items-center gap-2 px-5 py-3 text-sm font-bold ${tab === k ? 'fx-tab-on bg-white text-brand' : 'text-slate-600 hover:bg-white/60'}`}
+                className={`relative flex flex-1 items-center justify-center gap-2 whitespace-nowrap px-2.5 py-3 text-sm font-bold sm:flex-none sm:px-5 ${tab === k ? 'fx-tab-on bg-white text-brand' : 'text-slate-600 hover:bg-white/60'}`}
               >
                 {label}
                 {tab === k && <span className="fx-line absolute inset-x-0 bottom-0 h-0.5 bg-brand" />}

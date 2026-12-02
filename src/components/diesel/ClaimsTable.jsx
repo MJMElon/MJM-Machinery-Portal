@@ -131,6 +131,169 @@ export function ClaimsTable({
   const showStatus = true // every tab, so the columns line up when switching tabs
   const round = 'flex h-9 w-9 items-center justify-center rounded-full disabled:opacity-50'
 
+  // One claim's pieces: shown as a table row (web) and as a card (mobile)
+  const partsOf = (c) => {
+    const ls = linesOf(c.id)
+    const litres = ls.reduce((s, l) => s + Number(l.litres || 0), 0)
+    const pics = receiptsOf(c)
+    const approveHere = c.status === 'pending' && canApprove(c)
+    const payHere = !c.kind && c.status === 'approved' && canPay(c)
+    const topup = c.kind === 'topup'
+    // an approved top-up whose reload receipt is not in yet (its claim is a draft)
+    const waiting = !c.kind && isTopupDraft(c)
+    const tuReq = !c.kind && c.topup_request_id ? topupOf(c) : null
+    return {
+      ls,
+      litres,
+      no: (
+        <>
+        {topup ? (
+          <span className="font-semibold tabular-nums text-slate-800">{claimNo(c, 0)}</span>
+        ) : (
+          <Link to={`/diesel/claims/${c.id}?from=review`} className="font-semibold tabular-nums text-slate-800 hover:text-brand">
+            {claimNo(c, 0)}
+          </Link>
+        )}
+        </>
+      ),
+      amount: (
+        <>
+        <span className="block font-semibold tabular-nums text-slate-900">{money(payableOf(c))}</span>
+        {(topup || c.topup_request_id) && <span className="text-xs font-medium text-sky-700">Top-up</span>}
+        {litres > 0 && <span className="text-xs tabular-nums text-slate-500">{num(litres, 2)} L</span>}
+        </>
+      ),
+      receipts: (
+        <>
+        {topup ? (
+          <span className="block min-w-0">
+            <span className="block font-medium leading-snug text-slate-700">{c.card}</span>
+            {c.reason && <span className="block truncate text-xs text-slate-500" title={c.reason}>{c.reason}</span>}
+          </span>
+        ) : c.topup_request_id ? (
+          // a top-up: the payment voucher from Accounts, then the requester's reload receipt
+          <div className="space-y-1.5">
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Payment voucher</p>
+              <VoucherFiles docs={docs[c.id]} />
+            </div>
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Receipt</p>
+              {pics.length === 0 ? <span className="text-xs text-slate-400">Not attached yet</span> : receiptThumbs(c, pics)}
+            </div>
+          </div>
+        ) : pics.length === 0 ? (
+          <span className="text-xs text-slate-400">No receipt attached</span>
+        ) : (
+          receiptThumbs(c, pics)
+        )}
+        </>
+      ),
+      status: (
+        <>
+          <span className="inline-flex items-center gap-1.5">
+            <StatusBadge status={c.status} cancelled={isCancelled(c)} stage={topup ? null : topupStage(c, docs[c.id]?.length > 0)} />
+            {!topup && !c.topup_request_id && <PaymentDocsButton docs={docs[c.id]} />}
+          </span>
+          {topup ? (
+            <span className="mt-1 block pl-2 text-xs leading-snug text-slate-500">Fleet card top-up request</span>
+          ) : waiting ? (
+            <span className="mt-1 block pl-2 text-xs leading-snug text-slate-500">
+              {tuReq?.decided_at && (
+                <span className="block">
+                  Approved by {nameOf(tuReq.decided_by)} <span className="whitespace-nowrap">on {dayTime(tuReq.decided_at)}</span>
+                </span>
+              )}
+              {c.review_note && (
+                <span className="block font-semibold text-red-600" title={c.review_note}>
+                  Sent back to the requester: {c.review_note}
+                </span>
+              )}
+            </span>
+          ) : (
+            <StatusLine claim={c} nameOf={nameOf} />
+          )}
+        </>
+      ),
+      actions: (
+        <>
+          {approveHere && (
+            <>
+              <Tip label="Approve">
+                <button type="button" disabled={busy} onClick={() => onApprove([c])} className={`${round} bg-green-600 text-white shadow-sm hover:bg-green-700`} aria-label={`Approve ${claimNo(c, 0)}`}>
+                  <IconCheck width={18} height={18} />
+                </button>
+              </Tip>
+              <Tip label="Reject">
+                <button type="button" disabled={busy} onClick={() => onReject(c)} className={`${round} border border-red-200 bg-white text-red-600 hover:bg-red-50`} aria-label={`Reject ${claimNo(c, 0)}`}>
+                  <IconX width={18} height={18} />
+                </button>
+              </Tip>
+            </>
+          )}
+          {payHere && c.topup_request_id && onComplete ? (
+            // a top-up: the voucher is in already; the receipt is right → finished
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onComplete(c)}
+              className="flex h-9 items-center justify-center whitespace-nowrap rounded-full bg-emerald-600 px-3 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
+              title="The reload receipt is right: this top-up is complete"
+            >
+              Mark as complete
+            </button>
+          ) : payHere && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onPay([c])}
+              className="flex h-9 items-center justify-center whitespace-nowrap rounded-full bg-emerald-600 px-3 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
+              title="Mark paid"
+            >
+              Mark paid
+            </button>
+          )}
+          {/* the voucher is attached once; after that the row waits for the requester's receipt */}
+          {waiting && canPay(c) && onVoucher && !docs[c.id]?.length && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onVoucher(c)}
+              className="flex h-9 items-center justify-center whitespace-nowrap rounded-full bg-sky-600 px-3 text-xs font-semibold text-white shadow-sm hover:bg-sky-700 disabled:opacity-50"
+              title="Attach the payment voucher"
+            >
+              Payment voucher
+            </button>
+          )}
+          {payHere && c.topup_request_id && onSendBack && (
+            <Tip label="Receipt not right: send back">
+              <button type="button" disabled={busy} onClick={() => onSendBack(c)} className={`${round} border border-red-200 bg-white text-red-600 hover:bg-red-50`} aria-label={`Send back ${claimNo(c, 0)}`}>
+                <IconX width={18} height={18} />
+              </button>
+            </Tip>
+          )}
+          {!topup && c.topup_request_id && onPrintTopup && (
+            <Tip label="Print the top-up request">
+              <button type="button" disabled={busy} onClick={() => onPrintTopup(c)} className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-brand" aria-label="Print the top-up request">
+                <IconPrint width={18} height={18} />
+              </button>
+            </Tip>
+          )}
+          {topup ? (
+            <span className="h-9 w-9" aria-hidden="true" />
+          ) : (
+          <Tip label="View claim">
+            <Link to={`/diesel/claims/${c.id}?from=review`} className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-brand" aria-label="View claim">
+              <IconEye width={18} height={18} />
+            </Link>
+          </Tip>
+          )}
+        </>
+      )
+    }
+  }
+
+
   return (
     <>
       {/* Toolbar */}
@@ -181,7 +344,37 @@ export function ClaimsTable({
           )}
         </div>
       ) : (
-        <div className="overflow-x-auto">
+        <>
+        {/* Mobile: one card per claim, everything in view (no side scrolling) */}
+        <ul className="divide-y divide-slate-100 md:hidden">
+          {mode === 'all' && (
+            <li className="flex items-center gap-2 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <StatusFilter value={statusFilter} onChange={onStatusFilter} />
+            </li>
+          )}
+          {rows.map((c) => {
+            const p = partsOf(c)
+            return (
+              <li key={c.id} className={`space-y-2 px-4 py-3 text-sm ${picked.has(c.id) ? 'bg-brand-light/30' : ''}`}>
+                <div className="flex items-center gap-2">
+                  {ticks && (
+                    <input type="checkbox" checked={picked.has(c.id)} onChange={() => toggle(c.id)} className="h-4 w-4 shrink-0 rounded border-slate-300" aria-label={`Tick ${claimNo(c, 0)}`} />
+                  )}
+                  <span className="min-w-0">{p.no}</span>
+                  <span className="ml-auto shrink-0 tabular-nums text-slate-600">{day(c.submitted_on || c.fill_date)}</span>
+                </div>
+                <div className="flex items-start justify-between gap-3">
+                  <span className="min-w-0 break-words font-medium text-slate-800">{nameOf(c.claimant_id)}</span>
+                  <span className="shrink-0 text-right">{p.amount}</span>
+                </div>
+                <div className="min-w-0">{p.status}</div>
+                <div className="min-w-0">{p.receipts}</div>
+                <div className="flex flex-wrap items-center justify-end gap-1.5">{p.actions}</div>
+              </li>
+            )
+          })}
+        </ul>
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full min-w-[980px] table-fixed text-sm">
             <colgroup>
               <col style={{ width: 52 }} />
@@ -209,164 +402,24 @@ export function ClaimsTable({
             </thead>
             <tbody className="divide-y divide-slate-100">
               {rows.map((c) => {
-                const ls = linesOf(c.id)
-                const litres = ls.reduce((s, l) => s + Number(l.litres || 0), 0)
-                const pics = receiptsOf(c)
-                const approveHere = c.status === 'pending' && canApprove(c)
-                const payHere = !c.kind && c.status === 'approved' && canPay(c)
-                const topup = c.kind === 'topup'
-                // an approved top-up whose reload receipt is not in yet (its claim is a draft)
-                const waiting = !c.kind && isTopupDraft(c)
-                const tuReq = !c.kind && c.topup_request_id ? topupOf(c) : null
+                const p = partsOf(c)
                 return (
-                  <tr key={c.id} className={`h-16 align-middle hover:bg-slate-50/60 ${picked.has(c.id) ? 'bg-brand-light/30' : ''}`}>
+                <tr key={c.id} className={`h-16 align-middle hover:bg-slate-50/60 ${picked.has(c.id) ? 'bg-brand-light/30' : ''}`}>
                     <td className="py-3 text-center">
                       {ticks && (
                         <input type="checkbox" checked={picked.has(c.id)} onChange={() => toggle(c.id)} className="h-4 w-4 rounded border-slate-300" aria-label={`Tick ${claimNo(c, 0)}`} />
                       )}
                     </td>
-                    <td className="px-3 py-2.5">
-                      {topup ? (
-                        <span className="font-semibold tabular-nums text-slate-800">{claimNo(c, 0)}</span>
-                      ) : (
-                        <Link to={`/diesel/claims/${c.id}?from=review`} className="font-semibold tabular-nums text-slate-800 hover:text-brand">
-                          {claimNo(c, 0)}
-                        </Link>
-                      )}
-                    </td>
+                    <td className="px-3 py-2.5">{p.no}</td>
                     <td className="whitespace-nowrap px-3 py-2.5 font-semibold tabular-nums text-slate-800">{day(c.submitted_on || c.fill_date)}</td>
                     <td className="truncate px-3 py-2.5 font-medium text-slate-800" title={nameOf(c.claimant_id)}>
                       {nameOf(c.claimant_id)}
                     </td>
-                    <td className="px-3 py-2.5 text-right">
-                      <span className="block font-semibold tabular-nums text-slate-900">{money(payableOf(c))}</span>
-                      {(topup || c.topup_request_id) && <span className="text-xs font-medium text-sky-700">Top-up</span>}
-                      {litres > 0 && <span className="text-xs tabular-nums text-slate-500">{num(litres, 2)} L</span>}
-                    </td>
+                    <td className="px-3 py-2.5 text-right">{p.amount}</td>
+                    <td className="px-3 py-2.5">{p.receipts}</td>
+                    {showStatus && <td className="px-3 py-2.5">{p.status}</td>}
                     <td className="px-3 py-2.5">
-                      {topup ? (
-                        <span className="block min-w-0">
-                          <span className="block font-medium leading-snug text-slate-700">{c.card}</span>
-                          {c.reason && <span className="block truncate text-xs text-slate-500" title={c.reason}>{c.reason}</span>}
-                        </span>
-                      ) : c.topup_request_id ? (
-                        // a top-up: the payment voucher from Accounts, then the requester's reload receipt
-                        <div className="space-y-1.5">
-                          <div>
-                            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Payment voucher</p>
-                            <VoucherFiles docs={docs[c.id]} />
-                          </div>
-                          <div>
-                            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Receipt</p>
-                            {pics.length === 0 ? <span className="text-xs text-slate-400">Not attached yet</span> : receiptThumbs(c, pics)}
-                          </div>
-                        </div>
-                      ) : pics.length === 0 ? (
-                        <span className="text-xs text-slate-400">No receipt attached</span>
-                      ) : (
-                        receiptThumbs(c, pics)
-                      )}
-                    </td>
-                    {showStatus && (
-                      <td className="px-3 py-2.5">
-                        <span className="inline-flex items-center gap-1.5">
-                          <StatusBadge status={c.status} cancelled={isCancelled(c)} stage={topup ? null : topupStage(c, docs[c.id]?.length > 0)} />
-                          {!topup && !c.topup_request_id && <PaymentDocsButton docs={docs[c.id]} />}
-                        </span>
-                        {topup ? (
-                          <span className="mt-1 block pl-2 text-xs leading-snug text-slate-500">Fleet card top-up request</span>
-                        ) : waiting ? (
-                          <span className="mt-1 block pl-2 text-xs leading-snug text-slate-500">
-                            {tuReq?.decided_at && (
-                              <span className="block">
-                                Approved by {nameOf(tuReq.decided_by)} <span className="whitespace-nowrap">on {dayTime(tuReq.decided_at)}</span>
-                              </span>
-                            )}
-                            {c.review_note && (
-                              <span className="block font-semibold text-red-600" title={c.review_note}>
-                                Sent back to the requester: {c.review_note}
-                              </span>
-                            )}
-                          </span>
-                        ) : (
-                          <StatusLine claim={c} nameOf={nameOf} />
-                        )}
-                      </td>
-                    )}
-                    <td className="px-3 py-2.5">
-                      <div className="flex items-center justify-end gap-1.5">
-                        {approveHere && (
-                          <>
-                            <Tip label="Approve">
-                              <button type="button" disabled={busy} onClick={() => onApprove([c])} className={`${round} bg-green-600 text-white shadow-sm hover:bg-green-700`} aria-label={`Approve ${claimNo(c, 0)}`}>
-                                <IconCheck width={18} height={18} />
-                              </button>
-                            </Tip>
-                            <Tip label="Reject">
-                              <button type="button" disabled={busy} onClick={() => onReject(c)} className={`${round} border border-red-200 bg-white text-red-600 hover:bg-red-50`} aria-label={`Reject ${claimNo(c, 0)}`}>
-                                <IconX width={18} height={18} />
-                              </button>
-                            </Tip>
-                          </>
-                        )}
-                        {payHere && c.topup_request_id && onComplete ? (
-                          // a top-up: the voucher is in already; the receipt is right → finished
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => onComplete(c)}
-                            className="flex h-9 items-center justify-center whitespace-nowrap rounded-full bg-emerald-600 px-3 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
-                            title="The reload receipt is right: this top-up is complete"
-                          >
-                            Mark as complete
-                          </button>
-                        ) : payHere && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => onPay([c])}
-                            className="flex h-9 items-center justify-center whitespace-nowrap rounded-full bg-emerald-600 px-3 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
-                            title="Mark paid"
-                          >
-                            Mark paid
-                          </button>
-                        )}
-                        {/* the voucher is attached once; after that the row waits for the requester's receipt */}
-                        {waiting && canPay(c) && onVoucher && !docs[c.id]?.length && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => onVoucher(c)}
-                            className="flex h-9 items-center justify-center whitespace-nowrap rounded-full bg-sky-600 px-3 text-xs font-semibold text-white shadow-sm hover:bg-sky-700 disabled:opacity-50"
-                            title="Attach the payment voucher"
-                          >
-                            Payment voucher
-                          </button>
-                        )}
-                        {payHere && c.topup_request_id && onSendBack && (
-                          <Tip label="Receipt not right: send back">
-                            <button type="button" disabled={busy} onClick={() => onSendBack(c)} className={`${round} border border-red-200 bg-white text-red-600 hover:bg-red-50`} aria-label={`Send back ${claimNo(c, 0)}`}>
-                              <IconX width={18} height={18} />
-                            </button>
-                          </Tip>
-                        )}
-                        {!topup && c.topup_request_id && onPrintTopup && (
-                          <Tip label="Print the top-up request">
-                            <button type="button" disabled={busy} onClick={() => onPrintTopup(c)} className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-brand" aria-label="Print the top-up request">
-                              <IconPrint width={18} height={18} />
-                            </button>
-                          </Tip>
-                        )}
-                        {topup ? (
-                          <span className="h-9 w-9" aria-hidden="true" />
-                        ) : (
-                        <Tip label="View claim">
-                          <Link to={`/diesel/claims/${c.id}?from=review`} className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-brand" aria-label="View claim">
-                            <IconEye width={18} height={18} />
-                          </Link>
-                        </Tip>
-                        )}
-                      </div>
+                      <div className="flex items-center justify-end gap-1.5">{p.actions}</div>
                     </td>
                   </tr>
                 )
@@ -374,6 +427,7 @@ export function ClaimsTable({
             </tbody>
           </table>
         </div>
+        </>
       )}
 
       {viewing && (
