@@ -58,7 +58,6 @@ table.d td.k { width: 34%; font-weight: 700; background: #f6f8f7; }
     ${row('Request no.', `<b>${esc(topupNo(r))}</b>${d.claimNo != null ? ` &nbsp;·&nbsp; Top-up claim ${esc(String(d.claimNo).padStart(3, '0'))}` : ''}`)}
     ${row('Requested by', `${esc(d.requestedBy || '—')}${r.requested_at ? ` on ${esc(dayTime(r.requested_at))}` : ''}`)}
     ${row('Fleet card no.', `<b>${esc(d.cardNo || '—')}</b>${d.provider ? ` · ${esc(d.provider)}` : ''}`)}
-    ${row('Vehicle', esc(d.vehicle || '—'))}
     ${d.balance != null ? row('Card balance (system, when printed)', esc(money(d.balance))) : ''}
     ${row('Top-up amount', `<span class="amt">${esc(money(r.amount))}</span>`)}
     ${r.needed_by ? row('Needed by', esc(day(r.needed_by))) : ''}
