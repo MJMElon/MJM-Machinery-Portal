@@ -772,6 +772,16 @@ export async function sendBackTopupClaim(claimId, note) {
   }
   notifyClaim(claimId)
 }
+/** The requester: cancel a top-up that is still waiting for its reload receipt (it stays in the lists as Cancelled). */
+export async function cancelTopupClaim(claimId, reason) {
+  const { error } = await supabase.rpc('machinery_topup_claim_cancel', { p_claim: claimId, p_reason: reason || null })
+  if (error) {
+    if (['PGRST202', '42883'].includes(error.code)) throw new Error('Run the SQL migration 20270117 (cancel a top-up claim) first.')
+    throw friendly(error)
+  }
+}
+/** A cancelled top-up claim (kept in the lists; it counts nowhere, like a rejected claim). */
+export const isCancelled = (c) => Boolean(c?.cancelled_at)
 /** A top-up claim still waiting for its reload receipt (a draft made when the top-up request was approved). */
 export const isTopupDraft = (c) => Boolean(c?.topup_request_id) && c.status === 'draft'
 

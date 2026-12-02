@@ -35,8 +35,9 @@ export function Stats({ items }) {
   )
 }
 
-export function StatusBadge({ status }) {
-  const s = CLAIM_STATUS[status] || { label: status, color: 'slate' }
+/** cancelled: a cancelled top-up claim (saved as rejected, shown as Cancelled). */
+export function StatusBadge({ status, cancelled = false }) {
+  const s = cancelled ? { label: 'Cancelled', color: 'slate' } : CLAIM_STATUS[status] || { label: status, color: 'slate' }
   return <Badge color={s.color}>{s.label}</Badge>
 }
 

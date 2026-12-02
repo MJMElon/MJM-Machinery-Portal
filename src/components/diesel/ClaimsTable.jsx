@@ -4,7 +4,7 @@ import { Button } from '../ui.jsx'
 import { IconChevron, IconCheck, IconEye, IconPrint, IconRefresh, IconSearch, IconX } from '../icons.jsx'
 import { StatusBadge } from './shared.jsx'
 import { PaymentDocsButton } from './PaymentDocs.jsx'
-import { CLAIM_STATUS, isReload, isTopupDraft, openReceipt, receiptUrls } from '../../lib/diesel.js'
+import { CLAIM_STATUS, isCancelled, isReload, isTopupDraft, openReceipt, receiptUrls } from '../../lib/diesel.js'
 import { day, money, num } from '../../lib/format.js'
 
 // Claims Approval: one table for the three tabs, same columns and spacing.
@@ -251,7 +251,7 @@ export function ClaimsTable({
                     {showStatus && (
                       <td className="px-3 py-2.5">
                         <span className="inline-flex items-center gap-1.5">
-                          {waiting ? <span className="inline-flex items-center rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-semibold text-sky-800">Top-up approved</span> : <StatusBadge status={c.status} />}
+                          {waiting ? <span className="inline-flex items-center rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-semibold text-sky-800">Top-up approved</span> : <StatusBadge status={c.status} cancelled={isCancelled(c)} />}
                           {!topup && <PaymentDocsButton docs={docs[c.id]} />}
                         </span>
                         {topup ? (
@@ -382,6 +382,12 @@ function Tip({ label, children }) {
 
 /** Under the status: who did it and when ("Approved by Ahmad on 22 Nov 2026"). */
 function StatusLine({ claim, nameOf }) {
+  if (isCancelled(claim))
+    return (
+      <span className="mt-1 block pl-2 text-xs leading-snug text-slate-500" title={claim.review_note || ''}>
+        Cancelled by {nameOf(claim.cancelled_by)} <span className="whitespace-nowrap">on {day(new Date(new Date(claim.cancelled_at).getTime() + 8 * 3600 * 1000).toISOString().slice(0, 10))}</span>
+      </span>
+    )
   const verb = { approved: 'Approved', rejected: 'Rejected', paid: 'Paid' }[claim.status]
   if (!verb || !claim.reviewed_at) return null
   return (
