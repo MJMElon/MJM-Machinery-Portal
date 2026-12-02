@@ -366,7 +366,7 @@ export function FleetCardInUse({ company, access, card, vehicles, people, ledger
       {/* Edit drivers: pop-up. Left: the company's Fuel Manage users (not drivers yet);
           right: this card's drivers. Add moves a person from left to right, remove back. */}
       {editDrivers && (
-        <Modal open wide onClose={() => !busy && cancelDrivers()} title={`Fleet card drivers${card.card_no ? ` · ${card.card_no}` : ''}`}>
+        <Modal open wide="xl" onClose={() => !busy && cancelDrivers()} title={`Fleet card drivers${card.card_no ? ` · ${card.card_no}` : ''}`}>
           {error && <p className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="flex min-w-0 flex-col">
@@ -400,6 +400,11 @@ export function FleetCardInUse({ company, access, card, vehicles, people, ledger
                     <li key={uid} className="flex items-center gap-2 px-3 py-2 text-sm">
                       <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold text-slate-600">{i + 1}</span>
                       <span className="min-w-0 flex-1 truncate font-medium text-slate-800">{nameOf(uid)}</span>
+                      {person.get(uid) && !person.get(uid).has_access && !person.get(uid).is_super_admin && (
+                        <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-500" title="No Fuel Manage access in this company any more (moved to another company?)">
+                          Not in company
+                        </span>
+                      )}
                       {i === 0 && <span className="shrink-0 text-xs text-slate-500">Main driver</span>}
                       <button
                         type="button"
