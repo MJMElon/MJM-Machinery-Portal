@@ -55,6 +55,8 @@ export function FleetCardInUse({ company, access, card, vehicles, people, ledger
   const [userQuery, setUserQuery] = useState('')
   const [form, setForm] = useState(() => detailsOf(card))
   const [drivers, setDrivers] = useState(() => driversOf(card))
+  // main driver: optional (★ on one driver, or none); kept in driver_id
+  const [main, setMain] = useState(card.driver_id || null)
   const [vehicleQuery, setVehicleQuery] = useState('')
   const [busy, setBusy] = useState(false)
   const [clearPw, setClearPw] = useState(false)
@@ -80,6 +82,7 @@ export function FleetCardInUse({ company, access, card, vehicles, people, ledger
   useEffect(() => {
     setForm(detailsOf(card))
     setDrivers(driversOf(card))
+    setMain(card.driver_id || null)
   }, [card])
 
   const vById = useMemo(() => new Map(vehicles.map((v) => [v.id, v])), [vehicles])
@@ -123,7 +126,7 @@ export function FleetCardInUse({ company, access, card, vehicles, people, ledger
     })
   const saveDrivers = () =>
     run(async () => {
-      await saveCard(company.id, { id: card.id, driver_ids: drivers, driver_id: drivers[0] || null })
+      await saveCard(company.id, { id: card.id, driver_ids: drivers, driver_id: main && drivers.includes(main) ? main : null })
       for (const n of namedDraft) if (!n.id) await addNamedDriver(company.id, card.id, n)
       for (const n of named) if (!namedDraft.some((x) => x.id === n.id)) await deleteNamedDriver(n.id)
       setUserQuery('')
@@ -133,6 +136,7 @@ export function FleetCardInUse({ company, access, card, vehicles, people, ledger
     })
   const cancelDrivers = () => {
     setDrivers(driversOf(card))
+    setMain(card.driver_id || null)
     setNamedDraft(named)
     setUserQuery('')
     setError('')
@@ -362,7 +366,7 @@ export function FleetCardInUse({ company, access, card, vehicles, people, ledger
                   <li key={uid} className="flex items-center gap-3 px-3 py-2 text-sm">
                     <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold text-slate-600">{i + 1}</span>
                     <span className="flex-1 truncate text-slate-800">{nameOf(uid)}</span>
-                    {i === 0 && <span className="text-xs text-slate-500">Main driver</span>}
+                    {uid === card.driver_id && <span className="text-xs text-slate-500">Main driver</span>}
                   </li>
                 ))}
                 {named.map((n, i) => (
@@ -425,16 +429,16 @@ export function FleetCardInUse({ company, access, card, vehicles, people, ledger
                           Not in company
                         </span>
                       )}
-                      {/* star: filled on the main driver (first); click another's star to make them main */}
-                      {i === 0 && <span className="shrink-0 text-xs font-semibold text-amber-600">Main driver</span>}
+                      {/* star: the main driver (optional). Click a star to make that driver main; click the main one's star again: no main driver */}
+                      {uid === main && <span className="shrink-0 text-xs font-semibold text-amber-600">Main driver</span>}
                       <button
                         type="button"
-                        onClick={() => i !== 0 && setDrivers((d) => [uid, ...d.filter((x) => x !== uid)])}
-                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-lg leading-none ${i === 0 ? 'cursor-default text-amber-500' : 'text-slate-300 hover:bg-amber-50 hover:text-amber-500'}`}
-                        aria-label={i === 0 ? 'Main driver' : `Make ${nameOf(uid)} the main driver`}
-                        title={i === 0 ? 'Main driver' : 'Make main driver'}
+                        onClick={() => setMain((m) => (m === uid ? null : uid))}
+                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-lg leading-none ${uid === main ? 'text-amber-500 hover:bg-amber-50' : 'text-slate-300 hover:bg-amber-50 hover:text-amber-500'}`}
+                        aria-label={uid === main ? `${nameOf(uid)} is the main driver: click for no main driver` : `Make ${nameOf(uid)} the main driver`}
+                        title={uid === main ? 'Main driver (click again: no main driver)' : 'Make main driver'}
                       >
-                        {i === 0 ? '★' : '☆'}
+                        {uid === main ? '★' : '☆'}
                       </button>
                       <button
                         type="button"

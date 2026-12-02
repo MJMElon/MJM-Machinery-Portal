@@ -202,7 +202,8 @@ export default function FleetCardPage({ mode }) {
       const savedId = await saveCard(company.id, {
         id: id || undefined,
         vehicle_id: form.vehicle_id,
-        driver_id: form.driver_ids[0] || null,
+        // main driver is optional: an existing card keeps its main driver while they are still on it
+        driver_id: card?.driver_id && form.driver_ids.includes(card.driver_id) ? card.driver_id : null,
         driver_ids: form.driver_ids,
         provider: form.provider.trim() || null,
         subsidy_litres:
@@ -739,7 +740,7 @@ export default function FleetCardPage({ mode }) {
                       <span className="flex-1 text-slate-800">
                         {person.get(uid) ? personLabel(person.get(uid)) : "Unknown user"}
                       </span>
-                      {i === 0 && (
+                      {uid === card?.driver_id && (
                         <span className="text-xs text-slate-500">Main driver</span>
                       )}
                       {!ro && (
@@ -969,7 +970,7 @@ export default function FleetCardPage({ mode }) {
                     <span className="flex-1 text-slate-800">
                       {person.get(uid) ? personLabel(person.get(uid)) : "Unknown user"}
                     </span>
-                    {i === 0 && (
+                    {uid === card?.driver_id && (
                       <span className="text-xs text-slate-500">Main driver</span>
                     )}
                     {!ro && (

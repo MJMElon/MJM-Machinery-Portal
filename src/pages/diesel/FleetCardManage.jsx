@@ -333,7 +333,7 @@ export default function FleetCardManage() {
                 >
                   {canDrag && <span className="shrink-0 text-slate-300" aria-hidden="true">⠿</span>}
                   <span className="min-w-0 flex-1 truncate">{p ? personLabel(p) : 'Unknown user'}</span>
-                  {i === 0 && <span className="shrink-0 text-amber-500" title="Main driver">★</span>}
+                  {uid === c.driver_id && <span className="shrink-0 text-amber-500" title="Main driver">★</span>}
                 </span>
                 {estBox(uid, p ? personLabel(p) : 'this driver')}
               </li>
@@ -560,7 +560,7 @@ function SubsidyBox({ groups, showAll, everyone, canEdit, onStep }) {
     const vById = new Map(g.vehicles.map((v) => [v.id, v]))
     const local = new Map(g.people.map((p) => [p.user_id, p]))
     return g.cards.filter(isSubsidyApp).map((card) => {
-      const uid = card.driver_ids?.[0] || card.driver_id
+      const uid = card.driver_id || card.driver_ids?.[0]
       const person = uid ? local.get(uid) || everyone.get(uid) : null
       const named = (g.named || []).find((n) => n.card_id === card.id)
       const vehicle = vById.get(card.vehicle_id)

@@ -940,8 +940,9 @@ export async function saveFuelEstimate(companyId, driverKey, litres) {
 export async function moveCardDriver(companyId, from, to, userId) {
   const fromIds = (from.driver_ids || []).filter((x) => x !== userId)
   const toIds = (to.driver_ids || []).includes(userId) ? to.driver_ids : [...(to.driver_ids || []), userId]
-  await saveCard(companyId, { id: to.id, driver_ids: toIds, driver_id: toIds[0] || null })
-  await saveCard(companyId, { id: from.id, driver_ids: fromIds, driver_id: fromIds[0] || null })
+  // the main driver (optional) stays; a main driver who moves away leaves the card with none
+  await saveCard(companyId, { id: to.id, driver_ids: toIds, driver_id: to.driver_id || null })
+  await saveCard(companyId, { id: from.id, driver_ids: fromIds, driver_id: from.driver_id && from.driver_id !== userId ? from.driver_id : null })
 }
 export async function addNamedDriver(companyId, cardId, { name, phone }) {
   const { error } = await supabase.from(NAMED).insert({ company_id: companyId, card_id: cardId, name: name.trim(), phone: phone?.trim() || null })
