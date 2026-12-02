@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link, useOutletContext } from 'react-router-dom'
+import { Link, useNavigate, useOutletContext } from 'react-router-dom'
 import PageHeader from '../../components/PageHeader.jsx'
 import { Button, Card } from '../../components/ui.jsx'
 import { IconConsolidate, IconPlus } from '../../components/icons.jsx'
 import { FleetCardTile } from '../../components/diesel/FleetCardTile.jsx'
 import { Empty, ErrorBox, Loading } from '../../components/diesel/shared.jsx'
-import { StatementImportModal } from '../../components/diesel/StatementImport.jsx'
 import { NewTopupModal } from '../../components/diesel/TopupRequests.jsx'
 import { TopupListModal } from '../../components/diesel/TopupList.jsx'
-import { ReloadModal } from '../../components/diesel/CardModals.jsx'
-import { CARD_CHECKLIST, autoTopupCheck, cardBalances, cardLedger, checklistDone, lastImports, listCardData, listCompanyNamedDrivers, listPeople, listVehicles, moveCardDriver, personLabel } from '../../lib/diesel.js'
+import { CARD_CHECKLIST, autoTopupCheck, cardBalances, cardLedger, checklistDone, isSubsidyApp, subsidyComplete, subsidyNextStep, listCardData, listCompanyNamedDrivers, listPeople, listVehicles, moveCardDriver, personLabel } from '../../lib/diesel.js'
 import { thisMonth } from '../../lib/format.js'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 
@@ -54,12 +52,9 @@ export default function FleetCardManage() {
   const [groups, setGroups] = useState([]) // [{ company, cards, usage, vehicles, ledger }]
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [imports, setImports] = useState(null) // statement import available (migration 20261212)
-  const [importing, setImporting] = useState(false)
   const [asking, setAsking] = useState(false)
   const [topupMenu, setTopupMenu] = useState(false) // the ▾ beside Request top up
   const [listing, setListing] = useState(false) // the top up request list
-  const [opening, setOpening] = useState(false) // Opening balance: the card's RM balance when Fuel Manage starts
   const [sent, setSent] = useState('')
 
   const { companies } = useCompany()
@@ -77,8 +72,7 @@ export default function FleetCardManage() {
       const list = [company, ...(showAll ? sisters : [])]
       // automatic top-up requests that are due go out now (quietly; also every hour in the database)
       await Promise.all(list.map((co) => autoTopupCheck(co.id)))
-      const [im, ...loaded] = await Promise.all([lastImports(company.id), ...list.map(loadCompany)])
-      setImports(im)
+      const loaded = await Promise.all(list.map(loadCompany))
       setGroups(loaded)
       setError('')
     } catch (e) {
@@ -238,11 +232,6 @@ export default function FleetCardManage() {
       <PageHeader
         right={
           <div className="flex flex-wrap gap-2">
-            {access.can('cards', 'edit') && imports && (
-              <Button variant="secondary" onClick={() => setImporting(true)}>
-                Import statement
-              </Button>
-            )}
             {/* Consolidate: an icon button that shows the fleet cards of every company of this business too */}
             {canConsolidate && (
               <button
@@ -255,11 +244,6 @@ export default function FleetCardManage() {
               >
                 <IconConsolidate width={20} height={20} />
               </button>
-            )}
-            {access.can('cards', 'add') && (
-              <Button variant="secondary" onClick={() => setOpening(true)} title="Enter a fleet card's balance on the day you start using Fuel Manage">
-                Opening balance
-              </Button>
             )}
             {/* Only Procurement (and super admins) request top-ups */}
             {access.procurement ? (
@@ -311,20 +295,6 @@ export default function FleetCardManage() {
       />
       <ErrorBox>{error}</ErrorBox>
       {sent && <p className="rounded-xl bg-green-50 px-3 py-2 text-sm font-medium text-green-800">{sent}</p>}
-      {importing && <StatementImportModal company={company} onClose={() => setImporting(false)} onDone={load} />}
-      {opening && (
-        <ReloadModal
-          company={company}
-          cards={mineGroup ? mineGroup.cards : []}
-          title="Opening balance"
-          reference="Opening balance"
-          onClose={() => setOpening(false)}
-          onSaved={() => {
-            setSent('Opening balance saved.')
-            load()
-          }}
-        />
-      )}
       {listing && <TopupListModal companies={showAll ? [company, ...sisters] : [company]} onClose={() => setListing(false)} />}
       {asking && (
         <NewTopupModal
@@ -385,7 +355,63 @@ export default function FleetCardManage() {
           </div>
         )}
       </Card>
+
+      {/* Diesel subsidy application: summary of every card being applied for; the page has the details */}
+      {!loading && <SubsidyBox groups={groups} showAll={showAll} />}
     </div>
+  )
+}
+
+function SubsidyBox({ groups, showAll }) {
+  const navigate = useNavigate()
+  const apps = groups.flatMap((g) => {
+    const vById = new Map(g.vehicles.map((v) => [v.id, v]))
+    return g.cards.filter(isSubsidyApp).map((card) => ({ card, company: g.company, vehicle: vById.get(card.vehicle_id) }))
+  })
+  const open = apps.filter((a) => !subsidyComplete(a.card)).sort((a, b) => checklistDone(a.card) - checklistDone(b.card))
+  const done = apps.length - open.length
+  return (
+    <Card className="p-4 sm:p-5">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="font-semibold text-slate-800">Diesel subsidy application</h3>
+          <p className="text-xs text-slate-500">
+            {apps.length} application{apps.length === 1 ? '' : 's'} · <span className="text-amber-700">{open.length} in progress</span> · <span className="text-emerald-700">{done} completed</span>
+          </p>
+        </div>
+        <Button variant="secondary" onClick={() => navigate('/diesel/cards/subsidy')}>
+          Diesel subsidy application →
+        </Button>
+      </div>
+      {open.length === 0 ? (
+        <p className="text-sm text-slate-400">{apps.length ? 'Every application is completed.' : 'No application yet.'}</p>
+      ) : (
+        <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+          {open.slice(0, 6).map((a) => {
+            const n = checklistDone(a.card)
+            const next = subsidyNextStep(a.card)
+            return (
+              <li key={a.card.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 text-sm">
+                <span className="min-w-[9rem] font-semibold text-slate-800">
+                  {showAll && <span className="mr-1 rounded bg-slate-100 px-1 text-[10px] font-bold text-slate-600">{shortName(a.company)}</span>}
+                  {a.vehicle ? a.vehicle.reg_no || a.vehicle.name : 'No vehicle'}
+                </span>
+                <span className="flex w-40 items-center gap-2">
+                  <span className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
+                    <span className="block h-full rounded-full bg-brand" style={{ width: `${(n / CARD_CHECKLIST.length) * 100}%` }} />
+                  </span>
+                  <span className="text-xs tabular-nums text-slate-600">
+                    {n}/{CARD_CHECKLIST.length}
+                  </span>
+                </span>
+                <span className="min-w-0 flex-1 truncate text-xs text-slate-500">Next: {next?.label}</span>
+              </li>
+            )
+          })}
+          {open.length > 6 && <li className="px-3 py-2 text-xs text-slate-500">and {open.length - 6} more…</li>}
+        </ul>
+      )}
+    </Card>
   )
 }
 

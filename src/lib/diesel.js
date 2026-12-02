@@ -635,6 +635,11 @@ export const CARD_CHECKLIST = [
   { group: 'Driver', key: 'gdl', label: 'GDL course' }
 ]
 export const checklistDone = (card) => CARD_CHECKLIST.filter((i) => card?.checklist?.[i.key]?.done).length
+// Diesel subsidy application (KPDN): a card being applied for, and whether every step is done
+export const isSubsidyApp = (card) => Boolean(card?.kpdn_apply) || card?.status === 'application'
+export const subsidyComplete = (card) => checklistDone(card) === CARD_CHECKLIST.length && Boolean(card?.licence_expiry)
+/** The first step not done yet (null when all are done). */
+export const subsidyNextStep = (card) => CARD_CHECKLIST.find((i) => !card?.checklist?.[i.key]?.done) || (card?.licence_expiry ? null : { key: 'licence', label: 'Licence expiry date' })
 
 export async function getCard(id) {
   const { data, error } = await supabase.from(DIESEL.cards).select('*').eq('id', id).maybeSingle()

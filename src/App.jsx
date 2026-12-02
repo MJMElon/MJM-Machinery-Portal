@@ -34,6 +34,7 @@ const DieselUsage = lazyPage(() => import('./pages/diesel/DieselUsage.jsx'))
 const FuelRecords = lazyPage(() => import('./pages/diesel/FuelRecords.jsx'))
 const FuelRecordMobile = lazyPage(() => import('./pages/diesel/FuelRecordMobile.jsx'))
 const FleetCardManage = lazyPage(() => import('./pages/diesel/FleetCardManage.jsx'))
+const DieselSubsidy = lazyPage(() => import('./pages/diesel/DieselSubsidy.jsx'))
 const FleetCardPage = lazyPage(() => import('./pages/diesel/FleetCardPage.jsx'))
 const DieselUsers = lazyPage(() => import('./pages/diesel/DieselUsers.jsx'))
 const WorkerFuel = lazyPage(() => import('./pages/worker/WorkerApp.jsx').then((m) => ({ default: m.WorkerFuel })))
@@ -94,6 +95,7 @@ export default function App() {
             <Route path="records" element={<FuelRecords />} />
             <Route path="records/mobile" element={<Navigate to="/app/fuel" replace />} />
             <Route path="cards" element={<FleetCardManage />} />
+            <Route path="cards/subsidy" element={<DieselSubsidy />} />
             <Route path="cards/topup" element={<Navigate to="/diesel/claims/review?tab=pending" replace />} />
             <Route path="cards/new" element={<FleetCardPage key="new" mode="new" />} />
             <Route path="cards/:id" element={<FleetCardPage key="view" mode="view" />} />
