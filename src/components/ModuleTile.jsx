@@ -73,6 +73,20 @@ export function TileGrid({ children, orderKey, layout = 'grid' }) {
   const gesture = useRef(null)
   const hold = useRef(null)
   const suppressClick = useRef(false)
+  // On a phone a finger that lands on a tile must still scroll the page: the tiles let the
+  // browser pan (touch-action: pan-y) until they shake. Once they do (press and hold), the
+  // finger's moves are kept from scrolling here, so the same touch can drag the tile.
+  const shaking = useRef(false)
+  useEffect(() => {
+    shaking.current = editing
+  }, [editing])
+  useEffect(() => {
+    const grid = gridRef.current
+    if (!grid) return
+    const hold = (e) => shaking.current && e.cancelable && e.preventDefault()
+    grid.addEventListener('touchmove', hold, { passive: false })
+    return () => grid.removeEventListener('touchmove', hold)
+  }, [])
 
   useEffect(() => setOrder(storageKey ? readJson(storageKey) : []), [storageKey])
 
@@ -107,6 +121,7 @@ export function TileGrid({ children, orderKey, layout = 'grid' }) {
     if (!editing) {
       hold.current = setTimeout(() => {
         if (gesture.current?.id === id && !gesture.current.moved) {
+          shaking.current = true // at once: the very next move of this finger drags, it does not scroll
           setEditing(true)
           suppressClick.current = true
           navigator.vibrate?.(15)
@@ -179,7 +194,7 @@ export function TileGrid({ children, orderKey, layout = 'grid' }) {
             <div
               key={id}
               data-tile={id}
-              className={`relative touch-none transition-opacity ${editing ? `cursor-grab active:cursor-grabbing ${list ? 'row-wiggle' : 'tile-wiggle'}` : ''} ${lifted ? 'opacity-30' : ''}`}
+              className={`relative ${editing ? 'touch-none' : 'touch-pan-y touch-pinch-zoom'} transition-opacity ${editing ? `cursor-grab active:cursor-grabbing ${list ? 'row-wiggle' : 'tile-wiggle'}` : ''} ${lifted ? 'opacity-30' : ''}`}
               style={editing ? { animationDelay: `${(i % 4) * -0.12}s` } : undefined}
               onPointerDown={(e) => start(e, id)}
               onPointerMove={move}
