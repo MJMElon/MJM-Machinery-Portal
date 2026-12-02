@@ -9,6 +9,9 @@ import { supabase, supabaseEnabled, ADMIN_TABLE, INTRANET_URL } from '../lib/sup
 // Anyone who arrives without a token or a session is sent to MJM Intranet.
 const AuthContext = createContext(null)
 
+/** This page load came from MJM Intranet (it carried a sign-in token). Read once, before the token is taken off the address. */
+export const FROM_INTRANET = Boolean(peekGwToken())
+
 export function AuthProvider({ children }) {
   const [session, setSession] = useState(null)
   const [access, setAccess] = useState('unknown') // unknown | granted | denied | error
