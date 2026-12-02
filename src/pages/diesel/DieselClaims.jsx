@@ -8,7 +8,7 @@ import { FuelDashboard } from '../../components/diesel/FuelDashboard.jsx'
 import { CLAIM_STATUS, cancelTopup, cancelTopupClaim, deleteClaim, isCancelled, listTopups, topupNo, isReload, isTopupDraft, topupStage, listClaimCards, listClaimLines, listClaims, listPaymentDocs, listPeople, listClaimVehicles, notifyClaim, personLabel, remindApprovers, removeReceipt, setClaimStatus } from '../../lib/diesel.js'
 import { printClaim } from '../../components/diesel/ClaimPrint.js'
 import { printTopupRequest } from '../../components/diesel/TopupPrint.js'
-import { dayTime } from '../../components/diesel/ClaimsTable.jsx'
+import { Tip, dayTime } from '../../components/diesel/ClaimsTable.jsx'
 import { PaymentDocsButton } from '../../components/diesel/PaymentDocs.jsx'
 import { day, money, num } from '../../lib/format.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
@@ -378,9 +378,7 @@ export default function DieselClaims() {
                   return (
                     <tr key={c.id} className="hover:bg-slate-50/60">
                       <td className="whitespace-nowrap py-3 pl-5 pr-3 align-middle">
-                        <Link to={`/diesel/claims/${c.id}`} className="font-semibold tabular-nums text-slate-800 hover:text-brand">
-                          {claimNo(c, i)}
-                        </Link>
+                        <span className="font-semibold tabular-nums text-slate-800">{claimNo(c, i)}</span>
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 align-middle font-semibold tabular-nums text-slate-800">{day(c.submitted_on || c.fill_date)}</td>
                       <td className="whitespace-nowrap px-3 py-3 align-middle">
@@ -400,13 +398,13 @@ export default function DieselClaims() {
                       </td>
                       <td className="px-3 py-3 align-middle">
                         {/* Side by side when there is room; each on its own line when the column is narrow */}
-                        <Link to={`/diesel/claims/${c.id}`} className="flex flex-wrap gap-x-5 gap-y-0.5 text-slate-800 hover:text-brand">
+                        <div className="flex flex-wrap gap-x-5 gap-y-0.5 text-slate-800">
                           {/* only what the claim has */}
                           {cash.n > 0 && <span className="whitespace-nowrap text-amber-700">Cash fuel claim: {cash.n}</span>}
                           {sub.n > 0 && <span className="whitespace-nowrap text-emerald-700">Subsidy fuel claim: {sub.n}</span>}
                           {reload.n > 0 && <span className="whitespace-nowrap text-sky-700">Fleet card reload: {reload.n}</span>}
                           {cash.n + sub.n + reload.n === 0 && <span className="text-slate-400">No receipt yet</span>}
-                        </Link>
+                        </div>
                         {/* a top-up Accounts sent back: the reason, so the requester knows what to correct */}
                         {isTopupDraft(c) && c.review_note && <span className="mt-0.5 block text-xs font-semibold leading-snug text-red-600">Sent back by Accounts: {c.review_note}</span>}
                       </td>
@@ -426,7 +424,24 @@ export default function DieselClaims() {
                             disabled={busyId === c.id}
                           />
                           {c.topup_request_id ? (
-                            <ActionButton onClick={canCancel(c) ? () => cancelClaim(c) : null} label="Cancel this top-up" Icon={IconX} danger disabled={busyId === c.id} />
+                            <ActionButton
+                              onClick={canCancel(c) ? () => cancelClaim(c) : null}
+                              label="Cancel this top-up"
+                              off={
+                                isCancelled(c)
+                                  ? 'Already cancelled'
+                                  : c.status === 'paid'
+                                    ? 'Completed: it can no longer be cancelled'
+                                    : c.status === 'approved'
+                                      ? 'Receipt submitted: Accounts are checking it'
+                                      : docs[c.id]?.length
+                                        ? 'Accounts attached the payment voucher: it can no longer be cancelled'
+                                        : ''
+                              }
+                              Icon={IconX}
+                              danger
+                              disabled={busyId === c.id}
+                            />
                           ) : (
                             <ActionButton onClick={canDelete(c) ? () => remove(c) : null} label="Delete" Icon={IconTrash} danger disabled={busyId === c.id} />
                           )}
@@ -460,25 +475,33 @@ export function DraftCountdown({ claim }) {
   )
 }
 
-function ActionButton({ to, onClick, label, Icon, danger, disabled }) {
+// An icon in the Action column. Its name shows right above it while the mouse is on it
+// (also when it is greyed out: "… (not available)", or `off`: why it is not available).
+function ActionButton({ to, onClick, label, Icon, danger, disabled, off = '' }) {
   const cls = `flex h-9 w-9 items-center justify-center rounded-lg ${
     danger ? 'text-slate-400 hover:bg-red-50 hover:text-red-600' : 'text-slate-500 hover:bg-slate-100 hover:text-brand'
   } disabled:cursor-not-allowed disabled:opacity-30`
   if (!to && !onClick)
     return (
-      <span className={`${cls} cursor-not-allowed opacity-30`} title={`${label} not available`} aria-hidden="true">
-        <Icon width={18} height={18} />
-      </span>
+      <Tip label={off || `${label} (not available)`}>
+        <span className={`${cls} cursor-not-allowed opacity-30 hover:bg-transparent hover:text-slate-500`}>
+          <Icon width={18} height={18} />
+        </span>
+      </Tip>
     )
   if (to)
     return (
-      <Link to={to} className={cls} title={label} aria-label={label}>
-        <Icon width={18} height={18} />
-      </Link>
+      <Tip label={label}>
+        <Link to={to} className={cls} aria-label={label}>
+          <Icon width={18} height={18} />
+        </Link>
+      </Tip>
     )
   return (
-    <button onClick={onClick} disabled={disabled} className={cls} title={label} aria-label={label}>
-      <Icon width={18} height={18} />
-    </button>
+    <Tip label={label}>
+      <button onClick={onClick} disabled={disabled} className={cls} aria-label={label}>
+        <Icon width={18} height={18} />
+      </button>
+    </Tip>
   )
 }
