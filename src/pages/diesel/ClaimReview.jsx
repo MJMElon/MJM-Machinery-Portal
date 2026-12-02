@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useOutletContext, useSearchParams } from 'react-router-dom'
 import { Card } from '../../components/ui.jsx'
 import { Empty, ErrorBox, Loading } from '../../components/diesel/shared.jsx'
-import { decideTopup, isReload, isTopupDraft, payableLine, sendBackTopupClaim, undoTopup, listCardData, listClaimLines, listClaims, listPaymentDocs, listPeople, listTopups, listVehicles, personLabel, reviewClaim, topupNo } from '../../lib/diesel.js'
+import { decideTopup, isReload, isTopupDraft, sendBackTopupClaim, undoTopup, listCardData, listClaimLines, listClaims, listPaymentDocs, listPeople, listTopups, listVehicles, personLabel, reviewClaim, topupNo } from '../../lib/diesel.js'
 import { printTopupRequest } from '../../components/diesel/TopupPrint.js'
 import { money } from '../../lib/format.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
@@ -260,7 +260,7 @@ export default function ClaimReview() {
           <ClaimsTable
             mode={tab}
             rows={rows}
-            linesOf={(id) => (claims.find((c) => c.id === id)?.resubmitted ? linesOf(id) : linesOf(id).filter(payableLine))}
+            linesOf={linesOf}
             nameOf={nameOf}
             claimNo={noOf}
             payableOf={payableOf}
