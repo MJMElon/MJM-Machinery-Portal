@@ -283,14 +283,15 @@ export default function DieselClaims() {
       <PaymentDocsButton docs={docs[c.id]} />
     </span>
   )
-  const descOf = (c, cash, sub, reload) => (
+  // short: the mobile card, everything on one line (Cash: 1 · Subsidy: 1 · Reload: 1)
+  const descOf = (c, cash, sub, reload, short = false) => (
     <>
       {/* Side by side when there is room; each on its own line when the column is narrow */}
-      <div className="flex flex-wrap gap-x-5 gap-y-0.5 text-slate-800">
+      <div className={`flex text-slate-800 ${short ? 'flex-nowrap gap-x-3 overflow-hidden' : 'flex-wrap gap-x-5 gap-y-0.5'}`}>
         {/* only what the claim has */}
-        {cash.n > 0 && <span className="whitespace-nowrap text-amber-700">Cash fuel claim: {cash.n}</span>}
-        {sub.n > 0 && <span className="whitespace-nowrap text-emerald-700">Subsidy fuel claim: {sub.n}</span>}
-        {reload.n > 0 && <span className="whitespace-nowrap text-sky-700">Fleet card reload: {reload.n}</span>}
+        {cash.n > 0 && <span className="whitespace-nowrap text-amber-700">{short ? 'Cash' : 'Cash fuel claim'}: {cash.n}</span>}
+        {sub.n > 0 && <span className="whitespace-nowrap text-emerald-700">{short ? 'Subsidy' : 'Subsidy fuel claim'}: {sub.n}</span>}
+        {reload.n > 0 && <span className="whitespace-nowrap text-sky-700">{short ? 'Card reload' : 'Fleet card reload'}: {reload.n}</span>}
         {cash.n + sub.n + reload.n === 0 && <span className="text-slate-400">No receipt yet</span>}
       </div>
       {/* a top-up Accounts sent back: the reason, so the requester knows what to correct */}
@@ -432,14 +433,15 @@ export default function DieselClaims() {
               const reload = sumUp(ls.filter(isReload))
               return (
                 <li key={c.id} className="space-y-2 px-4 py-3 text-sm">
-                  <div className="flex items-center justify-between gap-2">
-                    <Link to={`/diesel/claims/${c.id}`} className="font-semibold tabular-nums text-slate-800">
+                  {/* claim no. + status on one line, the date on the right */}
+                  <div className="flex items-center gap-2">
+                    <Link to={`/diesel/claims/${c.id}`} className="shrink-0 font-semibold tabular-nums text-slate-800">
                       {claimNo(c, i)}
                     </Link>
-                    <span className="tabular-nums text-slate-600">{day(c.submitted_on || c.fill_date)}</span>
+                    <span className="min-w-0 flex-1">{statusOf(c)}</span>
+                    <span className="shrink-0 text-xs tabular-nums text-slate-500">{day(c.submitted_on || c.fill_date)}</span>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">{statusOf(c)}</div>
-                  <div>{descOf(c, cash, sub, reload)}</div>
+                  <div>{descOf(c, cash, sub, reload, true)}</div>
                   <div className="grid grid-cols-3 gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs">
                     <span>
                       <span className="block text-slate-500">Litre</span>
