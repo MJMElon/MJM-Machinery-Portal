@@ -4,7 +4,7 @@ import { Button } from '../ui.jsx'
 import { IconChevron, IconCheck, IconEye, IconPaperclip, IconPrint, IconRefresh, IconSearch, IconX } from '../icons.jsx'
 import { StatusBadge } from './shared.jsx'
 import { PaymentDocsButton } from './PaymentDocs.jsx'
-import { CLAIM_STATUS, isCancelled, isReload, isTopupDraft, openReceipt, paymentDocUrl, receiptUrls, topupStage } from '../../lib/diesel.js'
+import { CLAIM_STATUS, isCancelled, isReload, isTopupDraft, openPaymentDoc, openReceipt, receiptUrls, topupStage } from '../../lib/diesel.js'
 import { day, money, num } from '../../lib/format.js'
 
 // Claims Approval: one table for the three tabs, same columns and spacing.
@@ -396,7 +396,7 @@ function VoucherFiles({ docs }) {
   const open = async (d) => {
     setBusy(d.id)
     try {
-      window.open(await paymentDocUrl(d.path), '_blank', 'noopener')
+      await openPaymentDoc(d) // a floating window over the page
     } catch (e) {
       window.alert(e.message)
     } finally {
