@@ -599,6 +599,25 @@ export async function uploadRecordPhoto(companyId, userId, file) {
 export function removeRecordPhoto(path) {
   if (path) supabase.storage.from(RECORD_PHOTOS).remove([path]).catch(() => {})
 }
+/** The photos of a fuel record, in order: QR label, Before (meter at 0000), After (the litres). */
+export const recordPhotos = (r) =>
+  [
+    [r.qr_photo_path, 'QR code'],
+    [r.zero_photo_path, 'Before (meter at 0000)'],
+    [r.photo_path, 'After (litres)']
+  ]
+    .filter(([path]) => path)
+    .map(([path, label]) => ({ path, label }))
+/** Map of path → short-lived link for record photos. */
+export async function signRecordPhotos(paths, seconds = 600) {
+  const unique = [...new Set(paths.filter(Boolean))]
+  if (!unique.length) return {}
+  const { data, error } = await supabase.storage.from(RECORD_PHOTOS).createSignedUrls(unique, seconds)
+  if (error) throw new Error('Could not open the photos.')
+  const map = {}
+  for (const row of data || []) if (row.signedUrl) map[row.path] = row.signedUrl
+  return map
+}
 export async function openRecordPhoto(path) {
   const { data, error } = await supabase.storage.from(RECORD_PHOTOS).createSignedUrl(path, 600)
   if (error || !data) throw new Error('Could not open the photo.')

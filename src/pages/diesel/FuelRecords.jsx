@@ -4,7 +4,8 @@ import PageHeader from '../../components/PageHeader.jsx'
 import { Button, Card, Modal, Select, TextInput } from '../../components/ui.jsx'
 import { IconDownload, IconImage, IconPencil, IconPlus, IconTrash } from '../../components/icons.jsx'
 import { Empty, ErrorBox, F, Loading, MonthSelect, Stats, inputCls, monthsOf } from '../../components/diesel/shared.jsx'
-import { deleteFuelRecord, listFuelRecords, listVehicles, openRecordPhoto, removeRecordPhoto, saveFuelRecord, vehicleLabel } from '../../lib/diesel.js'
+import { deleteFuelRecord, listFuelRecords, listVehicles, recordPhotos, removeRecordPhoto, saveFuelRecord, vehicleLabel } from '../../lib/diesel.js'
+import { PhotoGallery, PhotoStrip } from '../../components/diesel/PhotoGallery.jsx'
 import { listLocations } from '../../lib/companies.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import { day, downloadCsv, num, sum, thisMonth, today } from '../../lib/format.js'
@@ -23,7 +24,8 @@ export default function FuelRecords() {
   const [month, setMonth] = useState(thisMonth())
   const [loc, setLoc] = useState('') // '' = all, 'none' = machines without a location, else a location id
   const [q, setQ] = useState('')
-  const [editing, setEditing] = useState(null) // null | {} (new) | record
+  const [editing, setEditing] = useState(null)
+  const [viewing, setViewing] = useState(null) // { photos, title, start } open in the photo window // null | {} (new) | record
   const [busyId, setBusyId] = useState(null)
 
   const load = useCallback(async () => {
@@ -203,18 +205,20 @@ export default function FuelRecords() {
                       {hasLocations && <td className="px-3 py-3 text-slate-700">{locationName.get(m?.location_id) || '—'}</td>}
                       <td className="px-3 py-3 text-right font-medium tabular-nums text-slate-800">
                         <span className="inline-flex items-center justify-end gap-1.5">
-                          {/* Photos from Worker CMMS: QR label, meter at 0000, meter after filling */}
-                          {[
-                            [r.qr_photo_path, 'QR label photo'],
-                            [r.zero_photo_path, 'Before (meter at 0000)'],
-                            [r.photo_path, 'After (meter after filling)']
-                          ]
-                            .filter(([p]) => p)
-                            .map(([p, label]) => (
-                              <button key={p} onClick={() => openRecordPhoto(p).catch((e) => window.alert(e.message))} className="text-slate-400 hover:text-brand" title={label} aria-label={label}>
-                                <IconImage width={16} height={16} />
-                              </button>
-                            ))}
+                          {/* Photos from Worker CMMS (QR label, Before, After): one icon opens them all */}
+                          {recordPhotos(r).length > 0 && (
+                            <button
+                              onClick={() => setViewing({ photos: recordPhotos(r), title: `${day(r.record_date)} · ${vehicleLabel(m)}` })}
+                              className="relative text-slate-400 hover:text-brand"
+                              title={`${recordPhotos(r).length} photo${recordPhotos(r).length === 1 ? '' : 's'}`}
+                              aria-label="View photos"
+                            >
+                              <IconImage width={18} height={18} />
+                              {recordPhotos(r).length > 1 && (
+                                <span className="absolute -right-2 -top-1.5 rounded-full bg-slate-500 px-1 text-[10px] font-bold leading-4 text-white">{recordPhotos(r).length}</span>
+                              )}
+                            </button>
+                          )}
                           {num(r.litres, 2)}
                         </span>
                       </td>
@@ -263,14 +267,16 @@ export default function FuelRecords() {
           startLocation={loc && loc !== 'none' ? loc : ''}
           onClose={() => setEditing(null)}
           onSaved={load}
+          onViewPhotos={(start) => setViewing({ photos: recordPhotos(editing), title: 'Edit fuel usage record', start })}
         />
       )}
+      {viewing && <PhotoGallery photos={viewing.photos} start={viewing.start || 0} title={viewing.title} onClose={() => setViewing(null)} />}
     </div>
   )
 }
 
 // Add / edit one record. With locations, a Location box narrows the machine list.
-function RecordModal({ company, record, machines, locations, startLocation, onClose, onSaved }) {
+function RecordModal({ company, record, machines, locations, startLocation, onClose, onSaved, onViewPhotos }) {
   const { user } = useAuth()
   const isNew = !record.id
   const [f, setF] = useState({
@@ -358,6 +364,13 @@ function RecordModal({ company, record, machines, locations, startLocation, onCl
           <F label="Remark" span>
             <input value={f.remark} onChange={set('remark')} maxLength={400} className={inputCls} placeholder="Optional" />
           </F>
+          {/* Photos taken in Worker CMMS: view only (tap one to see it large) */}
+          {recordPhotos(record).length > 0 && (
+            <div className="col-span-2">
+              <span className="mb-1 block text-xs font-medium text-slate-600">Photos</span>
+              <PhotoStrip photos={recordPhotos(record)} onOpen={onViewPhotos} />
+            </div>
+          )}
         </div>
         <div className="flex justify-end gap-2 pt-1">
           <Button type="button" variant="secondary" onClick={onClose} disabled={busy}>
