@@ -7,8 +7,8 @@ import { FleetCardTile } from '../../components/diesel/FleetCardTile.jsx'
 import { Empty, ErrorBox, Loading } from '../../components/diesel/shared.jsx'
 import { NewTopupModal } from '../../components/diesel/TopupRequests.jsx'
 import { TopupListModal } from '../../components/diesel/TopupList.jsx'
-import { CARD_CHECKLIST, autoTopupCheck, cardBalances, cardLedger, checklistDone, isSubsidyApp, subsidyComplete, listCardData, listCompanyNamedDrivers, listFuelEstimates, listPeople, listVehicles, moveCardDriver, personLabel, saveCard, saveFuelEstimate } from '../../lib/diesel.js'
-import { num, thisMonth, today } from '../../lib/format.js'
+import { CARD_CHECKLIST, autoTopupCheck, cardBalances, cardLedger, checklistDone, isSubsidyApp, subsidyComplete, listCardData, listCompanyNamedDrivers, listFuelEstimates, driverMonthLitres, listPeople, listVehicles, moveCardDriver, personLabel, saveCard, saveFuelEstimate } from '../../lib/diesel.js'
+import { monthLabel, num, thisMonth, today } from '../../lib/format.js'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 
 // Fleet Card Manage (tabs Active / Inactive: inactive and cancelled cards are
@@ -23,15 +23,26 @@ import { useCompany } from '../../lib/CompanyContext.jsx'
 // A driver can be dragged onto another card of the same company: they move
 // from one card to the other (saved at once).
 // Beside each driver: their estimated monthly usage in litres (a planning
-// figure, typed here; it stays with the driver when they change card), and
-// under the card the total against the card's monthly quota — to see which
-// driver fits on which card (migration 20270127).
+// figure; it stays with the driver when they change card), and under the card
+// the total against the card's monthly quota — to see which driver fits on
+// which card (migration 20270127). The box starts from what the driver really
+// used on fleet cards last month (green; migration 20270128); a figure typed
+// over it is kept (yellow); clearing the box goes back to the record.
 // Below the cards: Diesel subsidy application — every card being applied
 // for, a column per step with a tick; a tick is changed right there.
 // Procurement (Fuel Manage role) also gets "Consolidate": the fleet cards of
 // every company of the same business on one page, a column per company and
 // in it a column per card (the card on top, its drivers below), each card
 // with the company's short name; cards of another company open read-only (?co=).
+
+// the month the estimates start from: last month ('YYYY-MM')
+const LAST_MONTH = (() => {
+  const [y, m] = thisMonth().split('-').map(Number)
+  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`
+})()
+// the two kinds of estimate: from the fuel record (green) or typed by hand (yellow)
+const FROM_RECORD = 'border-emerald-300 bg-emerald-50'
+const BY_HAND = 'border-amber-300 bg-amber-50'
 
 const CONSOLIDATE_KEY = 'fuel.cards.consolidate'
 const readFlag = () => {
@@ -43,16 +54,18 @@ const readFlag = () => {
 }
 
 async function loadCompany(co) {
-  const [d, v, lg, pp, nd, est] = await Promise.all([
+  const [d, v, lg, pp, nd, est, rec] = await Promise.all([
     listCardData(co.id, thisMonth() + '-01').catch(() => ({ cards: [], usage: [] })),
     listVehicles(co.id).catch(() => []),
     cardLedger(co.id).catch(() => null),
     listPeople(co.id).catch(() => []),
     listCompanyNamedDrivers(co.id),
-    listFuelEstimates(co.id).catch(() => null)
+    listFuelEstimates(co.id).catch(() => null),
+    driverMonthLitres(co.id, LAST_MONTH).catch(() => null)
   ])
-  // estimates: { driver key: litres a month }; null before migration 20270127 (no boxes then)
-  return { company: co, cards: d.cards, usage: d.usage, vehicles: v, ledger: lg, people: pp, named: nd, estimates: est }
+  // estimates: { driver key: litres a month } typed by hand; null before migration 20270127 (no boxes then)
+  // record: { driver key: litres } really used on fleet cards last month; null before migration 20270128
+  return { company: co, cards: d.cards, usage: d.usage, vehicles: v, ledger: lg, people: pp, named: nd, estimates: est, record: rec }
 }
 
 export default function FleetCardManage() {
@@ -145,8 +158,11 @@ export default function FleetCardManage() {
 
   // A driver's estimated monthly usage (litres): on the page at once, saved behind
   async function setEstimate(g, key, value) {
-    const n = value === '' ? null : Number(value)
+    let n = value === '' ? null : Number(value)
     if (n != null && !(n >= 0)) return
+    // the same as the fuel record: nothing typed over it (it stays green and follows the record)
+    const rec = g.record?.[key]
+    if (n != null && rec != null && Math.round(n) === Math.round(rec)) n = null
     if ((g.estimates?.[key] ?? null) === n) return
     setGroups((gs) =>
       gs.map((x) => {
@@ -189,34 +205,45 @@ export default function FleetCardManage() {
     const named = (g.named || []).filter((n) => n.card_id === c.id)
     const canDrop = drag && drag.co === g.company.id && drag.from.id !== c.id
     const canDrag = !moving && (own ? access.can('cards', 'edit') : showAll)
-    // estimated monthly usage: one box per driver, the total under the card
+    // estimated monthly usage: one box per driver, the total under the card.
+    // The figure: typed by hand (yellow) if any, else last month's fuel record (green).
     const est = g.estimates
-    const canEst = own ? access.can('cards', 'edit') : showAll
+    const rec = g.record || {}
+    const canEst = Boolean(est) && (own ? access.can('cards', 'edit') : showAll)
     const keys = [...ids, ...named.map((n) => `named:${n.id}`)]
-    const estTotal = est ? keys.reduce((t, k) => t + (est[k] || 0), 0) : 0
-    const estAny = est ? keys.some((k) => est[k] != null) : false
+    const typed = (k) => (est && est[k] != null ? est[k] : null)
+    const value = (k) => typed(k) ?? (rec[k] != null ? Math.round(rec[k]) : null)
+    const estTotal = keys.reduce((t, k) => t + (value(k) || 0), 0)
+    const estAny = keys.some((k) => value(k) != null)
     const quota = c.subsidy_litres != null ? Number(c.subsidy_litres) : null
-    const estBox = (key, who) =>
-      est ? (
-        canEst ? (
-          <input
-            key={`${key}:${est[key] ?? ''}`}
-            type="number"
-            min="0"
-            step="1"
-            inputMode="decimal"
-            defaultValue={est[key] ?? ''}
-            onBlur={(e) => setEstimate(g, key, e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-            placeholder="L"
-            title={`Estimated monthly usage of ${who} (litres)`}
-            aria-label={`Estimated monthly usage of ${who} in litres`}
-            className="h-6 w-12 shrink-0 rounded border border-slate-200 bg-white px-1 text-right text-[11px] tabular-nums text-slate-800 focus:border-brand focus:outline-none"
-          />
-        ) : (
-          est[key] != null && <span className="shrink-0 tabular-nums text-slate-500">{num(est[key], 0)} L</span>
+    const estBox = (key, who) => {
+      const v = value(key)
+      const tone = typed(key) != null ? BY_HAND : v != null ? FROM_RECORD : 'border-slate-200 bg-white'
+      const about = typed(key) != null ? `typed by hand${rec[key] != null ? ` (fuel record of ${monthLabel(LAST_MONTH)}: ${num(rec[key], 0)} L; clear the box to use it)` : ''}` : v != null ? `from the fuel record of ${monthLabel(LAST_MONTH)}` : 'no fuel record last month'
+      if (!est && v == null) return null
+      return canEst ? (
+        <input
+          key={`${key}:${v ?? ''}:${typed(key) != null}`}
+          type="number"
+          min="0"
+          step="1"
+          inputMode="decimal"
+          defaultValue={v ?? ''}
+          onBlur={(e) => setEstimate(g, key, e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          placeholder="L"
+          title={`Estimated monthly usage of ${who} (litres): ${about}`}
+          aria-label={`Estimated monthly usage of ${who} in litres, ${about}`}
+          className={`h-6 w-12 shrink-0 rounded border px-1 text-right text-[11px] tabular-nums text-slate-800 focus:border-brand focus:outline-none ${tone}`}
+        />
+      ) : (
+        v != null && (
+          <span className={`shrink-0 rounded border px-1 tabular-nums text-slate-700 ${tone}`} title={`Estimated monthly usage of ${who}: ${about}`}>
+            {num(v, 0)} L
+          </span>
         )
-      ) : null
+      )
+    }
     return (
       <div
         key={c.id}
@@ -284,7 +311,7 @@ export default function FleetCardManage() {
           ))}
         </ul>
         {/* the drivers' estimates summed up, against the card's monthly quota */}
-        {est && keys.length > 0 && (canEst || estAny) && (
+        {keys.length > 0 && (canEst || estAny) && (
           <p className="mt-1 flex items-baseline justify-between gap-2 border-t border-slate-200 px-2 pt-1 text-[11px]" title="Estimated monthly usage of this card's drivers, added up">
             <span className="font-semibold text-slate-600">Est. / month</span>
             <span className={`tabular-nums ${quota != null && estTotal > quota ? 'font-bold text-red-600' : 'font-semibold text-slate-800'}`}>
@@ -444,6 +471,18 @@ export default function FleetCardManage() {
               <p className="text-sm text-slate-400">No {view === 'inactive' ? 'inactive ' : ''}fleet cards you can see in the other companies of this business.</p>
             )}
           </div>
+        )}
+        {/* what the colours of the litres boxes mean */}
+        {!loading && groups.some((g) => g.estimates || g.record) && (
+          <p className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-slate-100 pt-3 text-xs text-slate-600">
+            <span className="font-semibold text-slate-700">Estimated monthly usage (L):</span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className={`inline-block h-3.5 w-6 rounded border ${FROM_RECORD}`} /> From the fuel record of {monthLabel(LAST_MONTH)}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className={`inline-block h-3.5 w-6 rounded border ${BY_HAND}`} /> Typed by hand (clear the box to go back to the record)
+            </span>
+          </p>
         )}
       </Card>
 

@@ -885,6 +885,13 @@ export async function listFuelEstimates(companyId) {
   if (error) return ['42P01', 'PGRST205'].includes(error.code) ? null : {}
   return Object.fromEntries((data || []).map((r) => [r.driver_key, Number(r.litres)]))
 }
+/** Litres each driver really used on this company's fleet cards in a month ('YYYY-MM'): { driver key: litres };
+ * null before migration 20270128 or without access. */
+export async function driverMonthLitres(companyId, month) {
+  const { data, error } = await supabase.rpc('machinery_driver_month_litres', { p_company: companyId, p_month: month })
+  if (error) return null
+  return data || null
+}
 /** Save a driver's estimate (litres a month); null / '' takes it away. */
 export async function saveFuelEstimate(companyId, driverKey, litres) {
   const n = litres === '' || litres == null ? null : Number(litres)
