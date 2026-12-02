@@ -31,9 +31,9 @@ settings; it shares the login, database and code with CMMS 2.
 
 The header has a language button (English / Bahasa Melayu) and a bright / dark mode button; both are remembered on
 the phone (`src/pages/worker/prefs.jsx` holds the Malay texts; dark colours are in `src/index.css` under `.wk-dark`).
-What is saved to the database (problem, part, what was done) stays in English. A module the person has no rights for is greyed out on the start screen. The **Mobile view** buttons of the office
-pages open their own module directly in a new tab: Fuel Usage Record → Diesel Usage Record, Maintenance Work Manage →
-Machine Service & Maintenance. The old links (`#/cmms/work/mobile`, `#/diesel/records/mobile`) lead there too.
+What is saved to the database (problem, part, what was done) stays in English. A module the person has no rights for is greyed out on the start screen. Worker CMMS is opened from its own icon
+on the CMMS 2 main page (the office pages have no Mobile view button). The old links (`#/cmms/work/mobile`,
+`#/diesel/records/mobile`) lead to its modules.
 
 A separate icon in MJM Intranet for workers can be added later: an Icon of kind **Link** with URL
 `…/MJM-Machinery-Portal/#/app` and access **2 · Token**, its API key saved in this Supabase project as the Edge

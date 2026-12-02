@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import PageHeader from '../../components/PageHeader.jsx'
 import { Button, Card, Field, Modal, Spinner, TextArea, TextInput } from '../../components/ui.jsx'
-import { IconCamera, IconConsolidate, IconDownload, IconRefresh } from '../../components/icons.jsx'
+import { IconConsolidate, IconDownload, IconRefresh } from '../../components/icons.jsx'
 import { CaseTableHeader, CaseTableRow } from '../../components/CaseTable.jsx'
 import { UNASSIGNED, useCases } from '../../lib/useCases.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
@@ -152,9 +152,6 @@ export default function WorkManage() {
     )
   }
 
-  // Worker CMMS opens in its own tab, straight on this page's own module (Machine Service & Maintenance),
-  // with a fresh ?v= so it is never a cached copy.
-  const openMobile = () => window.open(`${window.location.pathname}?v=${Date.now()}#/app/service`, '_blank')
 
   return (
     <div className="space-y-4">
@@ -164,10 +161,6 @@ export default function WorkManage() {
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="secondary" onClick={() => reload()} aria-label="Refresh" className="w-12 px-0">
               <IconRefresh width={18} height={18} />
-            </Button>
-            {/* Always shown; the app itself says which permission is needed when someone may not send requests. */}
-            <Button variant="secondary" onClick={openMobile} title="Worker CMMS → Machine Service & Maintenance, in a new tab: need a mechanic, I fixed something, request a service">
-              <IconCamera width={18} height={18} /> Mobile view
             </Button>
             <Button variant="secondary" onClick={exportCsv} disabled={loading || !key} title="All cases of this company as a CSV file">
               <IconDownload width={18} height={18} /> Export for OPISPRO
@@ -307,7 +300,7 @@ export default function WorkManage() {
       </Card>
 
       <p className="text-xs text-slate-500">
-        Cases come from the worker app (Mobile view) or WhatsApp (#number in the caption adds to a case). The cost entered when a case is solved
+        Cases come from Worker CMMS (Machine Service & Maintenance) or WhatsApp (#number in the caption adds to a case). The cost entered when a case is solved
         adds up to “Repair cost this month”.
       </p>
 

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Navigate, useOutletContext } from 'react-router-dom'
 import PageHeader from '../../components/PageHeader.jsx'
 import { Button, Card, Modal, Select, TextInput } from '../../components/ui.jsx'
-import { IconCamera, IconDownload, IconImage, IconPencil, IconPlus, IconTrash } from '../../components/icons.jsx'
+import { IconDownload, IconImage, IconPencil, IconPlus, IconTrash } from '../../components/icons.jsx'
 import { Empty, ErrorBox, F, Loading, MonthSelect, Stats, inputCls, monthsOf } from '../../components/diesel/shared.jsx'
 import { deleteFuelRecord, listFuelRecords, listVehicles, openRecordPhoto, removeRecordPhoto, saveFuelRecord, vehicleLabel } from '../../lib/diesel.js'
 import { listLocations } from '../../lib/companies.js'
@@ -73,8 +73,6 @@ export default function FuelRecords() {
   const canAdd = access.can('fuel_record', 'add')
   // Site workers (Add only, no View) get the phone form straight away.
   if (!access.can('fuel_record', 'view') && canAdd) return <Navigate to="/app/fuel" replace />
-  // Worker CMMS opens in its own tab, straight on this page's own module (Diesel Usage Record), with a fresh ?v= so it is never a cached copy.
-  const openMobile = () => window.open(`${window.location.pathname}?v=${Date.now()}#/app/fuel`, '_blank')
   const canEdit = access.can('fuel_record', 'edit')
   const canDelete = access.can('fuel_record', 'delete')
 
@@ -116,11 +114,6 @@ export default function FuelRecords() {
             <Button variant="secondary" onClick={exportCsv} disabled={loading || rows.length === 0}>
               <IconDownload width={18} height={18} /> CSV
             </Button>
-            {canAdd && (
-              <Button variant="secondary" onClick={openMobile} title="Worker CMMS → Diesel Usage Record, in a new tab: photo of the meter, machine, litres">
-                <IconCamera width={18} height={18} /> Mobile view
-              </Button>
-            )}
             {canAdd && (
               <Button onClick={() => setEditing({})} disabled={loading}>
                 <IconPlus width={18} height={18} /> New record
