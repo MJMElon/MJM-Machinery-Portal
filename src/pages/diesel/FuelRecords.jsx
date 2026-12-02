@@ -297,6 +297,7 @@ function RecordModal({ company, record, machines, locations, startLocation, onCl
     (m) => m.id === f.machine_id || (m.is_active !== false && m.fuel_type !== 'none' && (!loc || (loc === 'none' ? !m.location_id : m.location_id === loc)))
   )
   const machine = machines.find((m) => m.id === f.machine_id)
+  const overTank = machine?.tank_capacity_l && Number(f.litres) > Number(machine.tank_capacity_l)
 
   async function save(e) {
     e.preventDefault()
