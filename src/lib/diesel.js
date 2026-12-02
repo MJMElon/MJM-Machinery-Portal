@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { viewFile } from './fileViewer.js'
 import { supabase, DIESEL } from './supabase.js'
 import { FUEL_SECTIONS, topupApproveFor, usePerms } from './perms.js'
@@ -875,6 +876,36 @@ export async function listCompanyNamedDrivers(companyId) {
   if (error) return []
   return data || []
 }
+/**
+ * Consolidate (Fleet Card Manage, Diesel subsidy application): the OTHER companies of this company's
+ * business (active, with Fuel Manage) where the signed-in person may see fleet cards. A company the
+ * person has no fleet card access in is left out. [] while it is being checked.
+ */
+export function useCardSisters(company, companies) {
+  const all = (companies || []).filter(
+    (c) => c.id !== company.id && c.is_active !== false && c.diesel_enabled && (c.business_ids || []).some((b) => (company.business_ids || []).includes(b))
+  )
+  const key = all.map((c) => c.id).join(',')
+  const [allowed, setAllowed] = useState(null) // ids the person has access to; null while checking
+  useEffect(() => {
+    let live = true
+    setAllowed(null)
+    if (!all.length) return undefined
+    Promise.all(
+      all.map((c) =>
+        supabase
+          .rpc('machinery_can', { p_company: c.id, p_section: 'cards', p_action: 'view' })
+          // the check itself cannot be made: keep the company (its data is still protected in the database)
+          .then(({ data, error }) => (error ? true : Boolean(data)), () => true)
+      )
+    ).then((ok) => live && setAllowed(new Set(all.filter((_, i) => ok[i]).map((c) => c.id))))
+    return () => {
+      live = false
+    }
+  }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
+  return allowed ? all.filter((c) => allowed.has(c.id)) : []
+}
+
 // ---- estimated monthly usage of each driver (Fleet Card Manage; migration 20270127) ----
 // A planning figure: litres a month, kept per driver of the company (key = the user's id, or
 // 'named:<id>' for a name-only driver), so it goes with the driver when they change card.
