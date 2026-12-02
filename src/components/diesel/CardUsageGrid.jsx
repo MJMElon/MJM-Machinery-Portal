@@ -76,6 +76,20 @@ export function CardUsageGrid({ company, card, title, drivers, startMonth, canAd
   // A box is typed into in Edit when it is empty or holds one fill-up added by hand;
   // claims and the Fuel Station Portal stay locked (click to add beside them).
   const editable = (rs) => rs.length === 0 || (rs.length === 1 && rs[0].origin === 'manual' && rs[0].usage_id)
+  // what a box holds, for its tooltip: each fill-up's claim and whether it was cross-checked with
+  // the fill-up keyed in Fuel Records / from the Fuel Station Portal (same card, a day either side, RM within 0.10)
+  const says = (rs) =>
+    rs
+      .map((r) => {
+        const what = `${n2(r.litres)} L · RM ${n2(r.amount)}`
+        if ((r.origin || 'claim') !== 'claim') return `${what}: ${ORIGIN[r.origin].label}, not claimed yet`
+        const no = r.claim_no != null ? `Claim ${String(r.claim_no).padStart(3, '0')}` : 'Fuel claim'
+        if (mismatch(r)) return `${what}: ${no}, Fuel Records say RM ${n2(r.statement_amount)}`
+        return `${what}: ${no}${r.on_statement ? ', checked with Fuel Records' : ', not in Fuel Records'}${r.has_receipt ? '' : ', no receipt'}`
+      })
+      .join('\n')
+  // a claimed box whose receipt differs from Fuel Records: amber, not green
+  const toneOf = (rs) => (rs.some(mismatch) ? 'bg-amber-100' : tone(rs))
   const key = (date, col) => `${date}|${col.key}`
   const valueOf = (date, col, rs, f) => {
     const d = draft[key(date, col)]
@@ -175,6 +189,9 @@ export function CardUsageGrid({ company, card, title, drivers, startMonth, canAd
           <span className="inline-flex items-center gap-1.5">
             <span className="h-3 w-5 rounded bg-orange-100 ring-1 ring-orange-200" /> Fuel Station Portal / added by hand
           </span>
+          <span className="inline-flex items-center gap-1.5" title="The claim receipt's RM is not the same as the fill-up in Fuel Records">
+            <span className="h-3 w-5 rounded bg-amber-100 ring-1 ring-amber-300" /> Claim ≠ Fuel Records
+          </span>
         </span>
         <span className="flex-1" />
         {editing ? (
@@ -266,8 +283,8 @@ export function CardUsageGrid({ company, card, title, drivers, startMonth, canAd
                           <td
                             key={d}
                             onClick={lock}
-                            title={lock ? 'From a claim or the Fuel Station Portal: click to add beside it' : undefined}
-                            className={`border border-slate-300 px-0 py-0.5 text-center tabular-nums ${tone(rs)} ${f === 'l' ? 'font-semibold text-slate-900' : 'text-slate-600'} ${lock ? 'cursor-pointer' : ''}`}
+                            title={rs.length ? `${says(rs)}${lock ? '\nClick to add beside it' : ''}` : undefined}
+                            className={`border border-slate-300 px-0 py-0.5 text-center tabular-nums ${toneOf(rs)} ${f === 'l' ? 'font-semibold text-slate-900' : 'text-slate-600'} ${lock ? 'cursor-pointer' : ''}`}
                           >
                             {rs.length ? (f === 'l' ? n1(sumL(rs)) : n1(sumRM(rs))) : ''}
                           </td>

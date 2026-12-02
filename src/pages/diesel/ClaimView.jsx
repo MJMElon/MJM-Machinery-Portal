@@ -7,10 +7,10 @@ import { ErrorBox, Loading, StatusBadge, inputCls } from '../../components/diese
 import { printClaim } from '../../components/diesel/ClaimPrint.js'
 import { printTopupRequest } from '../../components/diesel/TopupPrint.js'
 import {
+  claimLineChecks,
   deleteClaim,
   getClaim,
   getClaimLines,
-  payableLine,
   listPaymentDocs,
   isReload,
   isSubsidisedFill,
@@ -69,6 +69,7 @@ export default function ClaimView() {
   const [sendingBack, setSendingBack] = useState(false) // Accounts: the reload receipt is not right
   const [docs, setDocs] = useState([])
   const [timeline, setTimeline] = useState(null) // the claim's steps with names and times (null before migration 20270120)
+  const [checks, setChecks] = useState(null) // fleet card receipts → their Fuel Records fill-up (null before migration 20270123)
   const printedOnLoad = useRef(false)
 
   const load = useCallback(async () => {
@@ -77,6 +78,7 @@ export default function ClaimView() {
       if (!c) throw new Error('Claim not found (or you have no access to it).')
       setDocs(c.status === 'paid' || c.topup_request_id ? (await listPaymentDocs([c.id]).catch(() => ({})))[c.id] || [] : [])
       setTimeline(await claimTimeline(c.id))
+      setChecks(await claimLineChecks(c.id))
       setClaim(c)
       setLines(ls)
       setVehicles(v)
@@ -101,11 +103,10 @@ export default function ClaimView() {
   const vById = new Map(vehicles.map((v) => [v.id, v]))
   const cById = new Map(cards.map((c) => [c.id, c]))
   const own = claim?.claimant_id === user.id
-  // An approver / accountant looking at someone else's claim sees only what is paid back
-  // (cash receipts and fleet card reloads); fleet card fill-ups need no approval.
-  // A resubmitted fleet card claim (edited after Recorded) is approved as a whole: all rows shown.
-  const shownLines = own || claim?.resubmitted ? lines : lines.filter(payableLine)
-  const hiddenFills = lines.length - shownLines.length
+  // Every row of the claim is shown to everyone who may open it, with its receipt: fleet card
+  // fill-ups need no approval (nothing to pay back), but approvers and super admins check them
+  // against Fuel Records (the "Checked" line under Payment method).
+  const shownLines = lines
   const { companies } = useCompany()
   const billName = (id) => {
     const c = (companies || []).find((x) => x.id === id)
@@ -138,7 +139,7 @@ export default function ClaimView() {
   const canSubmit = claim && own && claim.status === 'draft' && access.can('claims', 'edit')
   // Approve / reject: an approver named for this claimant. Mark paid: an
   // accountant, on approved claims. Nobody approves their own claim.
-  // nobody approves their own claim, except a super admin (migration 20270122)
+  // nobody approves their own claim, except a super admin (migration 20270123)
   const canApprove = claim && (!own || isSuperAdmin) && access.approves(claim.claimant_id)
   const canPay = claim && access.pay && (!own || isSuperAdmin)
   const total = shownLines.reduce((s, l) => s + Number(l.amount || 0), 0)
@@ -382,7 +383,8 @@ export default function ClaimView() {
                       <td className="whitespace-nowrap px-3 py-3 text-right font-semibold tabular-nums text-slate-900">{money(l.payment === 'cash' ? l.amount : 0)}</td>
                       <td className="px-3 py-3">
                         <span className="block text-slate-800">{l.payment === 'fleet_card' ? 'Fleet card' : 'Cash'}</span>
-                        {!isReload(l) && <span className={`text-xs font-medium ${l.payment === 'fleet_card' ? 'text-emerald-700' : 'text-amber-700'}`}>{l.payment === 'fleet_card' ? 'KPDN subsidy' : 'Non-subsidised'}</span>}
+                        {!isReload(l) && <span className={`block text-xs font-medium ${l.payment === 'fleet_card' ? 'text-emerald-700' : 'text-amber-700'}`}>{l.payment === 'fleet_card' ? 'KPDN subsidy' : 'Non-subsidised'}</span>}
+                        {checks && l.payment === 'fleet_card' && !isReload(l) && <FuelRecordCheck line={l} check={checks.get(l.id)} />}
                       </td>
                       <td className="px-3 py-3 text-slate-600">
                         {l.bill_to_company_id && (
@@ -422,13 +424,8 @@ export default function ClaimView() {
                 </tfoot>
               </table>
             </div>
-            {(payable === 0 || hiddenFills > 0 || claim.resubmitted) && (
+            {(payable === 0 || claim.resubmitted) && (
               <div className="space-y-1 px-4 py-3 text-sm text-slate-600">
-                {hiddenFills > 0 && (
-                  <p className="text-xs text-slate-500">
-                    {hiddenFills} fleet card fill-up{hiddenFills === 1 ? '' : 's'} on this claim {hiddenFills === 1 ? 'is' : 'are'} not shown: fleet card usage needs no approval.
-                  </p>
-                )}
                 {payable === 0 && <Badge>Nothing to pay back — fleet card only</Badge>}
                 {claim.resubmitted && (
                   <p className="text-xs text-amber-700">Edited and resubmitted after it was recorded: it needs approval again{payable === 0 ? '; once approved it is Recorded (nothing to pay)' : ''}.</p>
@@ -511,5 +508,26 @@ export function RejectModal({ onClose, onReject, title = 'Reject claim', action 
         </div>
       </form>
     </Modal>
+  )
+}
+
+// Under a fleet card fill-up receipt: was it cross-checked with the fill-up in Fuel Records
+// (same card, a day either side, RM within 0.10, or the same receipt no.)?
+function FuelRecordCheck({ line, check }) {
+  if (!check?.usage_id)
+    return (
+      <span className="mt-0.5 block text-[11px] font-semibold text-amber-700" title="No fill-up on this fleet card in Fuel Records matches this receipt yet">
+        Not in Fuel Records yet
+      </span>
+    )
+  const diff = Math.abs(Number(check.usage_amount) - Number(line.amount)) >= 0.01
+  return diff ? (
+    <span className="mt-0.5 block text-[11px] font-semibold text-red-600" title="The receipt and Fuel Records do not show the same RM">
+      Fuel Records: {money(check.usage_amount)}
+    </span>
+  ) : (
+    <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700" title="Matches the fill-up in Fuel Records">
+      <IconCheck width={12} height={12} /> Checked
+    </span>
   )
 }

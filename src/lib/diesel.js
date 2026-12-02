@@ -304,6 +304,15 @@ export async function getClaimLines(claimId) {
   return data || []
 }
 
+/** Fleet card fill-up receipts of a claim and the Fuel Records fill-up each was checked with:
+ * Map line id → { usage_id, usage_amount, usage_litres, usage_source } (usage_id null: not in Fuel Records yet);
+ * null before migration 20270123. */
+export async function claimLineChecks(claimId) {
+  const { data, error } = await supabase.rpc('machinery_claim_line_checks', { p_claim: claimId })
+  if (error) return null
+  return new Map((data || []).map((r) => [r.line_id, r]))
+}
+
 /** Create a claim with its lines. Returns the new claim id. */
 export async function createClaimWithLines(companyId, userId, header, lines) {
   const { data, error } = await supabase
@@ -780,7 +789,7 @@ export async function sendBackTopupClaim(claimId, note) {
 }
 /** A super admin approving their own claim before the database allows it: say which SQL is missing. */
 export const ownClaimHint = (message, isSuperAdmin) =>
-  isSuperAdmin && /your own claim/i.test(message || '') ? `${message} Run the SQL migration 20270122 (a super admin may approve their own claim) first.` : message
+  isSuperAdmin && /your own claim/i.test(message || '') ? `${message} Run the SQL migration 20270123 (a super admin may approve their own claim) first.` : message
 
 /** The steps of a claim with who did each and when (the status bar on View claim); null before migration 20270120. */
 export async function claimTimeline(claimId) {
