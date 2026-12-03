@@ -14,6 +14,9 @@ import { useCompany } from '../lib/CompanyContext.jsx'
  * hides its top bar when embedded). On phones and small tablets the window
  * fills the screen (no dragging or resizing), with the same title bar and its
  * close (X) button, so the person closes it to get back to the icons.
+ * Fuel Manage windows have their buttons at the top LEFT, as on a MacBook:
+ * red = close, yellow = minimise, green = maximise / restore (the sign of
+ * each shows while the mouse is on them; always on a phone).
  *
  * A module is { key, label, Icon, path, href? }.
  */
@@ -158,6 +161,8 @@ export function WindowsProvider({ children }) {
 
 function Win({ win, companyId, top, onFocus, onClose, onMin, onMax, onMove, onDrag }) {
   const { module } = win
+  // Fuel Manage windows: the buttons at the top left, as on a MacBook
+  const mac = String(module.path || '').startsWith('/diesel')
   const [loaded, setLoaded] = useState(false)
   const gesture = useRef(null)
   // ?v=<build stamp> keeps a window from loading an old cached copy of the app
@@ -209,6 +214,32 @@ function Win({ win, companyId, top, onFocus, onClose, onMin, onMax, onMove, onDr
       onPointerDown={onFocus}
       aria-label={module.label}
     >
+      {mac ? (
+        <header
+          onPointerDown={(e) => start(e, 'move')}
+          onDoubleClick={win.phone ? undefined : onMax}
+          className={`relative flex h-10 shrink-0 select-none items-center border-b border-slate-200 bg-slate-50 px-2 ${win.max ? '' : 'cursor-move'}`}
+        >
+          <span className={`group/lights relative z-10 flex items-center ${win.phone ? 'gap-0.5' : ''}`} onPointerDown={(e) => e.stopPropagation()}>
+            <Light onClick={onClose} label="Close" color="#ff5f57" edge="#e0443e" big={win.phone}>
+              <path d="M3.5 3.5l5 5M8.5 3.5l-5 5" />
+            </Light>
+            <Light onClick={onMin} label="Minimise" color="#febc2e" edge="#dea123" big={win.phone}>
+              <path d="M2.8 6h6.4" />
+            </Light>
+            {!win.phone && (
+              <Light onClick={onMax} label={win.max ? 'Restore' : 'Maximise'} color="#28c840" edge="#1aab29" big={win.phone}>
+                {win.max ? <path d="M3 6h6" /> : <path d="M6 2.8v6.4M2.8 6h6.4" />}
+              </Light>
+            )}
+          </span>
+          {/* the name in the middle of the bar, as on a Mac window */}
+          <span className="pointer-events-none absolute inset-x-20 flex items-center justify-center gap-2">
+            <module.Icon className="h-6 w-6 shrink-0" />
+            <span className="truncate text-sm font-semibold text-slate-800">{module.label.replace('\n', ' ')}</span>
+          </span>
+        </header>
+      ) : (
       <header
         onPointerDown={(e) => start(e, 'move')}
         onDoubleClick={win.phone ? undefined : onMax}
@@ -241,6 +272,7 @@ function Win({ win, companyId, top, onFocus, onClose, onMin, onMax, onMove, onDr
           </Ctl>
         </span>
       </header>
+      )}
       <div className="relative min-h-0 flex-1 bg-slate-100">
         {!loaded && <div className="absolute inset-0 flex items-center justify-center text-sm text-slate-400">Loading {module.label.replace('\n', ' ')}…</div>}
         <iframe key={companyId || 'none'} src={src} title={module.label} data-win={module.key} onLoad={() => setLoaded(true)} className="h-full w-full border-0" />
@@ -253,6 +285,29 @@ function Win({ win, companyId, top, onFocus, onClose, onMin, onMax, onMove, onDr
         </div>
       )}
     </section>
+  )
+}
+
+// A round window button of a Fuel Manage window (red / yellow / green). Its sign (children: the
+// lines of a 12 x 12 drawing) shows while the mouse is on the group, or always when `big` (phone:
+// a larger dot, easy to tap).
+function Light({ onClick, label, color, edge, big, children }) {
+  return (
+    <button type="button" onClick={onClick} title={label} aria-label={label} className={`flex items-center justify-center ${big ? 'h-9 w-9' : 'h-8 w-[22px]'}`}>
+      <span className={`flex items-center justify-center rounded-full ${big ? 'h-5 w-5' : 'h-[13px] w-[13px]'}`} style={{ background: color, boxShadow: `inset 0 0 0 0.5px ${edge}` }}>
+        <svg
+          viewBox="0 0 12 12"
+          className={`${big ? 'h-3.5 w-3.5 opacity-70' : 'h-[9px] w-[9px] opacity-0 group-hover/lights:opacity-70 group-focus-within/lights:opacity-70'}`}
+          fill="none"
+          stroke="#1f2937"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          aria-hidden="true"
+        >
+          {children}
+        </svg>
+      </span>
+    </button>
   )
 }
 
