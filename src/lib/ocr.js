@@ -43,6 +43,41 @@ export async function loadPdfJs() {
  * apps do), otherwise draw the first page and read it like a photo.
  * Returns { text, canvas } — canvas only when the text layer was empty.
  */
+// The printed part of a page only: the white margins around it cut away (a
+// Setel e-receipt is a full A4 page with the receipt at the top), with a
+// little white kept around. A blank page stays as it is.
+function trimWhite(c, pad = 24) {
+  const ctx = c.getContext('2d')
+  const { width: w, height: h } = c
+  const d = ctx.getImageData(0, 0, w, h).data
+  // light grey page frames do not count, text and lines do
+  const ink = (i) => d[i] < 200 || d[i + 1] < 200 || d[i + 2] < 200
+  let top = -1, bottom = -1, left = w, right = -1
+  for (let y = 0; y < h; y++) {
+    let rowInk = false
+    for (let x = 0; x < w; x++) {
+      if (ink((y * w + x) * 4)) {
+        rowInk = true
+        if (x < left) left = x
+        if (x > right) right = x
+      }
+    }
+    if (rowInk) {
+      if (top < 0) top = y
+      bottom = y
+    }
+  }
+  if (top < 0) return c
+  const x0 = Math.max(0, left - pad), y0 = Math.max(0, top - pad)
+  const cw = Math.min(w, right + pad + 1) - x0, ch = Math.min(h, bottom + pad + 1) - y0
+  if (cw >= w * 0.98 && ch >= h * 0.98) return c
+  const out = document.createElement('canvas')
+  out.width = cw
+  out.height = ch
+  out.getContext('2d').drawImage(c, x0, y0, cw, ch, 0, 0, cw, ch)
+  return out
+}
+
 /** The pages of a PDF (Blob / File) as JPEG data URLs, for printing (at most maxPages). */
 export async function pdfPagesToImages(blob, maxPages = 3, scale = 2) {
   const pdfjs = await loadPdfJs()
@@ -58,7 +93,7 @@ export async function pdfPagesToImages(blob, maxPages = 3, scale = 2) {
     ctx.fillStyle = '#fff'
     ctx.fillRect(0, 0, c.width, c.height)
     await page.render({ canvasContext: ctx, viewport: vp }).promise
-    out.push(c.toDataURL('image/jpeg', 0.88))
+    out.push(trimWhite(c).toDataURL('image/jpeg', 0.88))
   }
   return out
 }
