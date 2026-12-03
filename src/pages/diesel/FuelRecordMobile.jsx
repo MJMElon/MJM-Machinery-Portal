@@ -129,10 +129,10 @@ export default function FuelRecordMobile() {
       const have = shotsRef.current
       const [lines, meter] = await Promise.all([have.machine ? null : readPhotoWords(file), readMeterPhoto(file, { allowZero: true })])
       if (lines) {
-        const { machines: hits, read } = machinesOnPhoto(lines, machines)
+        const { machines: hits, read, close } = machinesOnPhoto(lines, machines)
         const inUse = hits.filter((m) => usable.includes(m))
         if (inUse.length === 1) {
-          setShot('machine', { file, url: URL.createObjectURL(file), machineId: inUse[0].id })
+          setShot('machine', { file, url: URL.createObjectURL(file), machineId: inUse[0].id, close })
           return setMessage({ tone: 'ok', text: `✓ ${vehicleLabel(inUse[0])}` })
         }
         if (inUse.length > 1) {
@@ -181,6 +181,7 @@ export default function FuelRecordMobile() {
       const notes = []
       if (shots.machine?.unchecked) notes.push('Machine chosen by hand (plate / label not read)')
       else if (shots.machine?.candidates) notes.push('Machine chosen from several that matched the photo')
+      else if (shots.machine?.close) notes.push('Plate / label read with one character different')
       else if (shots.machine?.machineId && shots.machine.machineId !== machineId) notes.push('Machine changed by hand from the photo')
       if (shots.zero?.unchecked) notes.push('Meter 0000 not checked')
       if (shots.after?.unchecked) notes.push('Litres typed by hand')

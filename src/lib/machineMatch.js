@@ -12,6 +12,16 @@ const canon = (s) =>
     .replace(/[OQDILZSBG]/g, (c) => SAME[c])
 const plain = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
 
+/** True when a and b differ by one character (changed, added or left out). */
+function oneOff(a, b) {
+  if (a === b) return false
+  if (Math.abs(a.length - b.length) > 1) return false
+  let i = 0
+  while (i < a.length && i < b.length && a[i] === b[i]) i++
+  if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1)
+  return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1)
+}
+
 /**
  * The plate / code a machine can be recognised by: its registration no., its
  * code, and each part of them ("QTW6924(FT15)" → QTW6924, FT15). Only parts
@@ -49,7 +59,11 @@ export function machinesOnPhoto(lines, machines) {
     }
   }
   const hits = machines.filter((m) => keysOf(m).some((k) => seen.has(canon(k))))
-  return { machines: hits, read: [...read].slice(0, 4) }
+  if (hits.length) return { machines: hits, read: [...read].slice(0, 4), close: false }
+  // Nothing exact: one character read wrong (or one too many / too few) on a plate
+  // or code of 5+ characters still points at it. The recorder confirms it.
+  const near = machines.filter((m) => keysOf(m).some((k) => k.length >= 5 && [...seen].some((r) => r.length >= 5 && oneOff(canon(k), r))))
+  return { machines: near, read: [...read].slice(0, 4), close: near.length > 0 }
 }
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])

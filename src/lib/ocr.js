@@ -208,6 +208,95 @@ async function getLineWorker() {
   return lineWorker
 }
 
+// Rows of light characters found anywhere in a photo: the white letters of a
+// black number plate (also when the plate sits on a black bumper and is small).
+// Each row is { x, y, w, h, count, size, tight } in the photo's pixels.
+function lightTextRows(source, max = 1600) {
+  const sw = source.width, sh = source.height
+  const scale = Math.min(1, max / Math.max(sw, sh))
+  const w = Math.round(sw * scale), h = Math.round(sh * scale)
+  const c = document.createElement('canvas'); c.width = w; c.height = h
+  const ctx = c.getContext('2d', { willReadFrequently: true }); ctx.drawImage(source, 0, 0, w, h)
+  const d = ctx.getImageData(0, 0, w, h).data
+  const g = new Uint8Array(w * h)
+  for (let i = 0, j = 0; i < d.length; i += 4, j++) g[j] = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8
+  // A pixel is "light" when it is clearly brighter than its neighbourhood (local mean over a window).
+  const r = Math.max(6, Math.round(Math.min(w, h) / 60))
+  const ii = new Float64Array((w + 1) * (h + 1))
+  for (let y = 0; y < h; y++) { let row = 0; for (let x = 0; x < w; x++) { row += g[y * w + x]; ii[(y + 1) * (w + 1) + x + 1] = ii[y * (w + 1) + x + 1] + row } }
+  const mean = (x, y) => { const x0 = Math.max(0, x - r), y0 = Math.max(0, y - r), x1 = Math.min(w, x + r + 1), y1 = Math.min(h, y + r + 1); return (ii[y1 * (w + 1) + x1] - ii[y0 * (w + 1) + x1] - ii[y1 * (w + 1) + x0] + ii[y0 * (w + 1) + x0]) / ((x1 - x0) * (y1 - y0)) }
+  const on = new Uint8Array(w * h)
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = g[y * w + x]; if (v > 120 && v > mean(x, y) + 35) on[y * w + x] = 1 }
+  // Character-like blobs
+  const label = new Int32Array(w * h), blobs = [], stack = []
+  let next = 0
+  for (let s = 0; s < w * h; s++) {
+    if (!on[s] || label[s]) continue
+    next++; let x0 = w, x1 = 0, y0 = h, y1 = 0, n = 0
+    stack.push(s); label[s] = next
+    while (stack.length) { const p = stack.pop(); const x = p % w, y = (p - x) / w; n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y
+      for (const q of [p - 1, p + 1, p - w, p + w]) if (q >= 0 && q < w * h && on[q] && !label[q] && Math.abs((q % w) - x) <= 1) { label[q] = next; stack.push(q) } }
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1
+    if (bh < 8 || bh > h * 0.15 || bw > bh * 1.2 || bw < bh * 0.08 || n < bh * 1.2) continue
+    blobs.push({ x0, x1, y0, y1, bw, bh, cy: (y0 + y1) / 2 })
+  }
+  // Rows: 4 or more blobs of about the same height, on one line, close together
+  blobs.sort((a, b) => a.x0 - b.x0)
+  const rows = [], used = new Set()
+  for (let i = 0; i < blobs.length; i++) {
+    if (used.has(i)) continue
+    const row = [i]; let last = blobs[i]
+    for (let j = i + 1; j < blobs.length; j++) {
+      const b = blobs[j]
+      if (b.x0 - last.x1 > last.bh * 1.6) { if (b.x0 - last.x1 > last.bh * 3) break; else continue }
+      if (b.bh > last.bh * 0.7 && b.bh < last.bh * 1.4 && Math.abs(b.cy - last.cy) < last.bh * 0.35) { row.push(j); last = b }
+    }
+    if (row.length < 4) continue
+    row.forEach((k) => used.add(k))
+    const bs = row.map((k) => blobs[k])
+    const x0 = Math.min(...bs.map((b) => b.x0)), x1 = Math.max(...bs.map((b) => b.x1)), y0 = Math.min(...bs.map((b) => b.y0)), y1 = Math.max(...bs.map((b) => b.y1))
+    const hh = y1 - y0 + 1
+    rows.push({ x: (x0 - hh * 0.6) / scale, y: (y0 - hh * 0.35) / scale, w: (x1 - x0 + hh * 1.2) / scale, h: (hh * 1.7) / scale, count: row.length, size: hh,
+      tight: { x: (x0 - hh * 0.2) / scale, y: (y0 - hh * 0.12) / scale, w: (x1 - x0 + hh * 0.4) / scale, h: (hh * 1.24) / scale } })
+  }
+  return rows.sort((a, b) => b.count - a.count).slice(0, 6)
+}
+
+/** A plate row cut out tight, letters about `height` px, dark on white, with a white margin (the reader needs it to see the last letter). */
+function plateCanvas(source, box, height) {
+  const k = height / box.h
+  const pad = Math.round(height * 0.25)
+  const t = document.createElement('canvas')
+  t.width = Math.max(1, Math.round(box.w * k))
+  t.height = Math.max(1, Math.round(box.h * k))
+  const tx = t.getContext('2d', { willReadFrequently: true })
+  tx.imageSmoothingQuality = 'high'
+  tx.drawImage(source, box.x, box.y, box.w, box.h, 0, 0, t.width, t.height)
+  const img = tx.getImageData(0, 0, t.width, t.height)
+  const d = img.data
+  let min = 255
+  let max = 0
+  for (let i = 0; i < d.length; i += 4) {
+    const v = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8
+    d[i] = v
+    if (v < min) min = v
+    if (v > max) max = v
+  }
+  for (let i = 0; i < d.length; i += 4) {
+    const v = 255 - ((d[i] - min) / Math.max(1, max - min)) * 255
+    d[i] = d[i + 1] = d[i + 2] = v
+  }
+  tx.putImageData(img, 0, 0)
+  const c = document.createElement('canvas')
+  c.width = t.width + pad * 2
+  c.height = t.height + pad * 2
+  const ctx = c.getContext('2d')
+  ctx.fillStyle = '#fff'
+  ctx.fillRect(0, 0, c.width, c.height)
+  ctx.drawImage(t, pad, pad)
+  return c
+}
+
 /** The lines of words read on a photo (both ways round): [['QTW', '6924'], ['FT15'], …]. [] when nothing is read. */
 export async function readPhotoWords(file) {
   try {
@@ -216,13 +305,29 @@ export async function readPhotoWords(file) {
     try {
       const bmp = await createImageBitmap(file)
       const lw = await getLineWorker()
-      for (const box of findMeterWindows(bmp).filter((b) => !b.wheels).slice(0, 4)) {
-        const { data } = await lw.recognize(windowCanvas(bmp, box, { height: 90 }))
+      const read = async (canvas) => {
+        const { data } = await lw.recognize(canvas)
         const words = String(data?.text || '').trim().split(/\s+/).filter(Boolean)
         if (words.length) plates.push(words)
       }
+      // Rows of white letters (a plate of 4 to 10 characters), each read at two sizes
+      for (const row of lightTextRows(bmp).filter((r) => r.count >= 4 && r.count <= 10).slice(0, 4)) {
+        await read(plateCanvas(bmp, row.tight, 80))
+        await read(plateCanvas(bmp, row.tight, 120))
+      }
+      // A plate as a dark box with light around it
+      for (const box of findMeterWindows(bmp).filter((b) => !b.wheels).slice(0, 4)) await read(windowCanvas(bmp, box, { height: 90 }))
     } catch {
       // no plate boxes: the whole photo below
+    }
+    // A plate was found (letters and digits, 5 to 9 long): no need to read the whole photo too (slow).
+    const looksLikePlate = (words) => {
+      const v = words.join('').toUpperCase().replace(/[^A-Z0-9]/g, '')
+      return v.length >= 5 && v.length <= 9 && /[A-Z]/.test(v) && /\d/.test(v)
+    }
+    if (plates.some(looksLikePlate)) {
+      console.info('[photo words]', plates.map((l) => l.join(' ')).join(' | '))
+      return plates
     }
     const canvas = await prepare(file)
     const negative = document.createElement('canvas')
