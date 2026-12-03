@@ -22,7 +22,7 @@ function topupHtml(company, d) {
   const contact = [company.phone && `Tel: ${company.phone}`, company.fax && `Fax: ${company.fax}`, company.email && `Email: ${company.email}`].filter(Boolean).join('    ')
   const row = (k, val) => `<tr><td class="k">${esc(k)}</td><td>${val}</td></tr>`
   return `<!doctype html><html lang="en"><head><meta charset="utf-8" />
-<title>${esc(topupNo(r))} - Fleet card top-up request${d.claimNo != null ? ` (claim ${esc(String(d.claimNo).padStart(3, '0'))})` : ''}</title>
+<title>${esc(topupNo(r))} - Fleet card top-up request</title>
 <style>
 @page { size: A4 portrait; margin: 0; }
 html, body { margin: 0; padding: 0; background: #fff; color: #111827; }
@@ -55,7 +55,7 @@ table.d td.k { width: 34%; font-weight: 700; background: #f6f8f7; }
   </div>
   <div class="title">Fleet card top-up request</div>
   <table class="d">
-    ${row('Request no.', `<b>${esc(topupNo(r))}</b>${d.claimNo != null ? ` &nbsp;·&nbsp; Top-up claim ${esc(String(d.claimNo).padStart(3, '0'))}` : ''}`)}
+    ${row('Request no.', `<b>${esc(topupNo(r))}</b>`)}
     ${row('Requested by', `${esc(d.requestedBy || '—')}${r.requested_at ? ` on ${esc(dayTime(r.requested_at))}` : ''}`)}
     ${row('Fleet card no.', `<b>${esc(d.cardNo || '—')}</b>${d.provider ? ` · ${esc(d.provider)}` : ''}`)}
     ${d.balance != null ? row('Card balance (system, when printed)', esc(money(d.balance))) : ''}
