@@ -11,14 +11,39 @@
 // (date, title, address, page x/y); the margins come from an outer table
 // whose empty header and footer rows repeat on every printed page.
 
+// "Save as PDF" names the file after the PAGE's title, not the printed frame's,
+// so while the print dialog is open the page (and the CMMS 2 window it sits in)
+// takes the printout's <title> — e.g. "Fuel claim 002 - Coco Lau", "TU-0001".
+function borrowTitle(html) {
+  const m = /<title>([\s\S]*?)<\/title>/i.exec(html)
+  const name = m ? m[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim() : ''
+  if (!name) return () => {}
+  const docs = [document]
+  try {
+    if (window.top !== window && window.top.document) docs.push(window.top.document)
+  } catch {
+    /* another site around us: only this page */
+  }
+  const before = docs.map((d) => d.title)
+  docs.forEach((d) => (d.title = name))
+  let done = false
+  return () => {
+    if (done) return
+    done = true
+    docs.forEach((d, i) => (d.title = before[i]))
+  }
+}
+
 export function printHtml(html) {
   return new Promise((resolve, reject) => {
+    const restore = borrowTitle(html)
     const frame = document.createElement('iframe')
     frame.setAttribute('aria-hidden', 'true')
     frame.setAttribute('title', 'Print')
     frame.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;border:0;visibility:hidden'
     let removed = false
     const remove = () => {
+      restore()
       if (removed) return
       removed = true
       frame.remove()
@@ -34,8 +59,12 @@ export function printHtml(html) {
           )
         ])
         // Safari may not fire afterprint, so the frame goes after a while in any case.
-        w.addEventListener('afterprint', () => setTimeout(remove, 300))
+        w.addEventListener('afterprint', () => {
+          restore()
+          setTimeout(remove, 300)
+        })
         setTimeout(remove, 10 * 60 * 1000)
+        setTimeout(restore, 2 * 60 * 1000) // the page's own title back in any case
         w.focus()
         w.print()
         resolve()

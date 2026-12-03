@@ -22,7 +22,7 @@ function topupHtml(company, d) {
   const contact = [company.phone && `Tel: ${company.phone}`, company.fax && `Fax: ${company.fax}`, company.email && `Email: ${company.email}`].filter(Boolean).join('    ')
   const row = (k, val) => `<tr><td class="k">${esc(k)}</td><td>${val}</td></tr>`
   return `<!doctype html><html lang="en"><head><meta charset="utf-8" />
-<title>Fleet card top-up ${esc(topupNo(r))}</title>
+<title>${esc(topupNo(r))} - Fleet card top-up request${d.claimNo != null ? ` (claim ${esc(String(d.claimNo).padStart(3, '0'))})` : ''}</title>
 <style>
 @page { size: A4 portrait; margin: 0; }
 html, body { margin: 0; padding: 0; background: #fff; color: #111827; }
