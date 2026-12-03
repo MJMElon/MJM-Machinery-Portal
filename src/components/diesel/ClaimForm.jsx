@@ -445,8 +445,8 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
           >
             <input ref={fileInput} type="file" accept="image/*,application/pdf" multiple className="hidden" onChange={(e) => addFiles(e.target.files)} />
             <p className="font-display text-lg font-extrabold tracking-tight text-brand-dark">Drag &amp; Drop</p>
-            <p className="mt-1 text-xs text-slate-500">Files for autofill: drop or choose many at once (photos or PDF)</p>
-            <p className="mt-0.5 text-[11px] text-slate-400">One row per receipt</p>
+            <p className="mt-1 text-xs text-slate-500">Files for autofill</p>
+            <p className="mt-0.5 text-xs font-semibold text-brand-dark">Drag &gt; 2 files saja, jangan takut!</p>
           </div>
         </div>
       </Card>
