@@ -602,7 +602,7 @@ export function removeRecordPhoto(path) {
 /** The photos of a fuel record, in order: QR label, Before (meter at 0000), After (the litres). */
 export const recordPhotos = (r) =>
   [
-    [r.qr_photo_path, 'QR code'],
+    [r.qr_photo_path, 'Machine (plate / label)'],
     [r.zero_photo_path, 'Before (meter at 0000)'],
     [r.photo_path, 'After (litres)']
   ]

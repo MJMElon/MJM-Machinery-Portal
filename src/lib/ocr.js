@@ -127,6 +127,73 @@ async function prepare(file) {
   return canvas
 }
 
+// ---- words on a photo (number plates, machine code labels) ---------------------
+// A reader for capital letters and digits that looks for text anywhere in the
+// picture. Malaysian plates are white on black and labels black on white, so the
+// photo is read as it is and once more with dark and light swapped.
+let wordWorker = null
+async function getWordWorker() {
+  const T = await loadTesseract()
+  if (!wordWorker) {
+    wordWorker = await T.createWorker('eng')
+    await wordWorker.setParameters({ tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-', tessedit_pageseg_mode: '11' })
+  }
+  return wordWorker
+}
+
+// A number plate is a small dark box with light letters: found like the meter's
+// window and read on its own as one line (a whole photo is too big for it).
+let lineWorker = null
+async function getLineWorker() {
+  const T = await loadTesseract()
+  if (!lineWorker) {
+    lineWorker = await T.createWorker('eng')
+    await lineWorker.setParameters({ tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ', tessedit_pageseg_mode: '7' })
+  }
+  return lineWorker
+}
+
+/** The lines of words read on a photo (both ways round): [['QTW', '6924'], ['FT15'], …]. [] when nothing is read. */
+export async function readPhotoWords(file) {
+  try {
+    // Dark boxes first (plates); each is read as one line of text.
+    const plates = []
+    try {
+      const bmp = await createImageBitmap(file)
+      const lw = await getLineWorker()
+      for (const box of findMeterWindows(bmp).filter((b) => !b.wheels).slice(0, 4)) {
+        const { data } = await lw.recognize(windowCanvas(bmp, box, { height: 90 }))
+        const words = String(data?.text || '').trim().split(/\s+/).filter(Boolean)
+        if (words.length) plates.push(words)
+      }
+    } catch {
+      // no plate boxes: the whole photo below
+    }
+    const canvas = await prepare(file)
+    const negative = document.createElement('canvas')
+    negative.width = canvas.width
+    negative.height = canvas.height
+    const nctx = negative.getContext('2d', { willReadFrequently: true })
+    const img = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height)
+    for (let i = 0; i < img.data.length; i += 4) img.data[i] = img.data[i + 1] = img.data[i + 2] = 255 - img.data[i]
+    nctx.putImageData(img, 0, 0)
+    const w = await getWordWorker()
+    const lines = []
+    for (const source of [canvas, negative]) {
+      const { data } = await w.recognize(source)
+      const found = (data?.lines || []).map((l) => (l.words || []).filter((x) => (x.confidence ?? 100) >= 40).map((x) => x.text))
+      if (found.length) lines.push(...found)
+      else lines.push(...String(data?.text || '').split('\n').map((l) => l.split(/\s+/)))
+    }
+    const out = [...plates, ...lines].map((l) => l.map((x) => String(x).trim()).filter(Boolean)).filter((l) => l.length)
+    console.info('[photo words]', out.map((l) => l.join(' ')).join(' | '))
+    return out
+  } catch (e) {
+    console.error('[photo words] failed', e)
+    return []
+  }
+}
+
 /** Reads the text from a receipt photo or PDF. Throws on failure. */
 export async function readReceiptText(file) {
   if (!file) return ''

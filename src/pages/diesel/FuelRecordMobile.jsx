@@ -3,8 +3,8 @@ import { useNavigate, useOutletContext } from 'react-router-dom'
 import { Spinner } from '../../components/ui.jsx'
 import { IconCamera, IconCheck } from '../../components/icons.jsx'
 import { listFuelRecords, listVehicles, removeRecordPhoto, saveFuelRecord, uploadRecordPhoto, vehicleLabel } from '../../lib/diesel.js'
-import { METER_READER_VERSION, readMeterPhoto } from '../../lib/ocr.js'
-import { machineOfQr, readQrFrom } from '../../lib/qr.js'
+import { METER_READER_VERSION, readMeterPhoto, readPhotoWords } from '../../lib/ocr.js'
+import { machinesOnPhoto } from '../../lib/machineMatch.js'
 import { machineStatus } from '../../lib/cmms.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import { day, num, sum, today } from '../../lib/format.js'
@@ -13,19 +13,20 @@ import { useT } from '../worker/prefs.jsx'
 // Diesel Usage Record in Worker CMMS (/app/fuel), for site workers. The
 // module opens straight on the camera. The recorder takes three photos in any
 // order and the system works out which is which:
-//   qr     a photo with the machine's QR label (also caught live, by itself)
+//   machine  a photo of the machine's number plate, or of its code label
+//            (look-alike machines without a plate carry a label, e.g. FT15)
 //   zero   a photo of the pump meter showing 0000
 //   after  a photo of the pump meter with the litres
-// Each is checked as it is taken (QR is a machine of this company, a meter
+// Each is checked as it is taken (the plate / label is a machine of this company, a meter
 // that should be 0000 is 0000, the litres are readable). Then the record:
 // plate and litres (both changeable), date, time and recorder (fixed), the
 // three photos (tap one to take it again), and Submit. Entries land in
 // Estate Fuel Record with the three photos attached.
-const SLOTS = ['qr', 'zero', 'after']
+// The machine photo is kept in the qr_photo_path column (named when the machine was found by a QR code).
+const SLOTS = ['machine', 'zero', 'after']
 // What each photo is called on screen (zero = the meter at 0000, before filling).
-const NEED = { qr: 'QR code', zero: 'Before', after: 'After' }
+const NEED = { machine: 'Machine', zero: 'Before', after: 'After' }
 const SHORT = NEED
-const SCAN_MS = 350
 // After this many failed tries on one photo, a way round is offered (the worker is never stuck).
 const TRIES = 2
 
@@ -48,7 +49,7 @@ export default function FuelRecordMobile() {
   const [records, setRecords] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [shots, setShots] = useState({}) // slot → { file, url, value?, unchecked? } ; qr also { machineId }
+  const [shots, setShots] = useState({}) // slot → { file, url, value?, unchecked? } ; machine also { machineId, candidates? }
   const shotsRef = useRef({}) // the same, for callbacks of the live camera
   const [fails, setFails] = useState(0) // photos in a row that could not be read
   const [message, setMessage] = useState(null) // { tone: 'error' | 'ok', text }
@@ -93,7 +94,7 @@ export default function FuelRecordMobile() {
     setShots(next)
     if (!firstMissing(next)) {
       // All three: the record, with what was read
-      setMachineId(next.qr?.machineId || '')
+      setMachineId(next.machine?.machineId || '')
       setLitres(next.after?.value != null ? String(next.after.value) : '')
       setReview(true)
     }
@@ -115,33 +116,36 @@ export default function FuelRecordMobile() {
     setMessage(null)
   }
 
-  /** A QR text seen (live or in a photo): the machine, or why not. */
-  function qrMachine(text) {
-    const m = machineOfQr(text, machines)
-    if (!m) return { error: t('This QR is not a machine of {company}.', { company: company.name }) }
-    if (!usable.includes(m)) return { error: t('{machine} is inactive or takes no fuel.', { machine: vehicleLabel(m) }) }
-    return { machine: m }
-  }
-
   /**
-   * A photo, whatever it shows: a QR label → the machine; a meter at 0000 →
-   * the 0000 photo; a meter with litres → the litres photo. Kept, or the
-   * reason it is not.
+   * A photo, whatever it shows: a number plate or code label → the machine; a
+   * meter at 0000 → Before; a meter with litres → After. Kept, or the reason
+   * it is not. While the machine is still missing, the words on the photo are
+   * read at the same time as the meter.
    */
-  async function takePhoto(file, source) {
+  async function takePhoto(file) {
     setMessage(null)
     setChecking(true)
     try {
       const have = shotsRef.current
-      const text = await readQrFrom(source)
-      if (text) {
-        const r = qrMachine(text)
-        if (r.error) return fail(r.error)
-        setShot('qr', { file, url: URL.createObjectURL(file), machineId: r.machine.id })
-        return setMessage({ tone: 'ok', text: `✓ ${vehicleLabel(r.machine)}` })
+      const [lines, meter] = await Promise.all([have.machine ? null : readPhotoWords(file), readMeterPhoto(file, { allowZero: true })])
+      if (lines) {
+        const { machines: hits, read } = machinesOnPhoto(lines, machines)
+        const inUse = hits.filter((m) => usable.includes(m))
+        if (inUse.length === 1) {
+          setShot('machine', { file, url: URL.createObjectURL(file), machineId: inUse[0].id })
+          return setMessage({ tone: 'ok', text: `✓ ${vehicleLabel(inUse[0])}` })
+        }
+        if (inUse.length > 1) {
+          // Two or more machines carry what was read: the recorder picks one of them on the next screen.
+          setShot('machine', { file, url: URL.createObjectURL(file), machineId: '', candidates: inUse.map((m) => m.id) })
+          return setMessage({ tone: 'ok', text: t('Several machines match — choose on the next screen.') })
+        }
+        if (hits.length) return fail(t('{machine} is inactive or takes no fuel.', { machine: vehicleLabel(hits[0]) }))
+        // A plate or code was read but is not a machine of this company (and the photo is no meter).
+        if (meter.litres == null && read.length) return fail(t('“{text}” is not a machine of {company}. Take the plate or the number label again.', { text: read.join(' '), company: company.name }))
       }
-      const { litres: value } = await readMeterPhoto(file, { allowZero: true })
-      if (value == null) return fail(have.qr ? t('Could not read the meter — please take it again.') : t('QR or meter not clear — please take it again.'), true)
+      const value = meter.litres
+      if (value == null) return fail(have.machine ? t('Could not read the meter — please take it again.') : t('Plate, number label or meter not clear — please take it again.'), true)
       if (value === 0) {
         setShot('zero', { file, url: URL.createObjectURL(file), value: 0 })
         return setMessage({ tone: 'ok', text: t('✓ Before (meter at 0000)') })
@@ -175,8 +179,9 @@ export default function FuelRecordMobile() {
       for (const slot of SLOTS) if (shots[slot]) paths[slot] = await uploadRecordPhoto(company.id, user.id, shots[slot].file)
       // What the office should know: anything not checked by the camera, or changed by hand.
       const notes = []
-      if (shots.qr?.unchecked) notes.push('Machine chosen by hand (QR not read)')
-      else if (shots.qr?.machineId && shots.qr.machineId !== machineId) notes.push('Machine changed by hand from the QR')
+      if (shots.machine?.unchecked) notes.push('Machine chosen by hand (plate / label not read)')
+      else if (shots.machine?.candidates) notes.push('Machine chosen from several that matched the photo')
+      else if (shots.machine?.machineId && shots.machine.machineId !== machineId) notes.push('Machine changed by hand from the photo')
       if (shots.zero?.unchecked) notes.push('Meter 0000 not checked')
       if (shots.after?.unchecked) notes.push('Litres typed by hand')
       else if (shots.after?.value != null && Number(litres) !== Number(shots.after.value)) notes.push(`Litres changed by hand (meter read ${shots.after.value})`)
@@ -186,7 +191,7 @@ export default function FuelRecordMobile() {
         litres: Number(litres),
         issued_by: user.fullName || user.email || null,
         photo_path: paths.after || null,
-        qr_photo_path: paths.qr || null,
+        qr_photo_path: paths.machine || null, // the machine photo (plate / label)
         zero_photo_path: paths.zero || null,
         remark: notes.length ? notes.join(' · ') : null
       })
@@ -282,15 +287,6 @@ export default function FuelRecordMobile() {
       message={message}
       checking={checking}
       onPhoto={takePhoto}
-      onLiveQr={(text, video) => {
-        // Seen live while the QR photo is still missing: take it straight away.
-        const r = qrMachine(text)
-        if (r.error) return setMessage({ tone: 'error', text: r.error })
-        grab(video).then((file) => {
-          setShot('qr', { file, url: URL.createObjectURL(file), machineId: r.machine.id })
-          setMessage({ tone: 'ok', text: `✓ ${vehicleLabel(r.machine)}` })
-        })
-      }}
       onKeepUnchecked={keepUnchecked}
       onCancel={() => (Object.keys(shots).length ? restart() : navigate('/app'))}
     />
@@ -299,15 +295,12 @@ export default function FuelRecordMobile() {
 
 // ---- camera -----------------------------------------------------------------
 
-function Camera({ shots, onDrop, fails, message, checking, onPhoto, onLiveQr, onKeepUnchecked, onCancel }) {
+function Camera({ shots, onDrop, fails, message, checking, onPhoto, onKeepUnchecked, onCancel }) {
   const t = useT()
   const video = useRef(null)
   const fileInput = useRef(null)
   const [live, setLive] = useState(null) // null = starting, true = live camera, false = no camera (photo picker instead)
   const [lastFile, setLastFile] = useState(null) // the last photo, for "use it anyway"
-  const checkingRef = useRef(false)
-  checkingRef.current = checking
-  const scanning = useRef(false)
 
   // Start the back camera; without it (no permission, old phone) the phone's own camera app is used.
   useEffect(() => {
@@ -335,44 +328,17 @@ function Camera({ shots, onDrop, fails, message, checking, onPhoto, onLiveQr, on
     }
   }, [])
 
-  // While the QR photo is missing, look for a QR in the live picture too.
-  const needQr = !shots.qr
-  useEffect(() => {
-    if (!live || !needQr) return
-    let alive = true
-    let lastText = ''
-    const timer = setInterval(async () => {
-      const v = video.current
-      if (!alive || scanning.current || checkingRef.current || !v?.videoWidth) return
-      scanning.current = true
-      try {
-        const text = await readQrFrom(v, 720)
-        if (alive && text && text !== lastText) {
-          lastText = text
-          onLiveQr(text, v)
-        }
-      } finally {
-        scanning.current = false
-      }
-    }, SCAN_MS)
-    return () => {
-      alive = false
-      clearInterval(timer)
-    }
-  }, [live, needQr]) // eslint-disable-line react-hooks/exhaustive-deps
-
   async function shoot() {
     if (checking) return
     if (!live) return fileInput.current?.click()
     const file = await grab(video.current)
     setLastFile(file)
-    onPhoto(file, video.current)
+    onPhoto(file)
   }
   async function picked(file) {
     if (!file) return
     setLastFile(file)
-    const bmp = await createImageBitmap(file).catch(() => null)
-    onPhoto(file, bmp || (await fileImage(file)))
+    onPhoto(file)
   }
 
   const missing = SLOTS.filter((s) => !shots[s])
@@ -482,22 +448,15 @@ function Camera({ shots, onDrop, fails, message, checking, onPhoto, onLiveQr, on
   )
 }
 
-/** An image element for a picked file (when createImageBitmap is not available). */
-function fileImage(file) {
-  return new Promise((resolve, reject) => {
-    const img = new Image()
-    img.onload = () => resolve(img)
-    img.onerror = reject
-    img.src = URL.createObjectURL(file)
-  })
-}
-
 // ---- the record, after the three photos --------------------------------------
 
 function Review({ company, user, shots, machines, machineId, setMachineId, litres, setLitres, overTank, message, busy, onRetake, onSubmit }) {
   const t = useT()
   const [now] = useState(() => new Date())
   const machine = machines.find((m) => m.id === machineId)
+  // Machines that matched the photo come first in the list
+  const first = new Set(shots.machine?.candidates || [])
+  const listed = first.size ? [...machines.filter((m) => first.has(m.id)), ...machines.filter((m) => !first.has(m.id))] : machines
   const field = 'rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200'
   return (
     <div className="mx-auto max-w-md space-y-4 pb-10">
@@ -512,14 +471,15 @@ function Review({ company, user, shots, machines, machineId, setMachineId, litre
           aria-label={t('Machine or vehicle')}
         >
           <option value="">{t('Choose…')}</option>
-          {machines.map((m) => (
+          {listed.map((m) => (
             <option key={m.id} value={m.id}>
               {vehicleLabel(m)}
               {m.machine_type ? ` · ${m.machine_type}` : ''}
             </option>
           ))}
         </select>
-        {shots.qr?.unchecked && <p className="mt-2 text-sm font-medium text-amber-700">{t('QR was not read — choose the machine above.')}</p>}
+        {shots.machine?.unchecked && <p className="mt-2 text-sm font-medium text-amber-700">{t('The plate / label was not read — choose the machine above.')}</p>}
+        {shots.machine?.candidates && !machineId && <p className="mt-2 text-sm font-medium text-amber-700">{t('Several machines match the photo — choose the right one above.')}</p>}
       </div>
 
       <div className={field}>
