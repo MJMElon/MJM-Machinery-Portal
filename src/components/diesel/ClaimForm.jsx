@@ -11,6 +11,7 @@ import {
   createClaimWithLines,
   findOtherVehicles,
   getTopup,
+  myFleetCardsAll,
   regKey,
   topupNo,
   notifyClaim,
@@ -37,6 +38,10 @@ import { money, num, today } from '../../lib/format.js'
 // A row can also be a FLEET CARD RELOAD (chosen in the vehicle box): the
 // person topped up a fleet card with cash and claims that amount back. It has
 // a card instead of a vehicle, no litres, and is always payable.
+// WRONG COMPANY checks (warnings on the row and above the form; Submit asks to confirm):
+//  - a cash receipt for a vehicle that belongs to another company;
+//  - a fleet card receipt when the claimant's own fleet card (a driver is on one card) belongs
+//    to another company, or the claimant is on no fleet card at all.
 const fuelWord = (v) => (v?.fuel_type === 'petrol' ? 'Petrol' : 'Diesel')
 const CLAIM_WORD = { draft: 'Draft', pending: 'Pending approval', recorded: 'Recorded', approved: 'Approved', paid: 'Paid' }
 const blankLine = (mine) => ({
@@ -299,6 +304,35 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
   }
   const dupeRows = lines.filter(dupeOf)
 
+  // Wrong company? My fleet cards of every company (null: not known, no check — before migration 20270126)
+  const [myCards, setMyCards] = useState(null)
+  useEffect(() => {
+    let live = true
+    myFleetCardsAll().then((c) => live && setMyCards(c))
+    return () => {
+      live = false
+    }
+  }, [user.id])
+  const hereName = company.name
+  const fullName = (id, fallback) => (companies || []).find((c) => c.id === id)?.name || fallback || 'another company'
+  // a cash receipt: the vehicle must be of this company
+  const vehicleWarn = (l) => {
+    if (isReload(l) || l.payment !== 'cash') return null
+    const v = vById[l.vehicle_id]
+    if (!v || !(v.other_company || (v.company_id && v.company_id !== company.id))) return null
+    const owner = fullName(v.company_id, v.company_name)
+    return `${v.reg_no || v.name} belongs to ${owner}, not ${hereName}. Make this claim under ${owner}.`
+  }
+  // a fleet card receipt: my fleet card must be of this company
+  const cardWarn = (l) => {
+    if (isReload(l) || l.payment !== 'fleet_card' || !myCards) return null
+    if (myCards.some((c) => c.company_id === company.id)) return null
+    if (!myCards.length) return `You are not a driver on any fleet card. Check the payment method, or ask to be added to the card.`
+    const mineCard = myCards[0]
+    return `Your fleet card ${mineCard.card_no} belongs to ${mineCard.company_name}, not ${hereName}. Make this claim under ${mineCard.company_name}.`
+  }
+  const warnings = lines.flatMap((l, i) => [vehicleWarn(l), cardWarn(l)].filter(Boolean).map((text) => ({ row: i + 1, text })))
+
   const valid =
     dupeRows.length === 0 &&
     topupOk &&
@@ -314,6 +348,8 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
     e?.preventDefault?.()
     const asDraft = status === 'draft' && draftable
     if (!(asDraft ? draftValid : valid) || busy) return
+    // a receipt that looks like it is for another company: ask before it is submitted
+    if (!asDraft && warnings.length && !window.confirm(`${warnings.map((w) => `Row ${w.row}: ${w.text}`).join('\n')}\n\nSubmit this claim under ${hereName} anyway?`)) return
     setBusy(true)
     setError('')
     const uploaded = []
@@ -390,6 +426,18 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
         <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
           <b>Duplicate receipt:</b> {dupeRows.map((l) => `${l.receipt_no} (${dupeOf(l)})`).join('; ')}. A receipt can be claimed only once: remove it or correct the receipt no. You can still save as a draft.
         </p>
+      )}
+      {warnings.length > 0 && (
+        <div className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <b>Check the company:</b>
+          <ul className="mt-0.5 list-disc pl-5">
+            {warnings.map((w, i) => (
+              <li key={i}>
+                Row {w.row}: {w.text}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {buttons}
       {topup && (
@@ -486,8 +534,9 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
                         others={others}
                         cards={cards}
                         vById={vById}
-                        className={`${tall} tracking-wide ${isReload(l) ? 'font-semibold text-emerald-700' : ''}`}
+                        className={`${tall} tracking-wide ${isReload(l) ? 'font-semibold text-emerald-700' : ''} ${vehicleWarn(l) ? '!border-amber-500 !bg-amber-50' : ''}`}
                       />
+                      {vehicleWarn(l) && <p className="mt-1 max-w-[11rem] text-[10px] font-semibold leading-tight text-amber-700">{vehicleWarn(l)}</p>}
                     </td>
                     <td className="px-2 py-3">
                       <div className="space-y-1.5">
@@ -543,12 +592,13 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
                     </td>
                     <td className="px-2 py-3">
                       <div className="space-y-1.5">
-                        <select value={l.payment} disabled={isReload(l)} onChange={(e) => setPayment(l, e.target.value)} className={cell} title={isReload(l) ? 'A reload is paid in cash and claimed back' : 'Payment method'}>
+                        <select value={l.payment} disabled={isReload(l)} onChange={(e) => setPayment(l, e.target.value)} className={`${cell} ${cardWarn(l) ? '!border-amber-500 !bg-amber-50' : ''}`} title={isReload(l) ? 'A reload is paid in cash and claimed back' : 'Payment method'}>
                           {opt(PAYMENTS)}
                         </select>
                         <p className={`flex h-9 items-center rounded-lg px-2 text-xs font-medium ${isReload(l) ? 'bg-sky-50 text-sky-700' : l.payment === 'fleet_card' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
                           {isReload(l) ? 'Card top-up · paid back' : PAYMENT_NOTE[l.payment]}
                         </p>
+                        {cardWarn(l) && <p className="max-w-[10rem] text-[10px] font-semibold leading-tight text-amber-700">{cardWarn(l)}</p>}
                       </div>
                     </td>
                     <td className="px-2 py-3">
