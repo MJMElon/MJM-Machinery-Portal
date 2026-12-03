@@ -43,6 +43,26 @@ export async function loadPdfJs() {
  * apps do), otherwise draw the first page and read it like a photo.
  * Returns { text, canvas } — canvas only when the text layer was empty.
  */
+/** The pages of a PDF (Blob / File) as JPEG data URLs, for printing (at most maxPages). */
+export async function pdfPagesToImages(blob, maxPages = 3, scale = 2) {
+  const pdfjs = await loadPdfJs()
+  const doc = await pdfjs.getDocument({ data: await blob.arrayBuffer(), isEvalSupported: false }).promise
+  const out = []
+  for (let n = 1; n <= Math.min(doc.numPages, maxPages); n++) {
+    const page = await doc.getPage(n)
+    const vp = page.getViewport({ scale })
+    const c = document.createElement('canvas')
+    c.width = Math.ceil(vp.width)
+    c.height = Math.ceil(vp.height)
+    const ctx = c.getContext('2d')
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0, 0, c.width, c.height)
+    await page.render({ canvasContext: ctx, viewport: vp }).promise
+    out.push(c.toDataURL('image/jpeg', 0.88))
+  }
+  return out
+}
+
 async function pdfToTextOrCanvas(file) {
   const pdfjs = await loadPdfJs()
   // isEvalSupported: false = a PDF with a crafted font cannot run code (CVE-2024-4367)

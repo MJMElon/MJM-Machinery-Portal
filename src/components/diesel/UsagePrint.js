@@ -93,7 +93,7 @@ export const printUsageTable = (opts) => printHtml(usageTableHtml(opts))
  * "Claimed by <name> on <date>".
  * groups: [{ title, rows: [{ type, date, who, vehicle, claimNo?, litres, amount, remark }] }]
  * Receipts with nothing attached are left out by the caller (no empty pages).
- * receipts: [{ url, pdf, date, who, vehicle, receipt, litres, amount, card, claimNo, claimedOn }]
+ * receipts: [{ url, pdf, images (a PDF's pages as pictures), date, who, vehicle, receipt, litres, amount, card, claimNo, claimedOn }]
  */
 export function usageDetailHtml({ title, lines = [], hq, groups, receipts = [] }) {
   if (hq) return usageVehicleHtml({ title, lines, groups, receipts })
@@ -161,7 +161,7 @@ tr { break-inside: avoid; }
     .map(
       (r, i) => `<div class="rc">
     <p class="no">Receipt ${i + 1} of ${receipts.length} <span>· ${esc(dd(r.date))}${r.receipt ? ` · No. ${esc(r.receipt)}` : ''}</span></p>
-    ${r.url ? `<img src="${esc(r.url)}" alt="Receipt ${i + 1}" />` : r.pdf ? `<div class="nophoto">This receipt is a PDF file: open it from the claim to see it.</div>` : ''}
+    ${r.url ? `<img src="${esc(r.url)}" alt="Receipt ${i + 1}" />` : r.images?.length ? r.images.map((src, k) => `<img src="${src}" alt="Receipt ${i + 1} page ${k + 1}"${k ? ' style="break-before:page;margin-top:6mm"' : ''} />`).join('') : r.pdf ? `<div class="nophoto">This PDF receipt could not be read: open it from the claim to see it.</div>` : ''}
     <div class="cap">
       Claimed by <b>${esc(r.who)}</b> on <b>${esc(dd(r.claimedOn))}</b>${r.claimNo ? ` · Claim ${esc(r.claimNo)}` : ''}
       <p>Filled ${esc(dd(r.date))} · ${esc(r.vehicle)} · ${fmt(r.litres, 2)} L · RM ${fmt(r.amount, 2)} · ${esc(r.card)}</p>
@@ -296,7 +296,7 @@ tr { break-inside: avoid; }
     .map(
       (r, i) => `<div class="rc">
     <p class="no">Receipt ${i + 1} of ${receipts.length} <span>· ${esc(dd(r.date))}${r.receipt ? ` · No. ${esc(r.receipt)}` : ''}</span></p>
-    ${r.url ? `<img src="${esc(r.url)}" alt="Receipt ${i + 1}" />` : r.pdf ? `<div class="nophoto">This receipt is a PDF file: open it from the claim to see it.</div>` : ''}
+    ${r.url ? `<img src="${esc(r.url)}" alt="Receipt ${i + 1}" />` : r.images?.length ? r.images.map((src, k) => `<img src="${src}" alt="Receipt ${i + 1} page ${k + 1}"${k ? ' style="break-before:page;margin-top:6mm"' : ''} />`).join('') : r.pdf ? `<div class="nophoto">This PDF receipt could not be read: open it from the claim to see it.</div>` : ''}
     <div class="cap">
       Claimed by <b>${esc(r.who)}</b> on <b>${esc(dd(r.claimedOn))}</b>${r.claimNo ? ` · Claim ${esc(r.claimNo)}` : ''}
       <p>Filled ${esc(dd(r.date))} · ${esc(r.vehicle)} · ${fmt(r.litres, 2)} L · RM ${fmt(r.amount, 2)} · ${esc(r.card)}</p>

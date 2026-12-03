@@ -1,4 +1,4 @@
-import { isSubsidisedFill, linePrice, listPeople, personLabel, receiptUrl, vehicleLabel } from '../../lib/diesel.js'
+import { isSubsidisedFill, linePrice, listPeople, personLabel, receiptUrl, receiptPdfImages, vehicleLabel } from '../../lib/diesel.js'
 import { day } from '../../lib/format.js'
 import { printHtml } from '../../lib/printFrame.js'
 
@@ -208,6 +208,10 @@ export async function printClaim({ company, claim, lines, vehicles, cards, claim
       if (l.receipt_path && !/\.pdf$/i.test(l.receipt_path)) {
         const u = await receiptUrl(l.receipt_path).catch(() => null)
         if (u) images[l.id] = u
+      } else if (l.receipt_path) {
+        // a PDF receipt: its first page as the picture
+        const [first] = await receiptPdfImages(l.receipt_path, 1)
+        if (first) images[l.id] = first
       }
     })
   )

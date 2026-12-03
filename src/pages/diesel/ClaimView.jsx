@@ -245,7 +245,7 @@ export default function ClaimView() {
       <div>
         <PageHeader
           backTo={params.get('from') === 'review' ? '/diesel/claims/review' : '/diesel/claims'}
-          backLabel={params.get('from') === 'review' ? 'Back to Claims Approval' : 'Back to My Claims'}
+          backLabel={params.get('from') === 'review' ? 'Back to All Claims Manage' : 'Back to My Claims'}
           title={
             claim ? (
               <span className="block">

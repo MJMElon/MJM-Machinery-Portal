@@ -13,7 +13,7 @@ import { listClaims, listTopups, myFuelTasks } from '../../lib/diesel.js'
 // fuel claims waiting for my approval, and my fleet card fill-ups not claimed.
 // To add a reminder: push one more { key, rank, tone, text, open } below.
 // Lower rank = shown first.
-const REVIEW = { key: 'diesel-claims-review', label: 'Claims Approval', Icon: DieselClaimsIcon }
+const REVIEW = { key: 'diesel-claims-review', label: 'All Claims Manage', Icon: DieselClaimsIcon }
 const CLAIMS = { key: 'diesel-claims', label: 'Fuel Claims', Icon: DieselClaimsIcon }
 
 export function TaskBar({ company, access }) {

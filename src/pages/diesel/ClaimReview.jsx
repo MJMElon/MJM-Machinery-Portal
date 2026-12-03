@@ -235,7 +235,7 @@ export default function ClaimReview() {
         >
           <IconBack width={18} height={18} /> Back to My Claims
         </button>
-        <h2 className="text-center font-display text-2xl font-bold tracking-tight text-slate-900">{accountant ? 'Claims Approval & Payment' : 'Claims Approval'}</h2>
+        <h2 className="text-center font-display text-2xl font-bold tracking-tight text-slate-900">All Claims Manage</h2>
         <span />
       </div>
       {notice}

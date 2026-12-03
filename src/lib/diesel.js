@@ -157,6 +157,18 @@ export async function receiptUrl(path, seconds = 600) {
 }
 
 /** Signed links (10 min) for many receipts at once: { path: url }; PDFs and failures are left out. */
+/** A PDF receipt's pages as images (for the printouts); [] when it cannot be read. */
+export async function receiptPdfImages(path, maxPages = 3) {
+  try {
+    const { data, error } = await supabase.storage.from(DIESEL.bucket).download(path)
+    if (error || !data) return []
+    const { pdfPagesToImages } = await import('./ocr.js')
+    return await pdfPagesToImages(data, maxPages)
+  } catch {
+    return []
+  }
+}
+
 export async function receiptUrls(paths, seconds = 600) {
   const list = [...new Set((paths || []).filter((p) => p && !/\.pdf$/i.test(p)))]
   const out = {}

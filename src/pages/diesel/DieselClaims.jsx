@@ -324,7 +324,7 @@ export default function DieselClaims() {
             {/* only accountants and people who approve claims or top-up requests */}
             {(isSuperAdmin || access.admin || access.pay || access.topupApprover) && (
               <Button variant="secondary" onClick={() => navigate('/diesel/claims/review')}>
-                Claims Approval
+                All Claims Manage
               </Button>
             )}
             {access.claim && (
@@ -368,7 +368,7 @@ export default function DieselClaims() {
 
       {/* Fuel Claims turned off for this person (User setting → Pages): only Claims Approval */}
       {!access.can('claims', 'view') && (
-        <Card className="p-8 text-center text-sm text-slate-500">You do not submit fuel claims here. Open Claims Approval with the button above.</Card>
+        <Card className="p-8 text-center text-sm text-slate-500">You do not submit fuel claims here. Open All Claims Manage with the button above.</Card>
       )}
       {access.can('claims', 'view') && !loading && <FuelDashboard lines={liveLines} />}
 
