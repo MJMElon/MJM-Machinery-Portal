@@ -69,7 +69,83 @@ export function machinesOnPhoto(lines, machines) {
   // Nothing exact: one character read wrong (or one too many / too few) on a plate
   // or code of 5+ characters still points at it. The recorder confirms it.
   const near = machines.filter((m) => keysOf(m).some((k) => k.length >= 5 && [...seen].some((r) => r.length >= 5 && oneOff(canon(k), r))))
-  return { machines: near, read: [...read].slice(0, 4), close: near.length > 0 }
+  if (near.length) return { machines: near, read: [...read].slice(0, 4), close: true }
+  // No plate or code: the model on the machine's decal ("PC" over "130" on a
+  // Komatsu excavator → PC130). Several machines of the company can share a
+  // model; the recorder then picks one.
+  // The letters are often not read (yellow italic "PC"); then the number with
+  // the brand read on the photo (KOMATSU) does too.
+  const pairs = modelPairs(lines)
+  const words = lines.flat().map(plain).filter(Boolean)
+  const numbers = new Set(words.map(digitsOf).filter(Boolean))
+  const brandOn = (m) => {
+    const b = plain(m.brand)
+    return b.length >= 4 && words.some((w) => w.length >= 4 && (w === b || distance(w, b) <= (b.length >= 6 ? 2 : 1)))
+  }
+  const byModel = (exact) =>
+    machines.filter((m) => {
+      const mk = modelKey(m)
+      if (!mk) return false
+      const same = (n) => (exact ? n === mk.number : mk.number.length >= 3 && oneOff(mk.number, n))
+      return pairs.some(([p, n]) => p === mk.prefix && same(n)) || (brandOn(m) && [...numbers].some(same))
+    })
+  const model = byModel(true)
+  if (model.length) return { machines: model, read: [...read].slice(0, 4), close: false, byModel: true }
+  const modelNear = byModel(false)
+  if (modelNear.length) return { machines: modelNear, read: [...read].slice(0, 4), close: true, byModel: true }
+  // Only the decal's number ("130"), nothing else: a weak hint — the caller
+  // uses it only when the photo is no meter (a meter can show 130 too).
+  const numberOnly = machines.filter((m) => {
+    const mk = modelKey(m)
+    return mk && mk.number.length >= 3 && numbers.has(mk.number)
+  })
+  return { machines: numberOnly, read: [...read].slice(0, 4), close: numberOnly.length > 0, byModel: numberOnly.length > 0, numberOnly: numberOnly.length > 0 }
+}
+
+/** Edit distance (letters changed, added or left out). */
+function distance(a, b) {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i]
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+    prev = cur
+  }
+  return prev[b.length]
+}
+
+// Digits a reader mixes up with letters, for the number part of a model.
+const DIGIT = { O: '0', Q: '0', D: '0', I: '1', L: '1', J: '1', Z: '2', S: '5', B: '8', G: '6' }
+const digitsOf = (s) => (/^[0-9OQDILJZSBG]{2,4}$/.test(s) && /\d/.test(s) ? s.replace(/[A-Z]/g, (c) => DIGIT[c]) : null)
+
+/**
+ * The model a machine shows on its decal: letters then a number, from the
+ * first part of its model ("PC130-10M0" → PC + 130, "PC55MR-3" → PC + 55).
+ * Null for models without that shape (TT4.90, HILUX).
+ */
+export function modelKey(m) {
+  const first = String(m?.model || '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean)[0] || ''
+  const k = first.match(/^([A-Z]{1,4})(\d{2,4})[A-Z]{0,3}$/)
+  return k ? { prefix: k[1], number: k[2] } : null
+}
+
+/**
+ * [letters, number] pairs read on a photo: one word ("PC130") or the letters
+ * with a number among the next 3 words, also on the next lines (decals put
+ * "PC" above "130").
+ */
+function modelPairs(lines) {
+  const words = lines.flat().map(plain).filter(Boolean)
+  const pairs = []
+  words.forEach((w, i) => {
+    const one = w.match(/^([A-Z]{1,4})(\d{2,4})[A-Z]{0,3}$/)
+    if (one) pairs.push([one[1], one[2]])
+    if (!/^[A-Z]{1,4}$/.test(w)) return
+    for (const next of words.slice(i + 1, i + 4)) {
+      const n = digitsOf(next)
+      if (n) pairs.push([w, n])
+    }
+  })
+  return pairs
 }
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])

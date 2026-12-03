@@ -129,15 +129,17 @@ export default function FuelRecordMobile() {
       const have = shotsRef.current
       const [lines, meter] = await Promise.all([have.machine ? null : readPhotoWords(file), readMeterPhoto(file, { allowZero: true })])
       if (lines) {
-        const { machines: hits, read, close } = machinesOnPhoto(lines, machines)
+        const found = machinesOnPhoto(lines, machines)
+        // Just a number that is also a model's ("130") on a photo of a meter: the meter.
+        const { machines: hits, read, close, byModel } = found.numberOnly && meter.litres != null ? { machines: [], read: [] } : found
         const inUse = hits.filter((m) => usable.includes(m))
         if (inUse.length === 1) {
-          setShot('machine', { file, url: URL.createObjectURL(file), machineId: inUse[0].id, close })
+          setShot('machine', { file, url: URL.createObjectURL(file), machineId: inUse[0].id, close, byModel })
           return setMessage({ tone: 'ok', text: `✓ ${vehicleLabel(inUse[0])}` })
         }
         if (inUse.length > 1) {
           // Two or more machines carry what was read: the recorder picks one of them on the next screen.
-          setShot('machine', { file, url: URL.createObjectURL(file), machineId: '', candidates: inUse.map((m) => m.id) })
+          setShot('machine', { file, url: URL.createObjectURL(file), machineId: '', candidates: inUse.map((m) => m.id), byModel })
           return setMessage({ tone: 'ok', text: t('Several machines match — choose on the next screen.') })
         }
         if (hits.length) return fail(t('{machine} is inactive or takes no fuel.', { machine: vehicleLabel(hits[0]) }))
@@ -180,6 +182,8 @@ export default function FuelRecordMobile() {
       // What the office should know: anything not checked by the camera, or changed by hand.
       const notes = []
       if (shots.machine?.unchecked) notes.push('Machine chosen by hand (plate / label not read)')
+      else if (shots.machine?.byModel && shots.machine.machineId && shots.machine.machineId !== machineId) notes.push('Machine changed by hand from the photo')
+      else if (shots.machine?.byModel) notes.push(`Machine found by its model on the photo (${machine?.model || ''}), not by plate / label`)
       else if (shots.machine?.candidates) notes.push('Machine chosen from several that matched the photo')
       else if (shots.machine?.close) notes.push('Plate / label read with one character different')
       else if (shots.machine?.machineId && shots.machine.machineId !== machineId) notes.push('Machine changed by hand from the photo')

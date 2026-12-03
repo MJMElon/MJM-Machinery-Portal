@@ -222,7 +222,7 @@ async function getLineWorker() {
 // Rows of light characters found anywhere in a photo: the white letters of a
 // black number plate (also when the plate sits on a black bumper and is small).
 // Each row is { x, y, w, h, count, size, tight } in the photo's pixels.
-function lightTextRows(source, max = 1600) {
+function lightTextRows(source, max = 1600, minCount = 4, limit = 6) {
   const sw = source.width, sh = source.height
   const scale = Math.min(1, max / Math.max(sw, sh))
   const w = Math.round(sw * scale), h = Math.round(sh * scale)
@@ -262,7 +262,7 @@ function lightTextRows(source, max = 1600) {
       if (b.x0 - last.x1 > last.bh * 1.6) { if (b.x0 - last.x1 > last.bh * 3) break; else continue }
       if (b.bh > last.bh * 0.7 && b.bh < last.bh * 1.4 && Math.abs(b.cy - last.cy) < last.bh * 0.35) { row.push(j); last = b }
     }
-    if (row.length < 4) continue
+    if (row.length < minCount) continue
     row.forEach((k) => used.add(k))
     const bs = row.map((k) => blobs[k])
     const x0 = Math.min(...bs.map((b) => b.x0)), x1 = Math.max(...bs.map((b) => b.x1)), y0 = Math.min(...bs.map((b) => b.y0)), y1 = Math.max(...bs.map((b) => b.y1))
@@ -270,7 +270,7 @@ function lightTextRows(source, max = 1600) {
     rows.push({ x: (x0 - hh * 0.6) / scale, y: (y0 - hh * 0.35) / scale, w: (x1 - x0 + hh * 1.2) / scale, h: (hh * 1.7) / scale, count: row.length, size: hh,
       tight: { x: (x0 - hh * 0.2) / scale, y: (y0 - hh * 0.12) / scale, w: (x1 - x0 + hh * 0.4) / scale, h: (hh * 1.24) / scale } })
   }
-  return rows.sort((a, b) => b.count - a.count).slice(0, 6)
+  return rows.sort((a, b) => b.count - a.count).slice(0, limit)
 }
 
 /** A plate row cut out tight, letters about `height` px, dark on white, with a white margin (the reader needs it to see the last letter). */
@@ -338,18 +338,47 @@ export async function readPhotoWords(file) {
         await readBlock(plateCanvas(bmp, { x: t.x, y: Math.max(0, t.y - up), w: t.w, h: t.h + Math.min(up, t.y) }, 150))
       }
       // A plate as a dark box with light around it
-      for (const box of findMeterWindows(bmp).filter((b) => !b.wheels).slice(0, 4)) await read(windowCanvas(bmp, box, { height: 90 }))
+      // A plate as a dark box with light around it; also read as a block, for a
+      // model decal on a dark panel ("PC" over "130" on an excavator)
+      for (const box of findMeterWindows(bmp).filter((b) => !b.wheels).slice(0, 4)) {
+        await read(windowCanvas(bmp, box, { height: 90 }))
+        await readBlock(plateCanvas(bmp, box, 120))
+      }
     } catch {
       // no plate boxes: the whole photo below
     }
     // A plate was found (letters and digits, 5 to 9 long): no need to read the whole photo too (slow).
     const looksLikePlate = (words) => {
       const v = words.join('').toUpperCase().replace(/[^A-Z0-9]/g, '')
-      return v.length >= 5 && v.length <= 9 && /[A-Z]/.test(v) && /\d/.test(v)
+      // QTW6924, QM1275J, 4601B (the number line of a two-line plate)
+      return v.length >= 5 && v.length <= 9 && (/^[A-Z]{1,3}\d{1,4}[A-Z]{0,2}$/.test(v) || /^\d{3,4}[A-Z]$/.test(v))
     }
     if (plates.some(looksLikePlate)) {
       console.info('[photo words]', plates.map((l) => l.join(' ')).join(' | '))
       return plates
+    }
+    // A model decal: a short number in big light figures ("130") with the letters
+    // above it ("PC") — read as [letters…, number].
+    try {
+      const bmp = await createImageBitmap(file)
+      const lw = await getLineWorker()
+      let decal = false
+      for (const row of lightTextRows(bmp, 1600, 3, 14).filter((r) => r.count <= 4)) {
+        const t = row.tight
+        const num = String((await lw.recognize(plateCanvas(bmp, t, 60))).data?.text || '').trim().replace(/\s+/g, '')
+        if (!/^[0-9OIL]{2,4}$/.test(num) || !/\d/.test(num)) continue
+        const up = t.h * 1.1
+        const above = String((await lw.recognize(plateCanvas(bmp, { x: t.x - t.h * 0.3, y: Math.max(0, t.y - up), w: t.w + t.h * 0.3, h: Math.min(up, t.y) }, 60))).data?.text || '')
+          .trim().split(/\s+/).filter(Boolean)
+        plates.push([...above, num])
+        if (above.some((w) => /^[A-Z]{1,4}$/.test(w))) decal = true
+      }
+      if (decal) {
+        console.info('[photo words]', plates.map((l) => l.join(' ')).join(' | '))
+        return plates
+      }
+    } catch {
+      // the whole photo below
     }
     const canvas = await prepare(file)
     const negative = document.createElement('canvas')
