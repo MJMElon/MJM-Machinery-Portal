@@ -6,7 +6,7 @@ import { useAuth } from '../auth/AuthContext.jsx'
 import { useCompany } from '../lib/CompanyContext.jsx'
 import { useWindows } from '../components/Windows.jsx'
 import { EMBEDDED } from '../components/Shell.jsx'
-import { usePerms } from '../lib/perms.js'
+import { portalModules, usePerms } from '../lib/perms.js'
 import { MANTAP_MACHINERY_URL } from '../lib/supabase.js'
 
 // Portal main page: the selected company's modules in two boxes,
@@ -18,18 +18,10 @@ export default function PortalHome() {
   const { current, loaded, error } = useCompany()
   const { open } = useWindows()
   const perms = usePerms(current?.id)
-  // User Access: super admins, and module admins (for their module)
-  const userAccess = isSuperAdmin || perms.adminModules.length > 0
   // Only the modules the person has access to (User Access) are shown.
-  const can = (section, action) => perms.can(section, action)
-  const show = current
-    ? {
-        cmms: current.cmms_enabled && perms.any(['work', 'machines', 'suppliers']),
-        fuel: current.diesel_enabled && perms.any(['claims', 'usage', 'cards', 'report', 'fuel_record', 'topup']),
-        worker: (current.diesel_enabled && can('fuel_record', 'add')) || (current.cmms_enabled && can('work', 'add')),
-        renewal: current.cmms_enabled && can('machines', 'view')
-      }
-    : {}
+  // User Access itself: super admins, and module admins (for their module).
+  const show = portalModules(current, perms, isSuperAdmin)
+  const userAccess = Boolean(show.userAccess)
   const operation = show.cmms || show.fuel || show.worker
   const hq = show.renewal || userAccess
   if (EMBEDDED) return <p className="p-6 text-center text-sm text-slate-500">This is the CMMS 2 main page. Close this window to go back to it.</p>
