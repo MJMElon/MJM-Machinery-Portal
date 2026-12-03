@@ -35,6 +35,24 @@ What is saved to the database (problem, part, what was done) stays in English. A
 on the CMMS 2 main page (the office pages have no Mobile view button). The old links (`#/cmms/work/mobile`,
 `#/diesel/records/mobile`) lead to its modules.
 
+### The same screens in MANTAP
+
+MANTAP (github.com/MJMElon/Mantap, the workers' mobile app) now carries these two modules
+too: its home page has **Diesel Record** and **Machine Service**, the same screens as above.
+MANTAP only shows them; the records are still kept here. A MANTAP worker has no login in
+this project, so the phone calls one Edge Function, **`mantap-worker`**, with the worker's
+MANTAP sign-in token. The function asks MANTAP who that is (`mantap-identity`), matches
+their companies / estates to companies here (same MJM Intranet company, or an estate named
+like the company or one of its locations) and then lists machines or saves the record with
+the service role. Who may use which module is ticked in MANTAP (User Setting); the company
+still needs Machinery Manage / Fuel Manage here.
+
+Records from MANTAP carry the MANTAP account in `mantap_user` (fuel records and cases);
+`created_by` is empty for them and Issued by / sender is the worker's name. Photos sit under
+`<company id>/mantap-<account>/` in the same buckets. Set up: run migration
+`20270131120000_mantap_worker.sql`, then deploy the functions (Actions → Deploy WhatsApp
+webhook). Worker CMMS here (`#/app`) keeps working for office people as before.
+
 A separate icon in MJM Intranet for workers can be added later: an Icon of kind **Link** with URL
 `…/MJM-Machinery-Portal/#/app` and access **2 · Token**, its API key saved in this Supabase project as the Edge
 Function secret `GW_API_KEY_<ICON CODE>` ("-" → "_").

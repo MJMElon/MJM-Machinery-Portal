@@ -32,3 +32,9 @@ verify_jwt = false
 # Called by the AI agent (no Supabase sign-in). Each call must carry the
 # FLEET_IMPORT_KEY secret in the x-api-key header; the function checks it.
 verify_jwt = false
+
+[functions.mantap-worker]
+# Called by MANTAP (the worker mobile app) with the worker's MANTAP sign-in
+# token in the body. There is no login of this project to verify: the function
+# asks MANTAP who the caller is, then works with the service role.
+verify_jwt = false
