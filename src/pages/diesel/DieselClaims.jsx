@@ -32,7 +32,7 @@ export const draftDaysLeft = (c) => DRAFT_DAYS - Math.floor((Date.now() - Date.p
 // claim is a draft here, "Top-up approved" (then "Paid, pending receipt", "Receipt
 // pending verification", "Completed": topupStage): Print gives the approved request
 // (who approved it, date and time) for Accounts to pay; the paper-clip shows
-// the payment voucher Accounts attached; after topping up, the reload receipt
+// the payment slip Accounts attached; after topping up, the reload receipt
 // is attached and the claim submitted, for Accounts to check and mark paid.
 export default function DieselClaims() {
   const { company, access } = useOutletContext()
@@ -242,7 +242,7 @@ export default function DieselClaims() {
   const canDelete = (c) =>
     !c.topup_request_id &&
     !['approved', 'paid'].includes(c.status) &&
-    // a claim with a payment voucher from Accounts is kept
+    // a claim with a payment slip from Accounts is kept
     (isSuperAdmin || !docs[c.id]?.length) &&
     ((['pending', 'draft'].includes(c.status) && c.claimant_id === user.id && access.can('claims', 'delete')) || isSuperAdmin)
 
@@ -303,7 +303,7 @@ export default function DieselClaims() {
                 : c.status === 'approved'
                   ? 'Receipt submitted: Accounts are checking it'
                   : docs[c.id]?.length
-                    ? 'Accounts attached the payment voucher: it can no longer be cancelled'
+                    ? 'Accounts attached the payment slip: it can no longer be cancelled'
                     : ''
           }
           Icon={IconX}

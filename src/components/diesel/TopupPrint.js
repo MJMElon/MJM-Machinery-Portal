@@ -69,7 +69,7 @@ table.d td.k { width: 34%; font-weight: 700; background: #f6f8f7; }
   </table>
   <h3>Payment (Account Department)</h3>
   <table class="d">
-    ${row('Payment voucher no.', '<span class="fill"></span>')}
+    ${row('Payment slip no.', '<span class="fill"></span>')}
     ${row('Payment date', '<span class="fill"></span>')}
     ${row('Paid by / cheque or transfer ref.', '<span class="fill"></span>')}
   </table>

@@ -315,6 +315,17 @@ export async function claimLineChecks(claimId) {
   return new Map((data || []).map((r) => [r.line_id, r]))
 }
 
+/** Receipt numbers already on another claim of the company (duplicate check); [] before migration 20270130. */
+export async function receiptDupes(companyId, receipts, claimId = null) {
+  const list = [...new Set(receipts.map((r) => String(r || '').trim()).filter((r) => r.replace(/[^a-z0-9]/gi, '').length >= 4))]
+  if (!list.length) return []
+  const { data, error } = await supabase.rpc('machinery_claim_receipt_dupes', { p_company: companyId, p_receipts: list, p_claim: claimId })
+  if (error) return []
+  return data || []
+}
+/** A receipt number as compared for duplicates: no spaces, dashes or case. */
+export const receiptKey = (r) => String(r || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+
 /** Create a claim with its lines. Returns the new claim id. */
 export async function createClaimWithLines(companyId, userId, header, lines) {
   const { data, error } = await supabase
@@ -475,7 +486,7 @@ export async function openReceipt(path) {
   if (error || !data) throw new Error('Could not open the receipt.')
   viewFile({ url: data.signedUrl, name: 'Receipt', pdf: /\.pdf$/i.test(path) })
 }
-/** Show a payment document (payment voucher, bank slip) in a floating window over the page. */
+/** Show a payment document (payment slip, bank slip) in a floating window over the page. */
 export async function openPaymentDoc(doc) {
   viewFile({ url: await paymentDocUrl(doc.path), name: doc.file_name || 'Payment document', pdf: /\.pdf$/i.test(doc.path || '') })
 }
@@ -805,7 +816,7 @@ export async function topupDone(id, date) {
 export async function topupPrintInfo(id) {
   const { data, error } = await supabase.rpc('machinery_topup_print', { p_id: id })
   if (error) {
-    if (['PGRST202', '42883'].includes(error.code)) throw new Error('Run the SQL migration 20270113 (top-up payment voucher) first.')
+    if (['PGRST202', '42883'].includes(error.code)) throw new Error('Run the SQL migration 20270113 (top-up payment slip) first.')
     throw friendly(error)
   }
   return data || null
@@ -814,7 +825,7 @@ export async function topupPrintInfo(id) {
 export async function sendBackTopupClaim(claimId, note) {
   const { error } = await supabase.rpc('machinery_topup_claim_send_back', { p_claim: claimId, p_note: note })
   if (error) {
-    if (['PGRST202', '42883'].includes(error.code)) throw new Error('Run the SQL migration 20270113 (top-up payment voucher) first.')
+    if (['PGRST202', '42883'].includes(error.code)) throw new Error('Run the SQL migration 20270113 (top-up payment slip) first.')
     throw friendly(error)
   }
   notifyClaim(claimId)
@@ -840,7 +851,7 @@ export async function cancelTopupClaim(claimId, reason) {
 /**
  * Where a fleet card top-up claim stands, for its status badge (null for an ordinary claim):
  *   Top-up approved              the request is approved; Accounts have not paid yet
- *   Paid, pending receipt        Accounts attached the payment voucher (hasVoucher)
+ *   Paid, pending receipt        Accounts attached the payment slip (hasVoucher)
  *   Receipt pending verification the requester attached the reload receipt and submitted
  *   Completed                    Accounts checked the receipt and marked it paid
  */

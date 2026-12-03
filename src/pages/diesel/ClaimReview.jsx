@@ -20,7 +20,7 @@ import { useNotice } from '../../components/Notice.jsx'
 //                     in the requester's My Claims: migration 20261218)
 //   To pay            approved claims, for accountants: mark paid. Every approved
 //                     fleet card top-up is here from the day it is approved: Accounts
-//                     attach the payment voucher first; the requester then tops up,
+//                     attach the payment slip first; the requester then tops up,
 //                     attaches the reload receipt and submits; Accounts check the
 //                     receipt and mark it paid, or send it back (migration 20270113)
 //   All claims        accountants: every submitted claim of the company; an approver:
@@ -39,7 +39,7 @@ export default function ClaimReview() {
   const [busy, setBusy] = useState(false)
   const [rejecting, setRejecting] = useState(null) // claim
   const [paying, setPaying] = useState(null) // claims to mark paid
-  const [vouchering, setVouchering] = useState(null) // approved top-up (its draft claim) getting the payment voucher
+  const [vouchering, setVouchering] = useState(null) // approved top-up (its draft claim) getting the payment slip
   const [sendingBack, setSendingBack] = useState(null) // top-up claim whose reload receipt is not right
   const [docs, setDocs] = useState({}) // payment documents by claim
   const navigate = useNavigate()
@@ -304,7 +304,7 @@ export default function ClaimReview() {
           claimNo={claimNo}
           nameOf={nameOf}
           onPaid={async ([c]) => {
-            notify(`Payment voucher attached to top-up claim ${claimNo(c, 0)}`, `${nameOf(c.claimant_id)} sees it in My Claims.`, 'blue')
+            notify(`Payment slip attached to top-up claim ${claimNo(c, 0)}`, `${nameOf(c.claimant_id)} sees it in My Claims.`, 'blue')
             await load()
           }}
           onClose={() => setVouchering(null)}

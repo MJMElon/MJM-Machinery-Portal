@@ -8,7 +8,7 @@ import { day } from '../../lib/format.js'
 //   an ordinary claim   Claim submitted → Approved → Payment paid → Complete
 //                       (saving a draft is not submitting)
 //   a fleet card top-up Claim submitted (the top-up request) → Approved →
-//                       Payment made (payment voucher) → Receipt attached → Complete
+//                       Payment made (payment slip) → Receipt attached → Complete
 // The dates and names come from the database (machinery_claim_timeline,
 // migration 20270120); before it, what the claim itself still knows.
 

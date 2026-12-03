@@ -727,6 +727,7 @@ export function parseReceipt(text) {
   // Receipt number = the TAX INVOICE number. Search in order of preference:
   // 1. a line with "Tax Invoice" (number on the same line or the next lines),
   // 2. "Invoice No" / "Inv No",
+  //    "Order number" (Setel / PETRONAS SmartPay e-receipts),
   // 3. "Receipt / Resit / Doc / Trans / Ref / Bil / Slip No".
   // The value must contain a digit; dates, times, amounts, phone numbers,
   // GST/SST ids and vehicle registrations are never taken.
@@ -737,6 +738,8 @@ export function parseReceipt(text) {
   const TIERS = [
     /\bTAX\s*INV(?:OICE)?\b/i,
     /\bINV(?:OICE)?\b/i,
+    // Setel / SmartPay e-receipts (top-ups): "Order number" with the id on the next line
+    /\bORDER\s*(?:NO|NUM|NUMBER|ID|REF)\b/i,
     /\b(?:RECEIPT|RCPT|RESIT|BIL|BILL|DOC(?:UMENT)?|TRANS(?:ACTION)?|TXN|REF(?:ERENCE)?|TICKET|SLIP|CHIT)\b/i
   ]
   const TAIL = /^\s*(?:NO|NUM|NUMBER|#|ID)?\s*[:.#-]?\s*/i
