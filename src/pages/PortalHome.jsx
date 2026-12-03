@@ -7,6 +7,7 @@ import { useCompany } from '../lib/CompanyContext.jsx'
 import { useWindows } from '../components/Windows.jsx'
 import { EMBEDDED } from '../components/Shell.jsx'
 import { usePerms } from '../lib/perms.js'
+import { MANTAP_MACHINERY_URL } from '../lib/supabase.js'
 
 // Portal main page: the selected company's modules in two boxes,
 // Operation (Machinery Manage, Fuel Manage, Worker CMMS) and HQ Admin
@@ -79,8 +80,8 @@ export default function PortalHome() {
             {show.worker && (
               <ModuleTile
                 key="worker"
-                // Its own tab (a phone-style app, apart from the office pages); a fresh ?v= so it is never a cached copy.
-                onClick={() => window.open(`${window.location.pathname}?v=${Date.now()}#/app`, '_blank')}
+                // The phone screens are in Mantap (Mantap → Machinery); its own tab, a fresh ?v= so it is never a cached copy.
+                onClick={() => window.open(`${MANTAP_MACHINERY_URL}?v=${Date.now()}#/app`, '_blank')}
                 label="Worker CMMS"
                 Icon={WorkerIcon}
               />
