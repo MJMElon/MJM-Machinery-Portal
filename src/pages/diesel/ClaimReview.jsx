@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useOutletContext, useSearchParams } from 'react-router-dom'
 import { Card } from '../../components/ui.jsx'
 import { Empty, ErrorBox, Loading } from '../../components/diesel/shared.jsx'
-import { decideTopup, isReload, isTopupDraft, ownClaimHint, sendBackTopupClaim, undoTopup, listCardData, listClaimLines, listClaims, listPaymentDocs, listPeople, listTopups, listVehicles, personLabel, reviewClaim, topupNo } from '../../lib/diesel.js'
+import { decideTopup, isReload, isTopupDraft, ownClaimHint, sendBackTopupClaim, undoTopup, listCardData, listClaimCards, listClaimLines, listClaimVehicles, listClaims, listPaymentDocs, listPeople, listTopups, listVehicles, personLabel, reviewClaim, topupNo } from '../../lib/diesel.js'
 import { printTopupRequest } from '../../components/diesel/TopupPrint.js'
+import { printClaim } from '../../components/diesel/ClaimPrint.js'
+import { useCompany } from '../../lib/CompanyContext.jsx'
 import { money } from '../../lib/format.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import { claimNo } from './DieselClaims.jsx'
@@ -210,6 +212,28 @@ export default function ClaimReview() {
     }
   }
   const printRequest = (c) => printTopupRequest(company, c.topup_request_id).catch((e) => setError(e.message))
+  // Print a cash claim (the claim form with its receipts), right here over the list.
+  // The vehicles and fleet cards the printout names are loaded the first time.
+  const { companies } = useCompany()
+  const [printData, setPrintData] = useState(null) // { company id, vehicles, cards }
+  async function printCash(c) {
+    setBusy(true)
+    setError('')
+    try {
+      let d = printData?.co === company.id ? printData : null
+      if (!d) {
+        const [vehicles, cards] = await Promise.all([listClaimVehicles(company.id), listClaimCards(company.id).catch(() => [])])
+        d = { co: company.id, vehicles, cards }
+        setPrintData(d)
+      }
+      const who = c.claimant_id === user.id ? user.fullName || user.email : personLabel(person.get(c.claimant_id))
+      await printClaim({ company, claim: c, lines: linesOf(c.id), vehicles: d.vehicles, cards: d.cards, claimantName: who, companies })
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const sum = (ls, f) => ls.filter(f).reduce((s, l) => s + Number(l.amount || 0), 0)
   const payableOf = (c) => {
@@ -277,6 +301,7 @@ export default function ClaimReview() {
             onComplete={(c) => window.confirm(`Top-up claim ${claimNo(c, 0)}: the reload receipt is right, mark it as complete?`) && act([c], 'paid')}
             onSendBack={setSendingBack}
             onPrintTopup={printRequest}
+            onPrint={printCash}
             topupOf={topupOf}
             docs={docs}
             onRefresh={() => {
