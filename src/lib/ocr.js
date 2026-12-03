@@ -198,6 +198,17 @@ async function getWordWorker() {
 
 // A number plate is a small dark box with light letters: found like the meter's
 // window and read on its own as one line (a whole photo is too big for it).
+// Two-line plates (QM over 4601 B): the line above is read together, as a block.
+let blockWorker = null
+async function getBlockWorker() {
+  const T = await loadTesseract()
+  if (!blockWorker) {
+    blockWorker = await T.createWorker('eng')
+    await blockWorker.setParameters({ tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ', tessedit_pageseg_mode: '6' })
+  }
+  return blockWorker
+}
+
 let lineWorker = null
 async function getLineWorker() {
   const T = await loadTesseract()
@@ -226,7 +237,7 @@ function lightTextRows(source, max = 1600) {
   for (let y = 0; y < h; y++) { let row = 0; for (let x = 0; x < w; x++) { row += g[y * w + x]; ii[(y + 1) * (w + 1) + x + 1] = ii[y * (w + 1) + x + 1] + row } }
   const mean = (x, y) => { const x0 = Math.max(0, x - r), y0 = Math.max(0, y - r), x1 = Math.min(w, x + r + 1), y1 = Math.min(h, y + r + 1); return (ii[y1 * (w + 1) + x1] - ii[y0 * (w + 1) + x1] - ii[y1 * (w + 1) + x0] + ii[y0 * (w + 1) + x0]) / ((x1 - x0) * (y1 - y0)) }
   const on = new Uint8Array(w * h)
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = g[y * w + x]; if (v > 120 && v > mean(x, y) + 35) on[y * w + x] = 1 }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = g[y * w + x]; if (v > 95 && v > mean(x, y) + 22) on[y * w + x] = 1 }
   // Character-like blobs
   const label = new Int32Array(w * h), blobs = [], stack = []
   let next = 0
@@ -237,7 +248,7 @@ function lightTextRows(source, max = 1600) {
     while (stack.length) { const p = stack.pop(); const x = p % w, y = (p - x) / w; n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y
       for (const q of [p - 1, p + 1, p - w, p + w]) if (q >= 0 && q < w * h && on[q] && !label[q] && Math.abs((q % w) - x) <= 1) { label[q] = next; stack.push(q) } }
     const bw = x1 - x0 + 1, bh = y1 - y0 + 1
-    if (bh < 8 || bh > h * 0.15 || bw > bh * 1.2 || bw < bh * 0.08 || n < bh * 1.2) continue
+    if (bh < 7 || bh > h * 0.15 || bw > bh * 1.2 || bw < bh * 0.08 || n < bh * 1.2) continue
     blobs.push({ x0, x1, y0, y1, bw, bh, cy: (y0 + y1) / 2 })
   }
   // Rows: 4 or more blobs of about the same height, on one line, close together
@@ -311,9 +322,20 @@ export async function readPhotoWords(file) {
         if (words.length) plates.push(words)
       }
       // Rows of white letters (a plate of 4 to 10 characters), each read at two sizes
+      const bw = await getBlockWorker()
+      const readBlock = async (canvas) => {
+        const { data } = await bw.recognize(canvas)
+        // All lines as one: "QM" + "4601 B" → QM 4601 B
+        const words = String(data?.text || '').trim().split(/\s+/).filter(Boolean)
+        if (words.length) plates.push(words)
+      }
       for (const row of lightTextRows(bmp).filter((r) => r.count >= 4 && r.count <= 10).slice(0, 4)) {
         await read(plateCanvas(bmp, row.tight, 80))
         await read(plateCanvas(bmp, row.tight, 120))
+        // The same row with the space above it (the first line of a two-line plate)
+        const t = row.tight
+        const up = t.h * 1.25
+        await readBlock(plateCanvas(bmp, { x: t.x, y: Math.max(0, t.y - up), w: t.w, h: t.h + Math.min(up, t.y) }, 150))
       }
       // A plate as a dark box with light around it
       for (const box of findMeterWindows(bmp).filter((b) => !b.wheels).slice(0, 4)) await read(windowCanvas(bmp, box, { height: 90 }))

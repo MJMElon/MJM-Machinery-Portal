@@ -34,6 +34,12 @@ export function keysOf(m) {
     const whole = plain(v)
     const parts = String(v).toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean)
     for (const k of [whole, ...parts]) if (k.length >= 3 && /\d/.test(k) && /[A-Z]/.test(k)) keys.add(k)
+    // A plate's number with its last letter ("QM4601B" → 4601B): two-line plates put the
+    // first letters on a line of their own, which is often not read. Only when it ends in a letter.
+    for (const k of parts) {
+      const tail = k.match(/^[A-Z]{1,3}(\d{2,4}[A-Z])$/)
+      if (tail) keys.add(tail[1])
+    }
   }
   return [...keys]
 }
