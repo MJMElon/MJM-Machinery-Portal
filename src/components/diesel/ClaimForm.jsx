@@ -15,6 +15,8 @@ import {
   topupNo,
   notifyClaim,
   isReload,
+  receiptDupes,
+  receiptKey,
   removeReceipt,
   updateClaimWithLines,
   uploadReceipt,
@@ -36,6 +38,7 @@ import { money, num, today } from '../../lib/format.js'
 // person topped up a fleet card with cash and claims that amount back. It has
 // a card instead of a vehicle, no litres, and is always payable.
 const fuelWord = (v) => (v?.fuel_type === 'petrol' ? 'Petrol' : 'Diesel')
+const CLAIM_WORD = { draft: 'Draft', pending: 'Pending approval', recorded: 'Recorded', approved: 'Approved', paid: 'Paid' }
 const blankLine = (mine) => ({
   key: Math.random().toString(36).slice(2),
   fill_date: today(),
@@ -271,7 +274,33 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
   const payable = lines.filter((l) => l.payment === 'cash').reduce((s, l) => s + (Number(l.amount) || 0), 0)
   const litres = lines.reduce((s, l) => s + (Number(l.litres) || 0), 0)
   const reading = lines.some((l) => l.scan === 'scanning')
+  // Duplicate receipts: the same receipt no. twice on this claim, or already on
+  // another claim of the company (migration 20270130). Submitting is blocked.
+  const [dupes, setDupes] = useState([]) // rows from other claims
+  const numsKey = lines.map((l) => receiptKey(l.receipt_no)).join('|')
+  useEffect(() => {
+    let live = true
+    const t = setTimeout(() => {
+      receiptDupes(company.id, lines.map((l) => l.receipt_no), claim?.id || null).then((d) => live && setDupes(d))
+    }, 500)
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
+  }, [numsKey, company.id, claim?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const dupeOf = (l) => {
+    const k = receiptKey(l.receipt_no)
+    if (k.length < 4) return null
+    const other = dupes.find((d) => receiptKey(d.receipt_no) === k)
+    if (other)
+      return `Already claimed: claim ${String(other.claim_no).padStart(3, '0')}${other.mine ? ' (yours)' : ` by ${other.claimant}`} · ${CLAIM_WORD[other.status] || other.status}`
+    if (lines.filter((x) => receiptKey(x.receipt_no) === k).length > 1) return 'Same receipt no. twice on this claim'
+    return null
+  }
+  const dupeRows = lines.filter(dupeOf)
+
   const valid =
+    dupeRows.length === 0 &&
     topupOk &&
     lines.length > 0 &&
     lines.every((l) => l.fill_date && Number(l.amount) >= 0 && (isReload(l) ? l.card_id && Number(l.amount) > 0 : Number(l.amount) > 0 || Number(l.litres) > 0))
@@ -357,6 +386,11 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
           This claim was already recorded. After you change it, <b>Resubmit for approval</b> sends it to your approver again. You can also save it as a draft first.
         </p>
       )}
+      {dupeRows.length > 0 && (
+        <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+          <b>Duplicate receipt:</b> {dupeRows.map((l) => `${l.receipt_no} (${dupeOf(l)})`).join('; ')}. A receipt can be claimed only once: remove it or correct the receipt no. You can still save as a draft.
+        </p>
+      )}
       {buttons}
       {topup && (
         <p className={`rounded-xl px-4 py-2.5 text-sm ${topupOk ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-900'}`}>
@@ -412,6 +446,7 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
             <input ref={fileInput} type="file" accept="image/*,application/pdf" multiple className="hidden" onChange={(e) => addFiles(e.target.files)} />
             <p className="font-display text-lg font-extrabold tracking-tight text-brand-dark">Drag &amp; Drop</p>
             <p className="mt-1 text-xs text-slate-500">Files for autofill</p>
+            <p className="mt-0.5 text-xs font-semibold text-brand-dark">Drag &gt;2 file sekali, jangan takut!</p>
           </div>
         </div>
       </Card>
@@ -457,7 +492,15 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
                     <td className="px-2 py-3">
                       <div className="space-y-1.5">
                         <input type="date" required max={today()} value={l.fill_date} onChange={(e) => update(l.key, { fill_date: e.target.value })} className={cell} title="Receipt date" />
-                        <input value={l.receipt_no} maxLength={60} placeholder="Receipt no." onChange={(e) => update(l.key, { receipt_no: e.target.value })} className={cell} title="Receipt no." />
+                        <input
+                          value={l.receipt_no}
+                          maxLength={60}
+                          placeholder="Receipt no."
+                          onChange={(e) => update(l.key, { receipt_no: e.target.value })}
+                          className={`${cell} ${dupeOf(l) ? '!border-red-500 !bg-red-50' : ''}`}
+                          title={dupeOf(l) || 'Receipt no.'}
+                        />
+                        {dupeOf(l) && <p className="max-w-[11rem] text-[10px] font-semibold leading-tight text-red-600">{dupeOf(l)}</p>}
                       </div>
                     </td>
                     <td className="px-2 py-3">

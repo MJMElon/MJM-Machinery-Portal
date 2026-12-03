@@ -65,7 +65,7 @@ export default function ClaimView() {
   const [busy, setBusy] = useState(false)
   const [rejecting, setRejecting] = useState(false)
   const [paying, setPaying] = useState(false)
-  const [vouchering, setVouchering] = useState(false) // Accounts attach the payment voucher of an approved top-up
+  const [vouchering, setVouchering] = useState(false) // Accounts attach the payment slip of an approved top-up
   const [sendingBack, setSendingBack] = useState(false) // Accounts: the reload receipt is not right
   const [docs, setDocs] = useState([])
   const [timeline, setTimeline] = useState(null) // the claim's steps with names and times (null before migration 20270120)
@@ -195,10 +195,10 @@ export default function ClaimView() {
       </Button>
     </>
   ) : isTopupDraft(claim) && canPay ? (
-    // an approved top-up, no reload receipt yet: Accounts attach the payment voucher
+    // an approved top-up, no reload receipt yet: Accounts attach the payment slip
     <>
       <Button disabled={busy} onClick={() => setVouchering(true)}>
-        {docs.length ? 'Add payment voucher' : 'Attach payment voucher'}
+        {docs.length ? 'Add payment slip' : 'Attach payment slip'}
       </Button>
       {!own && (
         <Button variant="secondary" disabled={busy} onClick={() => act(() => printTopupRequest(company, claim.topup_request_id))}>
@@ -245,7 +245,7 @@ export default function ClaimView() {
       <div>
         <PageHeader
           backTo={params.get('from') === 'review' ? '/diesel/claims/review' : '/diesel/claims'}
-          backLabel={params.get('from') === 'review' ? 'Back to Claims Approval' : 'Back to My Claims'}
+          backLabel={params.get('from') === 'review' ? 'Back to All Claims Manage' : 'Back to My Claims'}
           title={
             claim ? (
               <span className="block">

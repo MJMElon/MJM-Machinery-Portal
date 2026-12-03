@@ -32,7 +32,7 @@ export const draftDaysLeft = (c) => DRAFT_DAYS - Math.floor((Date.now() - Date.p
 // claim is a draft here, "Top-up approved" (then "Paid, pending receipt", "Receipt
 // pending verification", "Completed": topupStage): Print gives the approved request
 // (who approved it, date and time) for Accounts to pay; the paper-clip shows
-// the payment voucher Accounts attached; after topping up, the reload receipt
+// the payment slip Accounts attached; after topping up, the reload receipt
 // is attached and the claim submitted, for Accounts to check and mark paid.
 export default function DieselClaims() {
   const { company, access } = useOutletContext()
@@ -242,7 +242,7 @@ export default function DieselClaims() {
   const canDelete = (c) =>
     !c.topup_request_id &&
     !['approved', 'paid'].includes(c.status) &&
-    // a claim with a payment voucher from Accounts is kept
+    // a claim with a payment slip from Accounts is kept
     (isSuperAdmin || !docs[c.id]?.length) &&
     ((['pending', 'draft'].includes(c.status) && c.claimant_id === user.id && access.can('claims', 'delete')) || isSuperAdmin)
 
@@ -303,7 +303,7 @@ export default function DieselClaims() {
                 : c.status === 'approved'
                   ? 'Receipt submitted: Accounts are checking it'
                   : docs[c.id]?.length
-                    ? 'Accounts attached the payment voucher: it can no longer be cancelled'
+                    ? 'Accounts attached the payment slip: it can no longer be cancelled'
                     : ''
           }
           Icon={IconX}
@@ -324,7 +324,7 @@ export default function DieselClaims() {
             {/* only accountants and people who approve claims or top-up requests */}
             {(isSuperAdmin || access.admin || access.pay || access.topupApprover) && (
               <Button variant="secondary" onClick={() => navigate('/diesel/claims/review')}>
-                Claims Approval
+                All Claims Manage
               </Button>
             )}
             {access.claim && (
@@ -368,7 +368,7 @@ export default function DieselClaims() {
 
       {/* Fuel Claims turned off for this person (User setting → Pages): only Claims Approval */}
       {!access.can('claims', 'view') && (
-        <Card className="p-8 text-center text-sm text-slate-500">You do not submit fuel claims here. Open Claims Approval with the button above.</Card>
+        <Card className="p-8 text-center text-sm text-slate-500">You do not submit fuel claims here. Open All Claims Manage with the button above.</Card>
       )}
       {access.can('claims', 'view') && !loading && <FuelDashboard lines={liveLines} />}
 

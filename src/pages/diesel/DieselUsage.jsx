@@ -21,7 +21,7 @@ import {
   listPeople,
   listClaimVehicles,
   personLabel,
-  receiptUrls,
+  receiptUrls, receiptPdfImages,
   saveDieselPrice,
   useCardSisters,
   vehicleLabel
@@ -777,12 +777,16 @@ export default function DieselUsage() {
                 .sort((a, b) => a.date.localeCompare(b.date) || (a.claimedOn || '').localeCompare(b.claimedOn || '') || a.who.localeCompare(b.who))
             : []
         const urls = await receiptUrls(claimed.map((r) => r.photo)).catch(() => ({}))
+        // PDF receipts are printed too: their pages as pictures
+        const pdfs = [...new Set(claimed.map((r) => r.photo).filter((p) => p && /\.pdf$/i.test(p)))]
+        const pdfImages = {}
+        for (const p of pdfs) pdfImages[p] = await receiptPdfImages(p)
         await printUsageDetail({
           title: 'Reports',
           hq,
           groups: detailGroups,
           // a receipt with nothing attached gets no page (no "No receipt" sheet in the printout)
-          receipts: claimed.filter((r) => r.photo).map((r) => ({ ...r, url: urls[r.photo] || '', pdf: /\.pdf$/i.test(r.photo) })).filter((r) => r.url || r.pdf),
+          receipts: claimed.filter((r) => r.photo).map((r) => ({ ...r, url: urls[r.photo] || '', pdf: /\.pdf$/i.test(r.photo), images: pdfImages[r.photo] || [] })).filter((r) => r.url || r.pdf),
           lines: [
             `${company.name} · ${tabName}`,
             `${A.from ? day(A.from) : 'Start'} – ${A.to ? day(A.to) : 'today'}`,

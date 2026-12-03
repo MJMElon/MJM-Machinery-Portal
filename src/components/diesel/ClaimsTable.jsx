@@ -13,7 +13,7 @@ import { day, money, num } from '../../lib/format.js'
 //                     TU-0001, the card instead of receipts)
 //   To pay            ☐ | … | Status (approved by … on …) | Mark paid
 //                     An approved fleet card top-up is here from the day its request is
-//                     approved (its claim is still a draft): "Payment voucher" attaches the
+//                     approved (its claim is still a draft): "Payment slip" attaches the
 //                     voucher; the row then waits for the requester's reload receipt (the
 //                     Receipts column shows the voucher file and the receipt); once the
 //                     receipt is in, "Mark as complete" (or send it back when it is not right).
@@ -43,7 +43,7 @@ export function ClaimsTable({
   onApprove,
   onReject,
   onPay,
-  onVoucher, // (claim) attach the payment voucher of an approved top-up
+  onVoucher, // (claim) attach the payment slip of an approved top-up
   onComplete, // (claim) a top-up whose reload receipt is right: finished (Paid) with no further window
   onSendBack, // (claim) a top-up claim whose reload receipt is not right
   onPrintTopup, // (claim) print the approved top-up request
@@ -171,10 +171,10 @@ export function ClaimsTable({
             {c.reason && <span className="block truncate text-xs text-slate-500" title={c.reason}>{c.reason}</span>}
           </span>
         ) : c.topup_request_id ? (
-          // a top-up: the payment voucher from Accounts, then the requester's reload receipt
+          // a top-up: the payment slip from Accounts, then the requester's reload receipt
           <div className="space-y-1.5">
             <div>
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Payment voucher</p>
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Payment slip</p>
               <VoucherFiles docs={docs[c.id]} />
             </div>
             <div>
@@ -260,9 +260,9 @@ export function ClaimsTable({
               disabled={busy}
               onClick={() => onVoucher(c)}
               className="flex h-9 items-center justify-center whitespace-nowrap rounded-full bg-sky-600 px-3 text-xs font-semibold text-white shadow-sm hover:bg-sky-700 disabled:opacity-50"
-              title="Attach the payment voucher"
+              title="Attach the payment slip"
             >
-              Payment voucher
+              Payment slip
             </button>
           )}
           {payHere && c.topup_request_id && onSendBack && (
@@ -443,7 +443,7 @@ export function ClaimsTable({
   )
 }
 
-/** The payment voucher files of a top-up claim: click a name to open the file. */
+/** The payment slip files of a top-up claim: click a name to open the file. */
 function VoucherFiles({ docs }) {
   const [busy, setBusy] = useState(null)
   if (!docs?.length) return <span className="text-xs text-slate-400">Not attached yet</span>
@@ -466,10 +466,10 @@ function VoucherFiles({ docs }) {
           disabled={busy === d.id}
           onClick={() => open(d)}
           className="inline-flex max-w-full items-center gap-1 rounded-md bg-blue-50 px-1.5 py-0.5 text-xs font-medium text-blue-700 hover:bg-blue-100 disabled:opacity-60"
-          title={`Open ${d.file_name || 'the payment voucher'}`}
+          title={`Open ${d.file_name || 'the payment slip'}`}
         >
           <IconPaperclip width={12} height={12} className="shrink-0" />
-          <span className="truncate">{d.file_name || 'Payment voucher'}</span>
+          <span className="truncate">{d.file_name || 'Payment slip'}</span>
         </button>
       ))}
     </span>
