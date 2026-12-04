@@ -894,6 +894,51 @@ export async function cancelTopupClaim(claimId, reason) {
   }
 }
 /**
+ * Cancel a claim, with a reason: it stays in the lists as Cancelled and counts nowhere
+ * (migration 20270201). A Recorded / Approved / Paid claim is never deleted.
+ */
+export async function cancelClaim(claimId, reason) {
+  const { error } = await supabase.rpc('machinery_claim_cancel', { p_claim: claimId, p_reason: reason })
+  if (error) {
+    if (['PGRST202', '42883'].includes(error.code)) throw new Error('Run the SQL migration 20270201 (cancel a claim with a reason) first.')
+    throw friendly(error)
+  }
+}
+/**
+ * May this person delete the claim? Only a draft / pending claim that was never recorded
+ * (the claimant, with the Delete right); a super admin also a recorded or rejected one.
+ * Approved, paid, cancelled and top-up claims are deleted by nobody.
+ */
+export function claimDeletable(c, { userId, isSuperAdmin, canDelete, hasDocs }) {
+  if (!c || c.topup_request_id || c.cancelled_at || ['approved', 'paid'].includes(c.status)) return false
+  if (isSuperAdmin) return true
+  return !hasDocs && ['pending', 'draft'].includes(c.status) && !c.resubmitted && c.claimant_id === userId && Boolean(canDelete)
+}
+/**
+ * May this person cancel the claim? { can, off: why not (for the greyed button) }.
+ * The claimant: their own claim until Accounts paid it. Accounts (pay): an approved / paid
+ * claim of somebody else. A super admin: any. A top-up claim: while it waits for its receipt.
+ */
+export function claimCancellable(c, { userId, isSuperAdmin, pay, hasDocs }) {
+  const no = (off) => ({ can: false, off })
+  if (!c) return no('')
+  if (c.cancelled_at) return no('Already cancelled')
+  const own = c.claimant_id === userId
+  if (c.topup_request_id) {
+    if (c.status === 'paid') return no('Completed: it can no longer be cancelled')
+    if (c.status === 'approved') return no('Receipt submitted: Accounts are checking it')
+    if (hasDocs) return no('Accounts attached the payment slip: it can no longer be cancelled')
+    return c.status === 'draft' && (own || isSuperAdmin) ? { can: true, off: '' } : no('Only the requester can cancel this top-up')
+  }
+  if (c.status === 'rejected') return no('Rejected: nothing to cancel')
+  if (c.status === 'draft' && !c.resubmitted) return no('A draft is deleted, not cancelled')
+  if (isSuperAdmin) return { can: true, off: '' }
+  const paid = c.status === 'paid' || hasDocs
+  if (own) return paid ? no('Already paid: ask Accounts to cancel it') : { can: true, off: '' }
+  if (pay && ['approved', 'paid'].includes(c.status)) return { can: true, off: '' }
+  return no('Only the claimant can cancel this claim')
+}
+/**
  * Where a fleet card top-up claim stands, for its status badge (null for an ordinary claim):
  *   Top-up approved              the request is approved; Accounts have not paid yet
  *   Paid, pending receipt        Accounts attached the payment slip (hasVoucher)

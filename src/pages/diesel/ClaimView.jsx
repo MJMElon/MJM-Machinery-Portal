@@ -20,6 +20,9 @@ import {
   topupStage,
   isCancelled,
   cancelTopupClaim,
+  cancelClaim as cancelAnyClaim,
+  claimCancellable,
+  claimDeletable,
   sendBackTopupClaim,
   linePrice,
   listClaimCards,
@@ -40,6 +43,7 @@ import { useCompany } from '../../lib/CompanyContext.jsx'
 import { DraftCountdown, claimNo } from './DieselClaims.jsx'
 import { MarkPaidModal, PaymentDocsButton } from '../../components/diesel/PaymentDocs.jsx'
 import { ClaimTimeline, claimSteps } from '../../components/diesel/ClaimTimeline.jsx'
+import { RejectModal } from '../../components/diesel/RejectModal.jsx'
 import { useNotice } from '../../components/Notice.jsx'
 
 // One fuel claim: title (claim no., created date, status), the receipt rows
@@ -64,6 +68,7 @@ export default function ClaimView() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [rejecting, setRejecting] = useState(false)
+  const [cancelling, setCancelling] = useState(false)
   const [paying, setPaying] = useState(false)
   const [vouchering, setVouchering] = useState(false) // Accounts attach the payment slip of an approved top-up
   const [sendingBack, setSendingBack] = useState(false) // Accounts: the reload receipt is not right
@@ -125,17 +130,16 @@ export default function ClaimView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, claim, params])
   const canEdit = claim && own && ['pending', 'draft', 'recorded'].includes(claim.status) && access.can('claims', 'edit')
-  // a fleet card top-up claim is cancelled (it stays in the list), never deleted
-  const canDelete = claim && own && !claim.topup_request_id && ['pending', 'draft'].includes(claim.status) && access.can('claims', 'delete')
-  const canCancel = claim && isTopupDraft(claim) && !docs.length && (own || isSuperAdmin)
-  const cancelClaim = () => {
-    const reason = window.prompt('Cancel this top-up claim?\nIt stays in the list as Cancelled. Reason (optional):', '')
-    if (reason === null) return
+  // A recorded / approved / paid claim is never deleted: it is cancelled, with a reason, and
+  // stays in the list as Cancelled (so is a fleet card top-up claim)
+  const who = { userId: user.id, isSuperAdmin, pay: access.pay, canDelete: access.can('claims', 'delete'), hasDocs: docs.length > 0 }
+  const canDelete = claim && own && claimDeletable(claim, who)
+  const canCancel = claim && claimCancellable(claim, who).can
+  const cancelClaim = (reason) =>
     act(async () => {
-      await cancelTopupClaim(claim.id, reason.trim())
+      await (claim.topup_request_id ? cancelTopupClaim : cancelAnyClaim)(claim.id, reason)
       await load()
     })
-  }
   const canSubmit = claim && own && claim.status === 'draft' && access.can('claims', 'edit')
   // Approve / reject: an approver named for this claimant. Mark paid: an
   // accountant, on approved claims. Nobody approves their own claim.
@@ -240,6 +244,12 @@ export default function ClaimView() {
     </Button>
   ) : null
 
+  const cancelButton = canCancel && (
+    <Button variant="secondary" className="text-red-600" disabled={busy} onClick={() => setCancelling(true)}>
+      <IconX width={18} height={18} /> {claim.topup_request_id ? 'Cancel top-up' : 'Cancel claim'}
+    </Button>
+  )
+
   return (
     <div className="space-y-4">
       <div>
@@ -269,7 +279,12 @@ export default function ClaimView() {
           right={
             claim &&
             (!own ? (
-              reviewButtons && <div className="flex flex-wrap gap-2">{reviewButtons}</div>
+              (reviewButtons || cancelButton) && (
+                <div className="flex flex-wrap gap-2">
+                  {reviewButtons}
+                  {cancelButton}
+                </div>
+              )
             ) : (
               <div className="flex flex-wrap gap-2">
                 {/* a super admin's own claim: the review buttons too */}
@@ -310,11 +325,8 @@ export default function ClaimView() {
                     <IconTrash width={18} height={18} /> Delete
                   </Button>
                 )}
-                {canCancel && (
-                  <Button variant="secondary" className="text-red-600" disabled={busy} onClick={cancelClaim}>
-                    <IconX width={18} height={18} /> Cancel top-up
-                  </Button>
-                )}
+                {cancelButton}
+
               </div>
             ))
           }
@@ -470,6 +482,20 @@ export default function ClaimView() {
         />
       )}
 
+      {cancelling && (
+        <RejectModal
+          title={`Cancel claim ${claimNo(claim, 0)}`}
+          action="Cancel claim"
+          closeLabel="Back"
+          hint="Reason for cancelling (required). The claim stays in the list as Cancelled."
+          onClose={() => setCancelling(false)}
+          onReject={(note) => {
+            setCancelling(false)
+            cancelClaim(note)
+          }}
+        />
+      )}
+
       {rejecting && (
         <RejectModal
           onClose={() => setRejecting(false)}
@@ -480,34 +506,6 @@ export default function ClaimView() {
         />
       )}
     </div>
-  )
-}
-
-export function RejectModal({ onClose, onReject, title = 'Reject claim', action = 'Reject', hint = 'Reason (the claimant will see this)' }) {
-  const [note, setNote] = useState('')
-  return (
-    <Modal open onClose={onClose} title={title}>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (note.trim()) onReject(note.trim())
-        }}
-        className="space-y-3"
-      >
-        <label className="block">
-          <span className="mb-1 block text-xs font-medium text-slate-600">{hint}</span>
-          <input autoFocus required maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} className={inputCls} />
-        </label>
-        <div className="flex justify-end gap-2">
-          <Button type="button" size="sm" variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" size="sm" variant="danger" disabled={!note.trim()}>
-            {action}
-          </Button>
-        </div>
-      </form>
-    </Modal>
   )
 }
 
