@@ -141,12 +141,16 @@ export default function MachinePage({ mode }) {
     if (!isPdf(path)) setUrls((u) => ({ ...u, [path]: URL.createObjectURL(file) }))
     return path
   }
-  const addPhoto = async (file) => {
-    if (!file || form.photos.length >= 4) return
+  // One or more photos (picked or dropped), up to 4 in all.
+  const addPhotos = async (files) => {
+    const list = [...(files || [])].filter((x) => x.type.startsWith('image/')).slice(0, Math.max(0, 4 - form.photos.length))
+    if (!list.length) return files?.length ? setError('Photos must be image files (JPG, PNG…).') : undefined
     setBusy(true)
     try {
-      const path = await putFile(file, { image: true })
-      setForm((f) => ({ ...f, photos: [...f.photos, path] }))
+      for (const file of list) {
+        const path = await putFile(file, { image: true })
+        setForm((f) => ({ ...f, photos: [...f.photos, path].slice(0, 4) }))
+      }
       setError('')
     } catch (e) {
       setError(e.message)
@@ -156,6 +160,7 @@ export default function MachinePage({ mode }) {
   }
   const setDoc = (key) => async (file) => {
     if (!file) return
+    if (!file.type.startsWith('image/') && file.type !== 'application/pdf') return setError('Upload a PDF or a photo.')
     setBusy(true)
     try {
       const path = await putFile(file)
@@ -284,10 +289,10 @@ export default function MachinePage({ mode }) {
           <div>
             <Row ro label="Machine no." value={mode === 'new' ? 'Given on save' : machineNo(machine)} />
             <Row ro={ro} label="Code / name" required value={form.name} onChange={set('name')} placeholder="e.g. VNL1234 or EX-03" />
+            <Row ro={ro} label="Car plate no." value={form.reg_no} onChange={set('reg_no')} placeholder="e.g. QM 1275 J (blank if none)" />
             <Row ro={ro} label="Type" value={form.machine_type} onChange={set('machine_type')} list="machine-types" placeholder="Light vehicle, Lorry, Excavator…" />
             <Row ro={ro} label="Brand" value={form.brand} onChange={set('brand')} placeholder="Toyota" />
             <Row ro={ro} label="Model" value={form.model} onChange={set('model')} placeholder="Hilux 2 cabs" />
-            <Row ro={ro} label="Registration no." value={form.reg_no} onChange={set('reg_no')} placeholder="VNL 1234" />
             <Row ro={ro} label="Status" type="select" value={form.status} onChange={(e) => setForm((f) => ({ ...f, status: e.target.value, is_active: e.target.value === 'active' }))} options={Object.entries(MACHINE_STATUS).map(([k, v]) => [k, v.label])} show={MACHINE_STATUS[form.status]?.label || form.status} />
             {locations.length > 0 && (
               <Row
@@ -319,7 +324,7 @@ export default function MachinePage({ mode }) {
             <Row ro={ro} label="Date purchase" type="date" value={form.purchase_date} onChange={set('purchase_date')} show={form.purchase_date ? day(form.purchase_date) : ''} />
             <Row ro={ro} label="Purchase price" type="number" step="0.01" value={form.purchase_price} onChange={set('purchase_price')} show={form.purchase_price !== '' ? money(form.purchase_price) : ''} />
             <Row ro={ro} label="Remarks" type="textarea" value={form.notes} onChange={set('notes')} />
-            <Photos photos={form.photos} urls={urls} ro={ro} busy={busy} onAdd={addPhoto} onRemove={(p) => setForm((f) => ({ ...f, photos: f.photos.filter((x) => x !== p) }))} />
+            <Photos photos={form.photos} urls={urls} ro={ro} busy={busy} onAdd={addPhotos} onRemove={(p) => setForm((f) => ({ ...f, photos: f.photos.filter((x) => x !== p) }))} />
             <Period label="Insurance" from={form.insurance_from} to={form.insurance_to} ro={ro} onFrom={set('insurance_from')} onTo={set('insurance_to')} refNo={machine?.insurance_no} />
             <Period label="Road tax" from={form.road_tax_from} to={form.road_tax_to} ro={ro} onFrom={set('road_tax_from')} onTo={set('road_tax_to')} refNo={machine?.road_tax_no} />
             <Period label="Puspakom" from={form.puspakom_from} to={form.puspakom_to} ro={ro} onFrom={set('puspakom_from')} onTo={set('puspakom_to')} refNo={machine?.puspakom_no} />
@@ -461,9 +466,37 @@ function Period({ label, from, to, ro, onFrom, onTo, refNo }) {
 }
 
 // A document slot: shows the file (opens it), or a chooser.
+// Drag & drop of files onto a box; `over` while files are held above it.
+function useDrop(onFiles, off) {
+  const [over, setOver] = useState(false)
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files')
+  const props = off
+    ? {}
+    : {
+        onDragOver: (e) => {
+          if (!hasFiles(e)) return
+          e.preventDefault()
+          e.dataTransfer.dropEffect = 'copy'
+          setOver(true)
+        },
+        onDragLeave: (e) => {
+          if (!e.currentTarget.contains(e.relatedTarget)) setOver(false)
+        },
+        onDrop: (e) => {
+          if (!hasFiles(e)) return
+          e.preventDefault()
+          setOver(false)
+          onFiles(e.dataTransfer.files)
+        },
+      }
+  return [over, props]
+}
+
 function FileRow({ label, path, url, ro, busy, onPick, onClear }) {
+  // Dropping a file replaces the one there.
+  const [over, drop] = useDrop((files) => onPick(files?.[0]), ro || busy)
   return (
-    <div className="grid grid-cols-[180px_minmax(0,1fr)] items-start gap-3 border-b border-slate-100 py-2.5">
+    <div {...drop} className={`grid grid-cols-[180px_minmax(0,1fr)] items-start gap-3 border-b border-slate-100 py-2.5 ${over ? 'rounded-lg bg-brand/5 ring-2 ring-brand' : ''}`}>
       <span className="pt-2 text-sm font-semibold text-slate-700">{label}</span>
       <div className="flex flex-wrap items-center gap-2 pt-1">
         {path ? (
@@ -484,8 +517,8 @@ function FileRow({ label, path, url, ro, busy, onPick, onClear }) {
           </span>
         ) : null}
         {!ro && !path && (
-          <label className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-dashed border-slate-300 px-2.5 text-sm text-slate-600 hover:border-brand hover:text-brand">
-            {busy ? 'Uploading…' : 'Upload PDF or photo'}
+          <label className={`inline-flex min-h-8 cursor-pointer items-center rounded-lg border border-dashed px-2.5 py-1 text-sm hover:border-brand hover:text-brand ${over ? 'border-brand text-brand' : 'border-slate-300 text-slate-600'}`}>
+            {busy ? 'Uploading…' : over ? 'Drop to upload' : 'Upload or drag a PDF / photo here'}
             <input type="file" accept="image/*,application/pdf" className="hidden" disabled={busy} onChange={(e) => onPick(e.target.files?.[0])} />
           </label>
         )}
@@ -497,9 +530,13 @@ function FileRow({ label, path, url, ro, busy, onPick, onClear }) {
 // Up to 4 photos in a row, like the old screen.
 function Photos({ photos, urls, ro, busy, onAdd, onRemove }) {
   const slots = [...photos, ...Array(Math.max(0, 4 - photos.length)).fill(null)].slice(0, 4)
+  const [over, drop] = useDrop(onAdd, ro || busy || photos.length >= 4)
   return (
-    <div className="grid grid-cols-[180px_minmax(0,1fr)] items-start gap-3 border-b border-slate-100 py-2.5">
-      <span className="pt-2 text-sm font-semibold text-slate-700">Photos</span>
+    <div {...drop} className={`grid grid-cols-[180px_minmax(0,1fr)] items-start gap-3 border-b border-slate-100 py-2.5 ${over ? 'rounded-lg bg-brand/5 ring-2 ring-brand' : ''}`}>
+      <span className="pt-2 text-sm font-semibold text-slate-700">
+        Photos
+        {!ro && photos.length < 4 && <span className="mt-0.5 block text-xs font-normal text-slate-400">Drag up to {4 - photos.length} here</span>}
+      </span>
       <div className="flex flex-wrap gap-2">
         {slots.map((p, i) =>
           p ? (
@@ -524,8 +561,8 @@ function Photos({ photos, urls, ro, busy, onAdd, onRemove }) {
           ) : (
             <label key={`e${i}`} className="flex h-20 w-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-slate-300 text-xs text-slate-500 hover:border-brand hover:text-brand">
               <IconImage width={20} height={20} />
-              {busy ? 'Uploading…' : 'Add photo'}
-              <input type="file" accept="image/*" className="hidden" disabled={busy} onChange={(e) => onAdd(e.target.files?.[0])} />
+              {busy ? 'Uploading…' : over ? 'Drop' : 'Add photo'}
+              <input type="file" accept="image/*" multiple className="hidden" disabled={busy} onChange={(e) => onAdd(e.target.files)} />
             </label>
           )
         )}
