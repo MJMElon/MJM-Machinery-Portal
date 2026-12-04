@@ -3,46 +3,25 @@ import { useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import PageHeader from '../../components/PageHeader.jsx'
 import { ErrorBox, Loading } from '../../components/diesel/shared.jsx'
 import { ClaimForm } from '../../components/diesel/ClaimForm.jsx'
-import { getClaim, getClaimLines, listClaimCards, listClaimVehicles, listSharedVehicles, myCardFillMonths, useClaimCompanies } from '../../lib/diesel.js'
+import { getClaim, getClaimLines, listClaimCards, listClaimVehicles, listSharedVehicles } from '../../lib/diesel.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
-import { useCompany } from '../../lib/CompanyContext.jsx'
-import { EMBEDDED } from '../../components/Shell.jsx'
 import { claimNo } from './DieselClaims.jsx'
 
 // New claim (/diesel/claims/new) and edit claim (/diesel/claims/:id/edit) pages.
-// A claim is made under the company the person is working in (top bar) and shows only there.
-// One exception, for back-dated fleet card receipts: a person moved to another company's fleet
-// card (e.g. MJ's card until November, ESM's now) may make a NEW claim under a company whose
-// fleet card they filled up with before (Fuel Records). Only those companies are in the
-// Company box. The form stays open while that company's vehicles and fleet cards are loaded;
-// after saving, CMMS 2 switches to that company so the claim is in the list the person lands on.
+// A claim is made under the company chosen in the top bar and shows only there. A back-dated
+// fleet card receipt of another company (the driver used that company's card then) is claimed
+// by going to that company: the fleet card check goes by the receipt's month (ClaimForm).
 export default function ClaimEdit() {
   const { company } = useOutletContext()
   const { user } = useAuth()
   const { id } = useParams()
   const navigate = useNavigate()
-  const { companies, select } = useCompany()
-  const claimCos = useClaimCompanies(companies)
-  // companies whose fleet card I filled up with before (Fuel Records): a back-dated claim may go there
-  const [pastCos, setPastCos] = useState(null)
-  useEffect(() => {
-    let live = true
-    if (!id) myCardFillMonths().then((rows) => live && setPastCos(new Set((rows || []).map((r) => r.company_id))))
-    return () => {
-      live = false
-    }
-  }, [id, user.id])
-  const coOptions = id || !pastCos ? [] : claimCos.filter((c) => c.id === company.id || pastCos.has(c.id))
   // the company of the claim, with its vehicles and fleet cards (loaded together)
   const [data, setData] = useState(null) // { co, vehicles, cards }
-  const [wantCo, setWantCo] = useState(null) // company id picked in the form (new claims)
   const [claim, setClaim] = useState(null)
   const [lines, setLines] = useState(null)
   const [error, setError] = useState('')
-
-  // the page's company changed (top bar): a new claim starts in it again
-  useEffect(() => setWantCo(null), [company.id])
-  const co = (!id && wantCo && (companies || []).find((c) => c.id === wantCo)) || company
+  const co = company
 
   useEffect(() => {
     let active = true
@@ -62,21 +41,13 @@ export default function ClaimEdit() {
       .catch((e) => {
         if (!active) return
         setError(e.message)
-        setWantCo(null) // the other company could not be opened: back to the page's company
       })
     return () => {
       active = false
     }
   }, [co.id, id, user.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  function saved(savedId) {
-    // saved under another company: CMMS 2 goes to that company (this page, and the page around a module window)
-    if (data.co.id !== company.id) {
-      select(data.co.id)
-      if (EMBEDDED) window.parent.postMessage({ type: 'cmms.company', id: data.co.id }, window.location.origin)
-    }
-    navigate(`/diesel/claims/${savedId}`, { replace: true })
-  }
+  const saved = (savedId) => navigate(`/diesel/claims/${savedId}`, { replace: true })
 
   return (
     <div className="space-y-4">
@@ -91,12 +62,6 @@ export default function ClaimEdit() {
       ) : error && id ? null : (
         <ClaimForm
           company={data.co}
-          companyOptions={coOptions}
-          onCompany={(coId) => {
-            setError('')
-            setWantCo(coId)
-          }}
-          switching={data.co.id !== co.id}
           user={user}
           vehicles={data.vehicles}
           cards={data.cards}
