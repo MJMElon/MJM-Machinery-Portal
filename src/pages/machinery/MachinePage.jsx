@@ -68,6 +68,7 @@ const EMPTY = {
   tank_capacity_l: '',
   kpdn_subsidy: false,
   general_use: false,
+  general_company_ids: [],
   hq_vehicle: false,
   driver_ids: []
 }
@@ -78,7 +79,7 @@ const DATE_FIELDS = ['last_service_date', 'purchase_date', 'insurance_from', 'in
 const TEXT_FIELDS = ['name', 'machine_type', 'brand', 'model', 'reg_no', 'serial_no', 'chassis_no', 'engine_no', 'service_unit', 'acc_code', 'notes', 'reg_card_path', 'resolution_path']
 
 export default function MachinePage({ mode }) {
-  const { current } = useCompany()
+  const { current, companies } = useCompany()
   const { id } = useParams()
   const navigate = useNavigate()
   const access = useCmmsAccess(current?.id)
@@ -188,6 +189,8 @@ export default function MachinePage({ mode }) {
       row.fuel_type = form.fuel_type || 'diesel'
       row.kpdn_subsidy = Boolean(form.kpdn_subsidy)
       row.general_use = Boolean(form.general_use)
+      // the other companies whose fuel claims may also use this general car (database with migration 20270202)
+      if (machine ? 'general_company_ids' in machine : form.general_company_ids.length) row.general_company_ids = row.general_use ? form.general_company_ids : []
       row.hq_vehicle = Boolean(form.hq_vehicle)
       row.driver_ids = form.driver_ids
       row.photos = form.photos
@@ -355,6 +358,14 @@ export default function MachinePage({ mode }) {
             <Row ro={ro} label="Tank capacity (L)" type="number" step="1" value={form.tank_capacity_l} onChange={set('tank_capacity_l')} />
             <Tick label="HQ vehicle" checked={form.hq_vehicle} onChange={set('hq_vehicle')} ro={ro} />
             <Tick label="General-use car" checked={form.general_use} onChange={set('general_use')} ro={ro} />
+            {form.general_use && (!machine || 'general_company_ids' in machine) && (
+              <ShareCompanies
+                ro={ro}
+                companies={(companies || []).filter((c) => c.id !== current?.id && c.is_active !== false)}
+                value={form.general_company_ids}
+                onChange={(ids) => setForm((f) => ({ ...f, general_company_ids: ids }))}
+              />
+            )}
             <Tick label="KPDN diesel subsidy" checked={form.kpdn_subsidy} onChange={set('kpdn_subsidy')} ro={ro} />
           </div>
           <div>
@@ -431,6 +442,38 @@ function Tick({ label, checked, onChange, ro, hint }) {
       <div className="pt-2.5">
         <input type="checkbox" checked={Boolean(checked)} onChange={onChange} disabled={ro} className="h-5 w-5 rounded border-slate-300 text-brand disabled:opacity-100" title={hint} />
       </div>
+    </div>
+  )
+}
+
+// A general-use car: the OTHER companies whose fuel claims may also use it (it then shows
+// under "General car" in their New fuel claim → Ref No.). Companies the editor cannot see
+// stay ticked as they are.
+function ShareCompanies({ companies, value, onChange, ro }) {
+  const on = new Set(value || [])
+  const toggle = (id) => onChange(on.has(id) ? (value || []).filter((x) => x !== id) : [...(value || []), id])
+  const label = (c) => c.short_name || c.name
+  const picked = companies.filter((c) => on.has(c.id))
+  return (
+    <div className="grid grid-cols-[180px_minmax(0,1fr)] items-start gap-3 border-b border-slate-100 py-2.5">
+      <span className="pt-2 text-sm font-semibold text-slate-700">
+        Also for fuel claims of
+        <span className="block text-xs font-normal text-slate-500">Other companies that may claim fuel for this general car</span>
+      </span>
+      {ro ? (
+        <p className="py-2 text-sm text-slate-800">{picked.length ? picked.map(label).join(', ') : <span className="text-slate-400">This company only</span>}</p>
+      ) : companies.length ? (
+        <div className="flex flex-wrap gap-x-5 gap-y-2 pt-2">
+          {companies.map((c) => (
+            <label key={c.id} className="inline-flex cursor-pointer items-center gap-2 text-sm text-slate-800" title={c.name}>
+              <input type="checkbox" checked={on.has(c.id)} onChange={() => toggle(c.id)} className="h-4 w-4 rounded border-slate-300 text-brand" />
+              {label(c)}
+            </label>
+          ))}
+        </div>
+      ) : (
+        <p className="py-2 text-sm text-slate-400">No other company in your list.</p>
+      )}
     </div>
   )
 }

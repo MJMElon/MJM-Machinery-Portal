@@ -93,18 +93,23 @@ function Unit({ unit, left, children }) {
 
 export function ClaimForm({ company, companyOptions = [], onCompany, switching = false, user, vehicles, cards = [], claim, lines: initialLines, onSaved, onCancel }) {
   // Vehicle list: the vehicles this person drives (Machinery Profile →
-  // drivers) plus the company's general-use vehicles; a vehicle already on
-  // the claim stays listed. Own vehicle first, so a new row starts with it.
+  // drivers), whichever company they belong to, plus the general-use vehicles
+  // of this company and those of other companies shared with it (Machinery
+  // Profile → "Also for fuel claims of"); a vehicle already on the claim stays
+  // listed. Own vehicle of this company first, so a new row starts with it.
   const drives = (v) => Boolean(v.driver_ids?.includes(user.id) || v.driver_id === user.id)
   // Active and Insurance-only vehicles (HQ cars are often Insurance only); not Inactive ones.
   const inUse = (v) => (v.status ? v.status !== 'inactive' : v.is_active)
+  // a general car of this company, or one of another company shared with this company
+  const sharedHere = (v) => !v.other_company || Boolean(v.general_company_ids?.includes(company.id))
+  const rank = (v) => (drives(v) ? (v.other_company ? 1 : 0) : 2)
   const usable = useMemo(
     () =>
       vehicles
-        .filter((v) => (!v.other_company && inUse(v) && (drives(v) || v.general_use)) || initialLines?.some((l) => l.vehicle_id === v.id))
-        .sort((a, b) => Number(drives(b)) - Number(drives(a))),
+        .filter((v) => (inUse(v) && (drives(v) || (v.general_use && sharedHere(v)))) || initialLines?.some((l) => l.vehicle_id === v.id))
+        .sort((a, b) => rank(a) - rank(b)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [vehicles, initialLines, user.id]
+    [vehicles, initialLines, user.id, company.id]
   )
   const mine = usable.find(drives)
   const [submittedOn, setSubmittedOn] = useState(claim?.submitted_on || claim?.fill_date || today())
@@ -331,7 +336,8 @@ export function ClaimForm({ company, companyOptions = [], onCompany, switching =
   useEffect(() => {
     if (lastCo.current === company.id) return
     lastCo.current = company.id
-    const own = new Set(vehicles.filter((v) => !v.other_company).map((v) => v.id))
+    // the new company's own vehicles, my own car and the general cars shared with it stay on the rows
+    const own = new Set([...vehicles.filter((v) => !v.other_company), ...usable].map((v) => v.id))
     const cardIds = new Set(cards.map((c) => c.id))
     setLines((ls) =>
       ls.map((l) => {
@@ -348,6 +354,8 @@ export function ClaimForm({ company, companyOptions = [], onCompany, switching =
     if (isReload(l) || l.payment !== 'cash') return null
     const v = vById[l.vehicle_id]
     if (!v || !(v.other_company || (v.company_id && v.company_id !== company.id))) return null
+    // a general car of another company that is shared with this company: nothing to check
+    if (v.general_use && v.general_company_ids?.includes(company.id)) return null
     const owner = fullName(v.company_id, v.company_name)
     return { text: `${v.reg_no || v.name} belongs to ${owner}, not ${hereName}. Make this claim under ${owner}.`, co: v.company_id }
   }
