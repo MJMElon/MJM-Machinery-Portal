@@ -25,10 +25,10 @@ export function claimSteps(claim, t, nameOf = () => '') {
     topup: Boolean(claim.topup_request_id),
     status: claim.status,
     submitted_at: claim.status !== 'draft' ? claim.submitted_on || claim.fill_date : null,
-    approved_at: claim.status === 'approved' ? claim.reviewed_at : null,
-    approved_by_name: claim.status === 'approved' ? nameOf(claim.reviewed_by) : '',
-    paid_at: claim.status === 'paid' ? claim.reviewed_at : null,
-    paid_by_name: claim.status === 'paid' ? nameOf(claim.reviewed_by) : '',
+    approved_at: claim.status === 'approved' ? claim.reviewed_at : claim.approved_at || null,
+    approved_by_name: claim.status === 'approved' ? nameOf(claim.reviewed_by) : nameOf(claim.approved_by),
+    paid_at: claim.status === 'paid' ? claim.reviewed_at : claim.paid_at || null,
+    paid_by_name: claim.status === 'paid' ? nameOf(claim.reviewed_by) : nameOf(claim.paid_by),
     reviewed_at: claim.reviewed_at,
     reviewed_by_name: nameOf(claim.reviewed_by),
     review_note: claim.review_note,
@@ -56,13 +56,16 @@ export function claimSteps(claim, t, nameOf = () => '') {
   } else if (s === 'recorded') {
     steps = [step('submitted', 'Claim submitted', true, [when(k.submitted_at)]), step('recorded', 'Recorded', true, ['Fleet card only: nothing to pay'])]
   } else {
+    // a cancelled claim keeps what happened before it was cancelled (approved by, paid by)
+    const gone = Boolean(k.cancelled_at)
     steps = [
       step('submitted', 'Claim submitted', s !== 'draft', s === 'draft' ? ['Draft: not submitted yet'] : [when(k.submitted_at)]),
-      step('approved', 'Approved', ['approved', 'paid'].includes(s), [k.approved_by_name, when(k.approved_at)]),
-      step('payment', 'Payment paid', s === 'paid', [k.paid_by_name, when(k.paid_at)]),
+      step('approved', 'Approved', ['approved', 'paid'].includes(s) || (gone && k.approved_at), [k.approved_by_name, when(k.approved_at)]),
+      step('payment', 'Payment paid', s === 'paid' || (gone && k.paid_at), [k.paid_by_name, when(k.paid_at)]),
       step('complete', 'Complete', s === 'paid', [when(k.paid_at)])
     ]
-    if (s === 'rejected') bad = { key: 'rejected', label: 'Rejected', lines: [k.reviewed_by_name, when(k.reviewed_at), k.review_note].filter(Boolean) }
+    if (gone) bad = { key: 'cancelled', label: 'Cancelled', lines: [k.cancelled_by_name, when(k.cancelled_at), k.review_note].filter(Boolean) }
+    else if (s === 'rejected') bad = { key: 'rejected', label: 'Rejected', lines: [k.reviewed_by_name, when(k.reviewed_at), k.review_note].filter(Boolean) }
   }
   if (bad) {
     // the steps that happened, then where it ended

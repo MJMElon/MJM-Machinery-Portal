@@ -5,10 +5,11 @@ import { Button, Card, Modal } from '../../components/ui.jsx'
 import { IconBell, IconClock, IconEye, IconPencil, IconPlus, IconPrint, IconSend, IconTrash, IconX } from '../../components/icons.jsx'
 import { Empty, ErrorBox, Loading, StatusBadge } from '../../components/diesel/shared.jsx'
 import { FuelDashboard } from '../../components/diesel/FuelDashboard.jsx'
-import { CLAIM_STATUS, cancelTopup, cancelTopupClaim, deleteClaim, isCancelled, listTopups, topupNo, isReload, isTopupDraft, topupStage, listClaimCards, listClaimLines, listClaims, listPaymentDocs, listPeople, listClaimVehicles, notifyClaim, personLabel, remindApprovers, removeReceipt, setClaimStatus } from '../../lib/diesel.js'
+import { CLAIM_STATUS, cancelTopup, cancelTopupClaim, cancelClaim as cancelAnyClaim, claimCancellable, claimDeletable, deleteClaim, isCancelled, listTopups, topupNo, isReload, isTopupDraft, topupStage, listClaimCards, listClaimLines, listClaims, listPaymentDocs, listPeople, listClaimVehicles, notifyClaim, personLabel, remindApprovers, removeReceipt, setClaimStatus } from '../../lib/diesel.js'
 import { printClaim } from '../../components/diesel/ClaimPrint.js'
 import { printTopupRequest } from '../../components/diesel/TopupPrint.js'
 import { Tip, dayTime } from '../../components/diesel/ClaimsTable.jsx'
+import { RejectModal } from '../../components/diesel/RejectModal.jsx'
 import { PaymentDocsButton } from '../../components/diesel/PaymentDocs.jsx'
 import { day, money, num } from '../../lib/format.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
@@ -49,6 +50,7 @@ export default function DieselClaims() {
   const [busyId, setBusyId] = useState(null)
   const [docs, setDocs] = useState({}) // payment documents of paid claims
   const [why, setWhy] = useState(null) // rejected claim whose reason is shown
+  const [cancelling, setCancelling] = useState(null) // the claim being cancelled (its reason is asked)
   const [topups, setTopups] = useState([]) // my fleet card top-up requests waiting for approval
 
   const load = useCallback(async () => {
@@ -136,16 +138,15 @@ export default function DieselClaims() {
     }
   }
 
-  // Cancel an approved top-up that is still waiting for its reload receipt: the claim stays
-  // in the list as Cancelled, and its top-up request shows Cancelled too.
-  const canCancel = (c) => isTopupDraft(c) && !docs[c.id]?.length && (c.claimant_id === user.id || isSuperAdmin)
-  async function cancelClaim(c) {
-    const reason = window.prompt(`Cancel top-up claim ${claimNo(c, 0)}?\nIt stays in the list as Cancelled. Reason (optional):`, '')
-    if (reason === null) return
+  // A recorded / approved / paid claim (and an approved top-up still waiting for its receipt) is
+  // cancelled, with a reason: it stays in the list as Cancelled. Never deleted.
+  const who = (c) => ({ userId: user.id, isSuperAdmin, pay: access.pay, canDelete: access.can('claims', 'delete'), hasDocs: Boolean(docs[c.id]?.length) })
+  const cancelOf = (c) => claimCancellable(c, who(c))
+  async function cancelClaim(c, reason) {
     setBusyId(c.id)
     setError('')
     try {
-      await cancelTopupClaim(c.id, reason.trim())
+      await (c.topup_request_id ? cancelTopupClaim : cancelAnyClaim)(c.id, reason)
       await load()
     } catch (e) {
       setError(e.message)
@@ -237,15 +238,9 @@ export default function DieselClaims() {
   }
 
   const canEdit = (c) => ['pending', 'draft', 'recorded'].includes(c.status) && c.claimant_id === user.id && access.can('claims', 'edit')
-  // Approved (pending for reimbursement) and paid claims are never deleted, not even by a super admin
-  // A fleet card top-up claim is never deleted (it is cancelled, and stays in the list)
-  const canDelete = (c) =>
-    !c.topup_request_id &&
-    !['approved', 'paid'].includes(c.status) &&
-    // a claim with a payment slip from Accounts is kept
-    (isSuperAdmin || !docs[c.id]?.length) &&
-    ((['pending', 'draft'].includes(c.status) && c.claimant_id === user.id && access.can('claims', 'delete')) || isSuperAdmin)
-
+  // Approved (pending for reimbursement) and paid claims are never deleted, not even by a super admin;
+  // neither is a claim that was recorded before, a cancelled one or a fleet card top-up claim
+  const canDelete = (c) => claimDeletable(c, who(c))
 
   // One claim's status, description and action buttons: used by the table (web)
   // and by the cards (mobile).
@@ -291,27 +286,18 @@ export default function DieselClaims() {
         Icon={IconPrint}
         disabled={busyId === c.id}
       />
-      {c.topup_request_id ? (
+      {/* a plain draft / pending claim is deleted; anything recorded, approved or paid is cancelled */}
+      {canDelete(c) || (!c.topup_request_id && c.status === 'draft' && !c.resubmitted) ? (
+        <ActionButton onClick={canDelete(c) ? () => remove(c) : null} label="Delete" Icon={IconTrash} danger disabled={busyId === c.id} />
+      ) : (
         <ActionButton
-          onClick={canCancel(c) ? () => cancelClaim(c) : null}
-          label="Cancel this top-up"
-          off={
-            isCancelled(c)
-              ? 'Already cancelled'
-              : c.status === 'paid'
-                ? 'Completed: it can no longer be cancelled'
-                : c.status === 'approved'
-                  ? 'Receipt submitted: Accounts are checking it'
-                  : docs[c.id]?.length
-                    ? 'Accounts attached the payment slip: it can no longer be cancelled'
-                    : ''
-          }
+          onClick={cancelOf(c).can ? () => setCancelling(c) : null}
+          label={c.topup_request_id ? 'Cancel this top-up (a reason is needed)' : 'Cancel this claim (a reason is needed)'}
+          off={cancelOf(c).off}
           Icon={IconX}
           danger
           disabled={busyId === c.id}
         />
-      ) : (
-        <ActionButton onClick={canDelete(c) ? () => remove(c) : null} label="Delete" Icon={IconTrash} danger disabled={busyId === c.id} />
       )}
     </>
   )
@@ -343,6 +329,21 @@ export default function DieselClaims() {
             Close
           </button>
         </p>
+      )}
+
+      {cancelling && (
+        <RejectModal
+          title={`Cancel claim ${claimNo(cancelling, 0)}`}
+          action="Cancel claim"
+          closeLabel="Back"
+          hint="Reason for cancelling (required). The claim stays in the list as Cancelled."
+          onClose={() => setCancelling(null)}
+          onReject={(note) => {
+            const c = cancelling
+            setCancelling(null)
+            cancelClaim(c, note)
+          }}
+        />
       )}
 
       {why && (
