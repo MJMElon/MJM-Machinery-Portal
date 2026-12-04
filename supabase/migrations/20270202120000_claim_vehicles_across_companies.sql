@@ -1,8 +1,8 @@
 -- =====================================================================
 -- >>> RUN THIS IN THE **MACHINERY PORTAL** DATABASE <<<
 -- >>> Supabase project qcvbzzdbbqmnrljfnxjp (shared with MachTrek)   <<<
--- Needs 20270112 (fuel claim: vehicle of another company). Safe to run
--- more than once.
+-- Includes what 20270112 (fuel claim: vehicle of another company) adds, so
+-- it runs without it. Safe to run more than once.
 -- =====================================================================
 -- New fuel claim → Ref No.: my own car and shared general cars of OTHER
 -- companies.
@@ -25,6 +25,64 @@
 -- Only what the claim page needs of such a vehicle is given out (number,
 -- name, status, drivers, subsidy), not the rest of its Machinery Profile.
 -- =====================================================================
+
+-- 0) From 20270112: may I use Fuel Manage of that company; search other companies'
+--    vehicles by vehicle no.; vehicles of other companies already on this company's claims
+create or replace function public.machinery_fuel_user_in(p_company uuid)
+returns boolean
+language sql stable security definer
+set search_path = public
+as $$
+  select exists (select 1 from public.machinery_companies c where c.id = p_company and c.diesel_enabled)
+     and (public.is_machinery_super_admin()
+          or exists (select 1 from jsonb_each(public.machinery_my_perms(p_company)) e
+                      where e.key in ('claims', 'usage', 'cards', 'report', 'fuel_record', 'topup')
+                        and jsonb_typeof(e.value) = 'array' and jsonb_array_length(e.value) > 0));
+$$;
+revoke all on function public.machinery_fuel_user_in(uuid) from public, anon;
+grant execute on function public.machinery_fuel_user_in(uuid) to authenticated;
+
+create or replace function public.machinery_fuel_find_vehicles(p_company uuid, p_term text)
+returns setof jsonb
+language sql stable security definer
+set search_path = public
+as $$
+  with t as (select regexp_replace(lower(coalesce(p_term, '')), '[^a-z0-9]', '', 'g') as q),
+  co as materialized (
+    select c.id, coalesce(nullif(trim(c.short_name), ''), c.name) as label
+      from public.machinery_companies c, t
+     where length(t.q) >= 2 and c.id is distinct from p_company and public.machinery_fuel_user_in(c.id)
+  )
+  select to_jsonb(m) || jsonb_build_object('company_name', co.label, 'other_company', true)
+    from public.machinery_machines m
+    join co on co.id = m.company_id
+    cross join t
+   where coalesce(m.reg_no, '') <> ''
+     and regexp_replace(lower(m.reg_no), '[^a-z0-9]', '', 'g') like '%' || t.q || '%'
+     and coalesce(m.status, case when m.is_active is false then 'inactive' else 'active' end) <> 'inactive'
+   order by co.label, m.reg_no
+   limit 30;
+$$;
+revoke all on function public.machinery_fuel_find_vehicles(uuid, text) from public, anon;
+grant execute on function public.machinery_fuel_find_vehicles(uuid, text) to authenticated;
+
+create or replace function public.machinery_claim_other_vehicles(p_company uuid)
+returns setof jsonb
+language sql stable security definer
+set search_path = public
+as $$
+  select distinct on (m.id)
+         to_jsonb(m) || jsonb_build_object('company_name', coalesce(nullif(trim(c.short_name), ''), c.name), 'other_company', true)
+    from public.machinery_diesel_claim_lines l
+    join public.machinery_machines m on m.id = l.vehicle_id
+    join public.machinery_companies c on c.id = m.company_id
+   where l.company_id = p_company
+     and m.company_id <> p_company
+     and public.machinery_fuel_user_in(p_company)
+   order by m.id;
+$$;
+revoke all on function public.machinery_claim_other_vehicles(uuid) from public, anon;
+grant execute on function public.machinery_claim_other_vehicles(uuid) to authenticated;
 
 alter table public.machinery_machines
   add column if not exists general_company_ids uuid[] not null default '{}';
