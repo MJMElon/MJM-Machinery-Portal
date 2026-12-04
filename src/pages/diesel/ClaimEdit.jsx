@@ -3,40 +3,66 @@ import { useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import PageHeader from '../../components/PageHeader.jsx'
 import { ErrorBox, Loading } from '../../components/diesel/shared.jsx'
 import { ClaimForm } from '../../components/diesel/ClaimForm.jsx'
-import { getClaim, getClaimLines, listClaimCards, listClaimVehicles } from '../../lib/diesel.js'
+import { getClaim, getClaimLines, listClaimCards, listClaimVehicles, useClaimCompanies } from '../../lib/diesel.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
+import { useCompany } from '../../lib/CompanyContext.jsx'
+import { EMBEDDED } from '../../components/Shell.jsx'
 import { claimNo } from './DieselClaims.jsx'
 
 // New claim (/diesel/claims/new) and edit claim (/diesel/claims/:id/edit) pages.
+// A NEW claim can be made under another company the person may claim in (the Company box of the
+// form): a back-dated receipt belongs to the company whose vehicle / fleet card was used then,
+// which may not be the company the person works in today. The form stays open while the other
+// company's vehicles and fleet cards are loaded; after saving, CMMS 2 switches to that company
+// so the claim is in the list the person lands on.
 export default function ClaimEdit() {
   const { company } = useOutletContext()
   const { user } = useAuth()
   const { id } = useParams()
   const navigate = useNavigate()
-  const [vehicles, setVehicles] = useState(null)
-  const [cards, setCards] = useState([])
+  const { companies, select } = useCompany()
+  const claimCos = useClaimCompanies(companies)
+  // the company of the claim, with its vehicles and fleet cards (loaded together)
+  const [data, setData] = useState(null) // { co, vehicles, cards }
+  const [wantCo, setWantCo] = useState(null) // company id picked in the form (new claims)
   const [claim, setClaim] = useState(null)
   const [lines, setLines] = useState(null)
   const [error, setError] = useState('')
 
+  // the page's company changed (top bar): a new claim starts in it again
+  useEffect(() => setWantCo(null), [company.id])
+  const co = (!id && wantCo && (companies || []).find((c) => c.id === wantCo)) || company
+
   useEffect(() => {
     let active = true
     // Fleet cards are optional (older database without them: no reload rows, nothing else changes)
-    Promise.all([listClaimVehicles(company.id), id ? getClaim(id) : null, id ? getClaimLines(id) : [], listClaimCards(company.id).catch(() => [])])
+    Promise.all([listClaimVehicles(co.id), id ? getClaim(id) : null, id ? getClaimLines(id) : [], listClaimCards(co.id).catch(() => [])])
       .then(([v, c, ls, cs]) => {
         if (!active) return
         if (id && !c) setError('Claim not found.')
         if (id && c && (c.claimant_id !== user.id || !['pending', 'draft', 'recorded'].includes(c.status))) setError('Only your own pending, draft or recorded claims can be edited.')
-        setVehicles(v)
-        setCards(cs)
+        setData({ co, vehicles: v, cards: cs })
         setClaim(c)
         setLines(ls)
       })
-      .catch((e) => active && setError(e.message))
+      .catch((e) => {
+        if (!active) return
+        setError(e.message)
+        setWantCo(null) // the other company could not be opened: back to the page's company
+      })
     return () => {
       active = false
     }
-  }, [company.id, id, user.id])
+  }, [co.id, id, user.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  function saved(savedId) {
+    // saved under another company: CMMS 2 goes to that company (this page, and the page around a module window)
+    if (data.co.id !== company.id) {
+      select(data.co.id)
+      if (EMBEDDED) window.parent.postMessage({ type: 'cmms.company', id: data.co.id }, window.location.origin)
+    }
+    navigate(`/diesel/claims/${savedId}`, { replace: true })
+  }
 
   return (
     <div className="space-y-4">
@@ -46,17 +72,23 @@ export default function ClaimEdit() {
         title={id ? `Edit fuel claim ${claim ? claimNo(claim, 0) : ''}` : 'New fuel claim'}
       />
       <ErrorBox>{error}</ErrorBox>
-      {!vehicles || lines === null ? (
-        <Loading />
-      ) : error ? null : (
+      {!data || lines === null ? (
+        error ? null : <Loading />
+      ) : error && id ? null : (
         <ClaimForm
-          company={company}
+          company={data.co}
+          companyOptions={id ? [] : claimCos}
+          onCompany={(coId) => {
+            setError('')
+            setWantCo(coId)
+          }}
+          switching={data.co.id !== co.id}
           user={user}
-          vehicles={vehicles}
-          cards={cards}
+          vehicles={data.vehicles}
+          cards={data.cards}
           claim={claim}
           lines={lines}
-          onSaved={(savedId) => navigate(`/diesel/claims/${savedId}`, { replace: true })}
+          onSaved={saved}
           onCancel={() => navigate('/diesel/claims')}
         />
       )}

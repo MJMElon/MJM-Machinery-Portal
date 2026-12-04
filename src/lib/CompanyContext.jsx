@@ -110,6 +110,17 @@ export function CompanyProvider({ children }) {
     write(id)
   }, [])
 
+  // A module window (an iframe of this app) asks the page around it to switch company too,
+  // e.g. after a fuel claim was saved under another company (ClaimEdit): { type: 'cmms.company', id }.
+  useEffect(() => {
+    const onMessage = (e) => {
+      if (e.origin !== window.location.origin || e.data?.type !== 'cmms.company') return
+      if (companies.some((c) => c.id === e.data.id)) select(e.data.id)
+    }
+    window.addEventListener('message', onMessage)
+    return () => window.removeEventListener('message', onMessage)
+  }, [companies, select])
+
   return (
     <CompanyContext.Provider
       value={{ companies, businesses, groups, current, businessesOf, select, reload, loaded, error }}

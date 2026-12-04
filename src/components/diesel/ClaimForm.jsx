@@ -11,6 +11,7 @@ import {
   createClaimWithLines,
   findOtherVehicles,
   getTopup,
+  myCardFillMonths,
   myFleetCardsAll,
   regKey,
   topupNo,
@@ -40,8 +41,15 @@ import { money, num, today } from '../../lib/format.js'
 // a card instead of a vehicle, no litres, and is always payable.
 // WRONG COMPANY checks (warnings on the row and above the form; Submit asks to confirm):
 //  - a cash receipt for a vehicle that belongs to another company;
-//  - a fleet card receipt when the claimant's own fleet card (a driver is on one card) belongs
-//    to another company, or the claimant is on no fleet card at all.
+//  - a fleet card receipt when the claimant's fleet card belongs to another company. It goes by
+//    the RECEIPT'S MONTH: the card(s) the claimant has fill-ups on in Fuel Records that month
+//    (a driver moved to a card of another company still claims last month's receipts under the
+//    old company). A month with no fill-up of theirs: this month goes by the card they are on
+//    today; an earlier month is not judged.
+// COMPANY of a new claim: the Company box lists the companies the person may claim in, so a
+// back-dated receipt can be claimed under the company it belongs to (ClaimEdit loads that
+// company's vehicles and cards; rows keep their figures and files, vehicles / cards of the
+// old company are taken off). A warning has a button to switch to the company it names.
 const fuelWord = (v) => (v?.fuel_type === 'petrol' ? 'Petrol' : 'Diesel')
 const CLAIM_WORD = { draft: 'Draft', pending: 'Pending approval', recorded: 'Recorded', approved: 'Approved', paid: 'Paid' }
 const blankLine = (mine) => ({
@@ -83,7 +91,7 @@ function Unit({ unit, left, children }) {
   )
 }
 
-export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: initialLines, onSaved, onCancel }) {
+export function ClaimForm({ company, companyOptions = [], onCompany, switching = false, user, vehicles, cards = [], claim, lines: initialLines, onSaved, onCancel }) {
   // Vehicle list: the vehicles this person drives (Machinery Profile →
   // drivers) plus the company's general-use vehicles; a vehicle already on
   // the claim stays listed. Own vehicle first, so a new row starts with it.
@@ -305,33 +313,69 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
   const dupeRows = lines.filter(dupeOf)
 
   // Wrong company? My fleet cards of every company (null: not known, no check — before migration 20270126)
+  // and the months I have fill-ups on each card (null before migration 20270131).
   const [myCards, setMyCards] = useState(null)
+  const [fillMonths, setFillMonths] = useState(null)
   useEffect(() => {
     let live = true
     myFleetCardsAll().then((c) => live && setMyCards(c))
+    myCardFillMonths().then((m) => live && setFillMonths(m))
     return () => {
       live = false
     }
   }, [user.id])
+  // The claim's company changed (the Company box): vehicles and fleet cards of the old company
+  // come off the rows (a fill-up row goes back to my own car of the new company); the dates,
+  // figures and attached files stay.
+  const lastCo = useRef(company.id)
+  useEffect(() => {
+    if (lastCo.current === company.id) return
+    lastCo.current = company.id
+    const own = new Set(vehicles.filter((v) => !v.other_company).map((v) => v.id))
+    const cardIds = new Set(cards.map((c) => c.id))
+    setLines((ls) =>
+      ls.map((l) => {
+        if (isReload(l)) return cardIds.has(l.card_id) ? l : { ...l, card_id: '' }
+        if (own.has(l.vehicle_id)) return l
+        return { ...l, vehicle_id: mine?.id || '', bill_to_company_id: l.bill_to_company_id === company.id ? '' : l.bill_to_company_id }
+      })
+    )
+  }, [company.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const hereName = company.name
   const fullName = (id, fallback) => (companies || []).find((c) => c.id === id)?.name || fallback || 'another company'
   // a cash receipt: the vehicle must be of this company
-  const vehicleWarn = (l) => {
+  const vehicleCheck = (l) => {
     if (isReload(l) || l.payment !== 'cash') return null
     const v = vById[l.vehicle_id]
     if (!v || !(v.other_company || (v.company_id && v.company_id !== company.id))) return null
     const owner = fullName(v.company_id, v.company_name)
-    return `${v.reg_no || v.name} belongs to ${owner}, not ${hereName}. Make this claim under ${owner}.`
+    return { text: `${v.reg_no || v.name} belongs to ${owner}, not ${hereName}. Make this claim under ${owner}.`, co: v.company_id }
   }
-  // a fleet card receipt: my fleet card must be of this company
-  const cardWarn = (l) => {
-    if (isReload(l) || l.payment !== 'fleet_card' || !myCards) return null
+  // a fleet card receipt: my fleet card of the receipt's month must be of this company
+  const monthWord = (m) => new Date(`${m}-01T00:00:00`).toLocaleDateString('en-MY', { month: 'long', year: 'numeric' })
+  const cardCheck = (l) => {
+    if (isReload(l) || l.payment !== 'fleet_card') return null
+    const m = String(l.fill_date || '').slice(0, 7)
+    // the cards I have fill-ups on in that month (Fuel Records)
+    const then = (fillMonths || []).filter((r) => r.month === m)
+    if (then.length) {
+      if (then.some((r) => r.company_id === company.id)) return null
+      const r = then[0]
+      return { text: `In ${monthWord(m)} your fleet card fill-ups are on card ${r.card_no} of ${r.company_name}, not ${hereName}. Make this claim under ${r.company_name}.`, co: r.company_id }
+    }
+    // no fill-up of mine in that month: an earlier month is not judged (the card I am on today says nothing about then)
+    if (!myCards || (m && m < today().slice(0, 7))) return null
     if (myCards.some((c) => c.company_id === company.id)) return null
-    if (!myCards.length) return `You are not a driver on any fleet card. Check the payment method, or ask to be added to the card.`
+    if (!myCards.length) return { text: 'You are not a driver on any fleet card. Check the payment method, or ask to be added to the card.' }
     const mineCard = myCards[0]
-    return `Your fleet card ${mineCard.card_no} belongs to ${mineCard.company_name}, not ${hereName}. Make this claim under ${mineCard.company_name}.`
+    return { text: `Your fleet card ${mineCard.card_no} belongs to ${mineCard.company_name}, not ${hereName}. Make this claim under ${mineCard.company_name}.`, co: mineCard.company_id }
   }
-  const warnings = lines.flatMap((l, i) => [vehicleWarn(l), cardWarn(l)].filter(Boolean).map((text) => ({ row: i + 1, text })))
+  const vehicleWarn = (l) => vehicleCheck(l)?.text || null
+  const cardWarn = (l) => cardCheck(l)?.text || null
+  const warnings = lines.flatMap((l, i) => [vehicleCheck(l), cardCheck(l)].filter(Boolean).map((w) => ({ row: i + 1, ...w })))
+  // a new claim can move to the company a warning names (when I may claim there)
+  const canSwitch = !claim && Boolean(onCompany)
+  const switchTo = canSwitch ? [...new Set(warnings.map((w) => w.co).filter((id) => id && id !== company.id && companyOptions.some((c) => c.id === id)))] : []
 
   const valid =
     dupeRows.length === 0 &&
@@ -401,11 +445,11 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
         Cancel
       </Button>
       {draftable && (
-        <Button type="button" variant="secondary" disabled={busy || !draftValid || reading} onClick={(e) => save(e, 'draft')}>
+        <Button type="button" variant="secondary" disabled={busy || !draftValid || reading || switching} onClick={(e) => save(e, 'draft')}>
           {busy ? 'Saving…' : 'Save as draft'}
         </Button>
       )}
-      <Button type="submit" disabled={busy || !valid || reading}>
+      <Button type="submit" disabled={busy || !valid || reading || switching}>
         {busy ? 'Saving…' : reading ? 'Reading receipts…' : draftable ? (reapprove ? 'Resubmit for approval' : 'Submit claim') : 'Save changes'}
       </Button>
     </div>
@@ -437,6 +481,17 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
               </li>
             ))}
           </ul>
+          {switchTo.map((id) => (
+            <button
+              key={id}
+              type="button"
+              disabled={switching || busy}
+              onClick={() => onCompany(id)}
+              className="mt-2 mr-2 inline-flex h-8 items-center rounded-lg bg-amber-600 px-3 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+            >
+              Change this claim to {fullName(id)}
+            </button>
+          ))}
         </div>
       )}
       {buttons}
@@ -458,8 +513,19 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
             <F label="Created date">
               <input type="date" required max={today()} value={submittedOn} onChange={(e) => setSubmittedOn(e.target.value)} className={inputCls} />
             </F>
-            <F label="Company">
-              <input value={company.name} disabled className={inputCls} />
+            <F label="Company" hint={canSwitch && companyOptions.length > 1 ? 'The company this claim is made under' : undefined}>
+              {canSwitch && companyOptions.length > 1 ? (
+                <select value={company.id} disabled={switching || busy} onChange={(e) => onCompany(e.target.value)} className={inputCls} title="The company this claim is made under">
+                  {/* the page's company is always listed, also when the check has not come back yet */}
+                  {(companyOptions.some((c) => c.id === company.id) ? companyOptions : [company, ...companyOptions]).map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input value={company.name} disabled className={inputCls} />
+              )}
             </F>
             <F label="Name">
               <input value={user.fullName || user.email} disabled className={inputCls} />

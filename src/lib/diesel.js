@@ -766,6 +766,39 @@ export async function myFleetCardsAll() {
   if (error) return null
   return data || []
 }
+/** My fleet card fill-ups (Fuel Records, me as the driver) by month, of every company:
+ * [{ month 'YYYY-MM', card_id, card_no, company_id, company_name, fills }]; null before migration 20270131. */
+export async function myCardFillMonths() {
+  const { data, error } = await supabase.rpc('machinery_my_card_fill_months')
+  if (error) return null
+  return data || []
+}
+/**
+ * New fuel claim → Company: the companies (active, with Fuel Manage) where the signed-in person may
+ * make a fuel claim, so a back-dated receipt can go to the company it belongs to. [] while checking.
+ */
+export function useClaimCompanies(companies) {
+  const all = (companies || []).filter((c) => c.is_active !== false && c.diesel_enabled)
+  const key = all.map((c) => c.id).join(',')
+  const [allowed, setAllowed] = useState(null)
+  useEffect(() => {
+    let live = true
+    setAllowed(null)
+    if (!all.length) return undefined
+    Promise.all(
+      all.map((c) =>
+        supabase
+          .rpc('machinery_can', { p_company: c.id, p_section: 'claims', p_action: 'add' })
+          // the check itself cannot be made: keep the company (saving is still checked in the database)
+          .then(({ data, error }) => (error ? true : Boolean(data)), () => true)
+      )
+    ).then((ok) => live && setAllowed(new Set(all.filter((_, i) => ok[i]).map((c) => c.id))))
+    return () => {
+      live = false
+    }
+  }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
+  return allowed ? all.filter((c) => allowed.has(c.id)) : []
+}
 export async function myFleetCards(companyId) {
   const { data, error } = await supabase.rpc('machinery_my_fleet_cards', { p_company: companyId })
   if (error) return null
