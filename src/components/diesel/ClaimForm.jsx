@@ -754,8 +754,9 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
 
 // Ref No. of a receipt, two tabs:
 //   Vehicle     my own vehicles (of any company: my car can belong to another company
-//               than my fleet card) and the general-use cars of this company (and those
-//               of other companies shared with it); anyone else's vehicle OF THIS
+//               than my fleet card), the general-use cars of this company (and those
+//               of other companies shared with it) and this company's light vehicles
+//               (Type "Light vehicle" in Machinery Profile); any other vehicle OF THIS
 //               COMPANY is found by typing its vehicle no. (e.g. fuel bought for a
 //               colleague driving another person's car). The search matches the
 //               vehicle no. only (spaces / dashes ignored).
@@ -800,6 +801,7 @@ function VehiclePick({ value, onChange, mine, general, others, cards, vById, cla
   const term = q.trim().toLowerCase()
   const key = regKey(q)
   const hit = (v) => !key || regKey(v.reg_no).includes(key)
+  const isLight = (v) => /light/i.test(v.machine_type || '')
   const card = isCard ? cards.find((c) => `card:${c.id}` === value) : null
   const label = card ? `Reload · ${cardLabel(card)}` : value && vById[value] ? vehicleLabel(vById[value]) : '— None —'
   const groups =
@@ -808,7 +810,10 @@ function VehiclePick({ value, onChange, mine, general, others, cards, vById, cla
           ['My car', mine.filter(hit)],
           ['General car', general.filter(hit)],
           // other people's vehicles only when a vehicle no. is typed; then other companies
-          ...(key ? [['Other vehicles', others.filter(hit)]] : [])
+          // this company's light vehicles (Type in Machinery Profile), always listed
+          ['Light vehicle', others.filter((v) => isLight(v) && hit(v))],
+          // any other vehicle / machine of this company when a vehicle no. is typed
+          ...(key ? [['Other vehicles', others.filter((v) => !isLight(v) && hit(v))]] : [])
         ]
       : [['Fleet card', cards.filter((c) => !term || cardLabel(c).toLowerCase().includes(term))]]
   const item = (val, text, on, v) => (
