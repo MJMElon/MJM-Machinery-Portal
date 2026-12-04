@@ -1,4 +1,5 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { CompanyProvider, useCompany } from '../lib/CompanyContext.jsx'
@@ -178,6 +179,8 @@ function CompanySwitcher({ wide = false }) {
   const { user } = useAuth()
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
+  const listRef = useRef(null) // the list floats on top of the page (above the module windows)
+  const [pos, setPos] = useState(null)
   const storageKey = `portal.companyOrder.${user?.id || 'anon'}`
   const [order, setOrder] = useState(() => readOrder(storageKey))
   const [dragId, setDragId] = useState(null)
@@ -185,7 +188,15 @@ function CompanySwitcher({ wide = false }) {
 
   useEffect(() => {
     if (!open) return
-    const close = (e) => ref.current && !ref.current.contains(e.target) && setOpen(false)
+    const close = (e) => ref.current && !ref.current.contains(e.target) && !listRef.current?.contains(e.target) && setOpen(false)
+    // where the button is: the list opens right under it
+    const place = () => {
+      const r = ref.current?.getBoundingClientRect()
+      if (r) setPos({ left: r.left, top: r.bottom + 8, width: Math.min(384, window.innerWidth - r.left - 16) })
+    }
+    place()
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
     // A click inside a module window (an iframe) only blurs this page: close then too.
     const blur = () => setOpen(false)
     document.addEventListener('mousedown', close)
@@ -193,6 +204,8 @@ function CompanySwitcher({ wide = false }) {
     return () => {
       document.removeEventListener('mousedown', close)
       window.removeEventListener('blur', blur)
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
     }
   }, [open])
 
@@ -228,10 +241,12 @@ function CompanySwitcher({ wide = false }) {
           <path d="M6 9l6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </button>
-      {open && (
+      {open && pos && createPortal(
         <div
+          ref={listRef}
           role="listbox"
-          className="absolute left-0 z-30 mt-2 max-h-[70vh] w-96 max-w-[calc(100vw-2.5rem)] overflow-y-auto rounded-2xl border border-slate-200 bg-white py-1.5 shadow-xl shadow-slate-300/40"
+          style={{ position: 'fixed', left: pos.left, top: pos.top, width: pos.width, zIndex: 1000 }}
+          className="max-h-[70vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white py-1.5 shadow-xl shadow-slate-300/40"
         >
           {list.map((c) => (
             <button
@@ -271,7 +286,8 @@ function CompanySwitcher({ wide = false }) {
               {c.id === current.id && <IconCheck width={18} height={18} className="shrink-0 text-brand" />}
             </button>
           ))}
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   )
