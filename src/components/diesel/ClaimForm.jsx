@@ -132,7 +132,8 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
         }))
       : [blankLine(mine)]
   )
-  // Bill to: the companies this person may open in Fuel Manage (one per receipt)
+  // Bill to: the companies this person may open in Fuel Manage (one per receipt), not the claim's own
+  // company (empty = charged to it); a row saved before with its own company keeps it listed
   const { companies } = useCompany()
   const billCos = useMemo(
     () => (companies || []).filter((c) => c.is_active !== false && c.diesel_enabled).sort((a, b) => (a.short_name || a.name).localeCompare(b.short_name || b.name)),
@@ -671,7 +672,7 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
                               aria-label="Bill to company"
                             >
                               <option value="">— Not charged to another company —</option>
-                              {billCos.map((c) => (
+                              {billCos.filter((c) => c.id !== company.id || c.id === l.bill_to_company_id).map((c) => (
                                 <option key={c.id} value={c.id}>
                                   {c.name}
                                   {c.short_name ? ` (${c.short_name})` : ''}
