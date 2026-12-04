@@ -115,6 +115,17 @@ export async function listClaimVehicles(companyId) {
   return [...own, ...(data || []).filter((m) => !have.has(m.id)).map(otherVehicle)]
 }
 
+/**
+ * New fuel claim: vehicles of OTHER companies this person may put on a claim of this company
+ * without searching: their own car (driver in Machinery Profile) and the general cars shared
+ * with this company (migration 20270202). Flagged other_company, with company_name.
+ */
+export async function listSharedVehicles(companyId) {
+  const { data, error } = await supabase.rpc('machinery_claim_shared_vehicles', { p_company: companyId })
+  if (error) return [] // database without the migration: as before
+  return (data || []).map(otherVehicle)
+}
+
 /** Fuel claim search: vehicles of OTHER companies (where I have Fuel Manage access) by vehicle no. */
 export async function findOtherVehicles(companyId, term) {
   const { data, error } = await supabase.rpc('machinery_fuel_find_vehicles', { p_company: companyId, p_term: term })

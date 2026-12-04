@@ -3,7 +3,7 @@ import { useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import PageHeader from '../../components/PageHeader.jsx'
 import { ErrorBox, Loading } from '../../components/diesel/shared.jsx'
 import { ClaimForm } from '../../components/diesel/ClaimForm.jsx'
-import { getClaim, getClaimLines, listClaimCards, listClaimVehicles, useClaimCompanies } from '../../lib/diesel.js'
+import { getClaim, getClaimLines, listClaimCards, listClaimVehicles, listSharedVehicles, useClaimCompanies } from '../../lib/diesel.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { EMBEDDED } from '../../components/Shell.jsx'
@@ -36,9 +36,12 @@ export default function ClaimEdit() {
   useEffect(() => {
     let active = true
     // Fleet cards are optional (older database without them: no reload rows, nothing else changes)
-    Promise.all([listClaimVehicles(co.id), id ? getClaim(id) : null, id ? getClaimLines(id) : [], listClaimCards(co.id).catch(() => [])])
-      .then(([v, c, ls, cs]) => {
+    // + my own car and the shared general cars of other companies (they are picked like the company's own)
+    Promise.all([listClaimVehicles(co.id), id ? getClaim(id) : null, id ? getClaimLines(id) : [], listClaimCards(co.id).catch(() => []), listSharedVehicles(co.id)])
+      .then(([own, c, ls, cs, shared]) => {
         if (!active) return
+        const have = new Set(own.map((x) => x.id))
+        const v = [...own, ...shared.filter((x) => !have.has(x.id))]
         if (id && !c) setError('Claim not found.')
         if (id && c && (c.claimant_id !== user.id || !['pending', 'draft', 'recorded'].includes(c.status))) setError('Only your own pending, draft or recorded claims can be edited.')
         setData({ co, vehicles: v, cards: cs })
