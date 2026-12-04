@@ -358,6 +358,23 @@ export async function removePerms(companyId, userId) {
 }
 
 /** The signed-in user's matrix for a company: { loaded, perms, can(section, action), any(sections) } */
+/**
+ * The modules the CMMS 2 main page shows a person in a company (PortalHome), from their rights
+ * (`perms` = usePerms). Also used by the top bar: a person whose only module is Fuel Manage
+ * goes from the Fuel Manage main page straight back to MJM Intranet.
+ */
+export function portalModules(company, perms, isSuperAdmin) {
+  if (!company) return {}
+  return {
+    cmms: Boolean(company.cmms_enabled && perms.any(['work', 'machines', 'suppliers'])),
+    fuel: Boolean(company.diesel_enabled && perms.any(['claims', 'usage', 'cards', 'report', 'fuel_record', 'topup'])),
+    worker: Boolean((company.diesel_enabled && perms.can('fuel_record', 'add')) || (company.cmms_enabled && perms.can('work', 'add'))),
+    renewal: Boolean(company.cmms_enabled && perms.can('machines', 'view')),
+    // User Access: super admins, and module admins (for their module)
+    userAccess: Boolean(isSuperAdmin || perms.adminModules.length > 0)
+  }
+}
+
 export function usePerms(companyId) {
   const { user, isSuperAdmin } = useAuth()
   // `key`: the company / person / super admin the loaded rights belong to. While

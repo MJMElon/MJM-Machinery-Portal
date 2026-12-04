@@ -38,3 +38,5 @@ export const DIESEL = {
 
 // Where MJM Intranet lives; the portal is one of its icons.
 export const INTRANET_URL = import.meta.env.VITE_INTRANET_URL || 'https://mjmelon.github.io/MJM-Intranet/'
+// Worker CMMS (the phone screens) moved to Mantap → Machinery (repo MJMElon/Mantap).
+export const MANTAP_MACHINERY_URL = 'https://mjmelon.github.io/Mantap/machinery/'

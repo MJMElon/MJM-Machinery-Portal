@@ -1,9 +1,9 @@
 import { Suspense, useEffect } from 'react'
 import { PageErrorBoundary, lazyPage } from './lib/lazyPage.jsx'
-import { Routes, Route, Navigate, Outlet } from 'react-router-dom'
+import { Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from './auth/AuthContext.jsx'
 import DevLogin from './auth/DevLogin.jsx'
-import { INTRANET_URL } from './lib/supabase.js'
+import { INTRANET_URL, MANTAP_MACHINERY_URL } from './lib/supabase.js'
 import { Shell } from './components/Shell.jsx'
 import { Button, Card, Spinner } from './components/ui.jsx'
 import PortalHome from './pages/PortalHome.jsx'
@@ -13,7 +13,6 @@ import DieselLayout from './pages/diesel/DieselLayout.jsx'
 // Pages load when first opened (smaller first download; each module window
 // only fetches what it shows).
 const WorkManage = lazyPage(() => import('./pages/machinery/WorkManage.jsx'))
-const RepairMobile = lazyPage(() => import('./pages/machinery/RepairMobile.jsx'))
 const WorkConsolidated = lazyPage(() => import('./pages/machinery/WorkConsolidated.jsx'))
 const CaseDetail = lazyPage(() => import('./pages/machinery/CaseDetail.jsx'))
 const MachineryProfile = lazyPage(() => import('./pages/machinery/MachineryProfile.jsx'))
@@ -32,15 +31,10 @@ const ClaimView = lazyPage(() => import('./pages/diesel/ClaimView.jsx'))
 const ClaimReview = lazyPage(() => import('./pages/diesel/ClaimReview.jsx'))
 const DieselUsage = lazyPage(() => import('./pages/diesel/DieselUsage.jsx'))
 const FuelRecords = lazyPage(() => import('./pages/diesel/FuelRecords.jsx'))
-const FuelRecordMobile = lazyPage(() => import('./pages/diesel/FuelRecordMobile.jsx'))
 const FleetCardManage = lazyPage(() => import('./pages/diesel/FleetCardManage.jsx'))
 const DieselSubsidy = lazyPage(() => import('./pages/diesel/DieselSubsidy.jsx'))
 const FleetCardPage = lazyPage(() => import('./pages/diesel/FleetCardPage.jsx'))
 const DieselUsers = lazyPage(() => import('./pages/diesel/DieselUsers.jsx'))
-const WorkerFuel = lazyPage(() => import('./pages/worker/WorkerApp.jsx').then((m) => ({ default: m.WorkerFuel })))
-const WorkerHome = lazyPage(() => import('./pages/worker/WorkerApp.jsx').then((m) => ({ default: m.WorkerHome })))
-const WorkerService = lazyPage(() => import('./pages/worker/WorkerApp.jsx').then((m) => ({ default: m.WorkerService })))
-const WorkerShell = lazyPage(() => import('./pages/worker/WorkerApp.jsx').then((m) => ({ default: m.WorkerShell })))
 
 export default function App() {
   const { ready, user } = useAuth()
@@ -51,18 +45,10 @@ export default function App() {
     <PageErrorBoundary>
     <Suspense fallback={<FullSpinner />}>
     <Routes>
+      {/* Worker CMMS (phone screens) moved to Mantap → Machinery */}
+      <Route path="/app/*" element={<ToMantap />} />
       {import.meta.env.DEV && <Route path="/login" element={user ? <Navigate to="/" replace /> : <DevLogin />} />}
       <Route element={<RequirePortalAdmin />}>
-        {/* Worker CMMS for site workers: its own shell and two modules, apart from the office pages. */}
-        <Route path="/app" element={<WorkerShell />}>
-          <Route index element={<WorkerHome />} />
-          <Route path="fuel" element={<WorkerFuel />}>
-            <Route index element={<FuelRecordMobile />} />
-          </Route>
-          <Route path="service" element={<WorkerService />} />
-          <Route path="repair/:kind" element={<RepairMobile />} />
-          <Route path="*" element={<Navigate to="/app" replace />} />
-        </Route>
         <Route element={<Shell />}>
           <Route path="/" element={<PortalHome />} />
           <Route path="/settings" element={<CompanySettings />} />
@@ -74,7 +60,7 @@ export default function App() {
             <Route index element={<CmmsHome />} />
             <Route path="work" element={<WorkManage />} />
             <Route path="work/all" element={<WorkConsolidated />} />
-            <Route path="work/mobile" element={<Navigate to="/app/service" replace />} />
+            <Route path="work/mobile" element={<ToMantap to="/app/service" />} />
             <Route path="work/case/:id" element={<CaseDetail />} />
             <Route path="machines" element={<MachineryProfile />} />
             <Route path="machines/new" element={<MachinePage key="new" mode="new" />} />
@@ -93,7 +79,7 @@ export default function App() {
             <Route path="claims/:id/edit" element={<ClaimEdit />} />
             <Route path="usage" element={<DieselUsage />} />
             <Route path="records" element={<FuelRecords />} />
-            <Route path="records/mobile" element={<Navigate to="/app/fuel" replace />} />
+            <Route path="records/mobile" element={<ToMantap to="/app/fuel" />} />
             <Route path="cards" element={<FleetCardManage />} />
             <Route path="cards/subsidy" element={<DieselSubsidy />} />
             <Route path="cards/topup" element={<Navigate to="/diesel/claims/review?tab=pending" replace />} />
@@ -182,4 +168,15 @@ function FullSpinner({ label }) {
       {label && <p className="text-sm text-slate-500">{label}</p>}
     </div>
   )
+}
+
+// The Worker CMMS phone screens now live in Mantap (repo MJMElon/Mantap,
+// Mantap → Machinery). Old links and bookmarks to #/app… are sent there.
+function ToMantap({ to }) {
+  const { pathname } = useLocation()
+  const target = MANTAP_MACHINERY_URL + '#' + (to || pathname)
+  useEffect(() => {
+    window.location.replace(target)
+  }, [target])
+  return <FullSpinner label="Opening Mantap…" />
 }

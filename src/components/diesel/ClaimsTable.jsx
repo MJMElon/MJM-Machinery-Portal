@@ -47,6 +47,7 @@ export function ClaimsTable({
   onComplete, // (claim) a top-up whose reload receipt is right: finished (Paid) with no further window
   onSendBack, // (claim) a top-up claim whose reload receipt is not right
   onPrintTopup, // (claim) print the approved top-up request
+  onPrint, // (claim) print a cash claim (the claim form with its receipts)
   topupOf = () => null, // the top-up request of a claim ({ decided_by, decided_at })
   onRefresh,
   search = '',
@@ -275,6 +276,13 @@ export function ClaimsTable({
           {!topup && c.topup_request_id && onPrintTopup && (
             <Tip label="Print the top-up request">
               <button type="button" disabled={busy} onClick={() => onPrintTopup(c)} className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-brand" aria-label="Print the top-up request">
+                <IconPrint width={18} height={18} />
+              </button>
+            </Tip>
+          )}
+          {!topup && !c.topup_request_id && onPrint && (
+            <Tip label="Print claim">
+              <button type="button" disabled={busy} onClick={() => onPrint(c)} className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-brand disabled:opacity-50" aria-label={`Print claim ${claimNo(c, 0)}`}>
                 <IconPrint width={18} height={18} />
               </button>
             </Tip>

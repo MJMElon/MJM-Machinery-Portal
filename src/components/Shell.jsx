@@ -3,6 +3,7 @@ import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { CompanyProvider, useCompany } from '../lib/CompanyContext.jsx'
 import { INTRANET_URL } from '../lib/supabase.js'
+import { portalModules, usePerms } from '../lib/perms.js'
 import { IconCheck, IconLogout } from './icons.jsx'
 import BackButton from './BackButton.jsx'
 import { WindowsProvider } from './Windows.jsx'
@@ -100,12 +101,19 @@ function intranetUrl(company) {
 const MODULE_ROOTS = ['/cmms', '/diesel', '/settings', '/renewal']
 
 function TopBar({ title, gutter }) {
-  const { user, logout } = useAuth()
+  const { user, logout, isSuperAdmin } = useAuth()
   const { current } = useCompany()
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const home = !title
   const moduleRoot = MODULE_ROOTS.includes(pathname.replace(/\/$/, ''))
+  // A person whose ONLY module is Fuel Manage (e.g. a driver who just makes fuel claims): the
+  // Fuel Manage main page is their main page, so its back button leaves for MJM Intranet
+  // instead of stopping on the CMMS 2 main page (which would show them that one icon).
+  const perms = usePerms(current?.id)
+  const mods = perms.loaded ? portalModules(current, perms, isSuperAdmin) : {}
+  const fuelOnly = Boolean(mods.fuel) && !mods.cmms && !mods.worker && !mods.renewal && !mods.userAccess
+  const toIntranet = home || (fuelOnly && pathname.replace(/\/$/, '') === '/diesel')
   return (
     <header className="pt-safe sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur print:hidden">
       <div
@@ -113,7 +121,7 @@ function TopBar({ title, gutter }) {
       >
         {/* Left: back to the Intranet (every page, so it is still there when a module window is expanded) + the company switcher */}
         <div className="flex min-w-0 items-center gap-3">
-          {home ? (
+          {toIntranet ? (
             <BackButton href={intranetUrl(current)} label="Back to MJM Intranet" top />
           ) : moduleRoot ? (
             <BackButton to="/" label="Back to CMMS main page" />
