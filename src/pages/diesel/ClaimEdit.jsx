@@ -3,18 +3,19 @@ import { useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import PageHeader from '../../components/PageHeader.jsx'
 import { ErrorBox, Loading } from '../../components/diesel/shared.jsx'
 import { ClaimForm } from '../../components/diesel/ClaimForm.jsx'
-import { getClaim, getClaimLines, listClaimCards, listClaimVehicles, listSharedVehicles, useClaimCompanies } from '../../lib/diesel.js'
+import { getClaim, getClaimLines, listClaimCards, listClaimVehicles, listSharedVehicles, myCardFillMonths, useClaimCompanies } from '../../lib/diesel.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { EMBEDDED } from '../../components/Shell.jsx'
 import { claimNo } from './DieselClaims.jsx'
 
 // New claim (/diesel/claims/new) and edit claim (/diesel/claims/:id/edit) pages.
-// A NEW claim can be made under another company the person may claim in (the Company box of the
-// form): a back-dated receipt belongs to the company whose vehicle / fleet card was used then,
-// which may not be the company the person works in today. The form stays open while the other
-// company's vehicles and fleet cards are loaded; after saving, CMMS 2 switches to that company
-// so the claim is in the list the person lands on.
+// A claim is made under the company the person is working in (top bar) and shows only there.
+// One exception, for back-dated fleet card receipts: a person moved to another company's fleet
+// card (e.g. MJ's card until November, ESM's now) may make a NEW claim under a company whose
+// fleet card they filled up with before (Fuel Records). Only those companies are in the
+// Company box. The form stays open while that company's vehicles and fleet cards are loaded;
+// after saving, CMMS 2 switches to that company so the claim is in the list the person lands on.
 export default function ClaimEdit() {
   const { company } = useOutletContext()
   const { user } = useAuth()
@@ -22,6 +23,16 @@ export default function ClaimEdit() {
   const navigate = useNavigate()
   const { companies, select } = useCompany()
   const claimCos = useClaimCompanies(companies)
+  // companies whose fleet card I filled up with before (Fuel Records): a back-dated claim may go there
+  const [pastCos, setPastCos] = useState(null)
+  useEffect(() => {
+    let live = true
+    if (!id) myCardFillMonths().then((rows) => live && setPastCos(new Set((rows || []).map((r) => r.company_id))))
+    return () => {
+      live = false
+    }
+  }, [id, user.id])
+  const coOptions = id || !pastCos ? [] : claimCos.filter((c) => c.id === company.id || pastCos.has(c.id))
   // the company of the claim, with its vehicles and fleet cards (loaded together)
   const [data, setData] = useState(null) // { co, vehicles, cards }
   const [wantCo, setWantCo] = useState(null) // company id picked in the form (new claims)
@@ -80,7 +91,7 @@ export default function ClaimEdit() {
       ) : error && id ? null : (
         <ClaimForm
           company={data.co}
-          companyOptions={id ? [] : claimCos}
+          companyOptions={coOptions}
           onCompany={(coId) => {
             setError('')
             setWantCo(coId)

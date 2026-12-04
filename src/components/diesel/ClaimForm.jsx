@@ -9,7 +9,6 @@ import {
   cardLabel,
   compressReceipt,
   createClaimWithLines,
-  findOtherVehicles,
   getTopup,
   myCardFillMonths,
   myFleetCardsAll,
@@ -521,7 +520,7 @@ export function ClaimForm({ company, companyOptions = [], onCompany, switching =
             <F label="Created date">
               <input type="date" required max={today()} value={submittedOn} onChange={(e) => setSubmittedOn(e.target.value)} className={inputCls} />
             </F>
-            <F label="Company" hint={canSwitch && companyOptions.length > 1 ? 'The company this claim is made under' : undefined}>
+            <F label="Company" hint={canSwitch && companyOptions.length > 1 ? 'Another company only for a back-dated receipt on its fleet card' : undefined}>
               {canSwitch && companyOptions.length > 1 ? (
                 <select value={company.id} disabled={switching || busy} onChange={(e) => onCompany(e.target.value)} className={inputCls} title="The company this claim is made under">
                   {/* the page's company is always listed, also when the check has not come back yet */}
@@ -602,7 +601,6 @@ export function ClaimForm({ company, companyOptions = [], onCompany, switching =
                       <VehiclePick
                         value={vehicleValue(l)}
                         onChange={(v, picked) => setVehicle(l, v, picked)}
-                        companyId={company.id}
                         mine={usable.filter(drives)}
                         general={usable.filter((v) => !drives(v) && v.general_use)}
                         others={others}
@@ -777,17 +775,17 @@ export function ClaimForm({ company, companyOptions = [], onCompany, switching =
 }
 
 // Ref No. of a receipt, two tabs:
-//   Vehicle     my own vehicles and the general-use cars of this company; anyone
-//               else's vehicle is found by typing its vehicle no. (e.g. fuel bought
-//               for a colleague driving another person's car), also vehicles of the
-//               other companies where I have Fuel Manage access. The search matches
-//               the vehicle no. only (spaces / dashes ignored).
+//   Vehicle     my own vehicles (of any company: my car can belong to another company
+//               than my fleet card) and the general-use cars of this company (and those
+//               of other companies shared with it); anyone else's vehicle OF THIS
+//               COMPANY is found by typing its vehicle no. (e.g. fuel bought for a
+//               colleague driving another person's car). The search matches the
+//               vehicle no. only (spaces / dashes ignored).
 //   Fleet card  the fleet cards, to reload one
-function VehiclePick({ value, onChange, mine, general, others, cards, vById, companyId, className }) {
+function VehiclePick({ value, onChange, mine, general, others, cards, vById, className }) {
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState('vehicle')
   const [q, setQ] = useState('')
-  const [remote, setRemote] = useState({ key: '', list: [] }) // other companies' vehicles found for this vehicle no.
   const [pos, setPos] = useState(null)
   const btn = useRef(null)
   const box = useRef(null)
@@ -824,26 +822,6 @@ function VehiclePick({ value, onChange, mine, general, others, cards, vById, com
   const term = q.trim().toLowerCase()
   const key = regKey(q)
   const hit = (v) => !key || regKey(v.reg_no).includes(key)
-  // Other companies: asked from the database a moment after typing stops (2+ characters)
-  const searchOther = open && tab === 'vehicle' && key.length >= 2 && Boolean(companyId)
-  useEffect(() => {
-    if (!searchOther) return
-    let live = true
-    const t = setTimeout(() => findOtherVehicles(companyId, key).then((list) => live && setRemote({ key, list })), 250)
-    return () => {
-      live = false
-      clearTimeout(t)
-    }
-  }, [searchOther, companyId, key])
-  const localIds = new Set([...mine, ...general, ...others].map((v) => v.id))
-  const otherCos = []
-  for (const v of searchOther && remote.key === key ? remote.list : []) {
-    if (localIds.has(v.id)) continue
-    const title = `Other company · ${v.company_name || ''}`
-    const g = otherCos.find((x) => x[0] === title)
-    if (g) g[1].push(v)
-    else otherCos.push([title, [v]])
-  }
   const card = isCard ? cards.find((c) => `card:${c.id}` === value) : null
   const label = card ? `Reload · ${cardLabel(card)}` : value && vById[value] ? vehicleLabel(vById[value]) : '— None —'
   const groups =
@@ -852,7 +830,7 @@ function VehiclePick({ value, onChange, mine, general, others, cards, vById, com
           ['My car', mine.filter(hit)],
           ['General car', general.filter(hit)],
           // other people's vehicles only when a vehicle no. is typed; then other companies
-          ...(key ? [['Other vehicles', others.filter(hit)], ...otherCos] : [])
+          ...(key ? [['Other vehicles', others.filter(hit)]] : [])
         ]
       : [['Fleet card', cards.filter((c) => !term || cardLabel(c).toLowerCase().includes(term))]]
   const item = (val, text, on, v) => (
@@ -901,8 +879,7 @@ function VehiclePick({ value, onChange, mine, general, others, cards, vById, com
                 </div>
               ) : null
             )}
-            {searchOther && remote.key !== key && <p className="px-2.5 py-2 text-xs text-slate-400">Searching other companies…</p>}
-            {nothing && !(searchOther && remote.key !== key) && <p className="px-2.5 py-3 text-sm text-slate-400">{tab === 'vehicle' ? 'No vehicle found.' : 'No fleet card found.'}</p>}
+            {nothing && <p className="px-2.5 py-3 text-sm text-slate-400">{tab === 'vehicle' ? 'No vehicle found.' : 'No fleet card found.'}</p>}
           </div>
         </div>
       )}
