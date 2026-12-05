@@ -88,7 +88,7 @@ export default function MachineryProfile() {
     const inLoc = inLoc0.filter((m) => Object.entries(colF).every(([k, vals]) => !vals.length || vals.includes(colValue(m, k))))
     if (!t) return inLoc
     return inLoc.filter((m) =>
-      [machineNo(m), m.name, m.reg_no, m.machine_type, m.brand, m.model, m.acc_code, locationName.get(m.location_id), ...drivers(m)].some((v) =>
+      [machineNo(m), m.name, m.nickname, m.reg_no, m.machine_type, m.brand, m.model, m.acc_code, locationName.get(m.location_id), ...drivers(m)].some((v) =>
         String(v || '').toLowerCase().includes(t)
       )
     )
@@ -235,6 +235,7 @@ export default function MachineryProfile() {
                           {m.name}
                         </Link>
                         {m.reg_no && m.reg_no.trim().toUpperCase() !== m.name.trim().toUpperCase() && <span className="block text-xs text-slate-500">{m.reg_no}</span>}
+                        {m.nickname && m.nickname.trim() && <span className="block text-xs text-slate-500">“{m.nickname.trim()}”</span>}
                       </td>
                       {hasLocations && <td className="px-3 py-3 text-slate-700">{locationName.get(m.location_id) || '—'}</td>}
                       <td className="px-3 py-3 text-slate-700">
