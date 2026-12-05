@@ -33,7 +33,6 @@ import { day, money } from '../../lib/format.js'
 // /cmms/machines/new and /cmms/machines/:id/edit edit; /cmms/machines/:id views.
 const EMPTY = {
   name: '',
-  nickname: '',
   machine_type: '',
   brand: '',
   model: '',
@@ -196,8 +195,6 @@ export default function MachinePage({ mode }) {
       row.hq_vehicle = Boolean(form.hq_vehicle)
       // Daily status update in Mantap (estate phones); sent once the database has the column (migration 20270204)
       if (machine ? 'daily_status' in machine : form.daily_status) row.daily_status = Boolean(form.daily_status)
-      // Nickname shown in Mantap; sent once the database has the column (migration 20270206)
-      if (machine ? 'nickname' in machine : form.nickname?.trim()) row.nickname = form.nickname?.trim() || null
       row.driver_ids = form.driver_ids
       row.photos = form.photos
       for (const k of SERVICE_FIELDS) if (machine ? !(k in machine) : row[k] == null) delete row[k]
@@ -298,9 +295,6 @@ export default function MachinePage({ mode }) {
           <div>
             <Row ro label="Machine no." value={mode === 'new' ? 'Given on save' : machineNo(machine)} />
             <Row ro={ro} label="Code / name" required value={form.name} onChange={set('name')} placeholder="e.g. VNL1234 or EX-03" />
-            {(!machine || 'nickname' in machine) && (
-              <Row ro={ro} label="Nickname" value={form.nickname || ''} onChange={set('nickname')} placeholder="Name shown in Mantap, e.g. Hilux Pak Ali" />
-            )}
             <Row ro={ro} label="Car plate no." value={form.reg_no} onChange={set('reg_no')} placeholder="e.g. QM 1275 J (blank if none)" />
             <Row ro={ro} label="Type" value={form.machine_type} onChange={set('machine_type')} list="machine-types" placeholder="Light vehicle, Lorry, Excavator…" />
             <Row ro={ro} label="Brand" value={form.brand} onChange={set('brand')} placeholder="Toyota" />
