@@ -70,6 +70,7 @@ const EMPTY = {
   general_use: false,
   general_company_ids: [],
   hq_vehicle: false,
+  daily_status: false,
   driver_ids: []
 }
 const NUMBER_FIELDS = ['market_value', 'ideal_fuel_consumption', 'possible_working_units', 'year_made', 'purchase_price', 'tank_capacity_l', 'service_interval', 'last_service_smu']
@@ -192,6 +193,8 @@ export default function MachinePage({ mode }) {
       // the other companies whose fuel claims may also use this general car (database with migration 20270202)
       if (machine ? 'general_company_ids' in machine : form.general_company_ids.length) row.general_company_ids = row.general_use ? form.general_company_ids : []
       row.hq_vehicle = Boolean(form.hq_vehicle)
+      // Daily status update in Mantap (estate phones); sent once the database has the column (migration 20270204)
+      if (machine ? 'daily_status' in machine : form.daily_status) row.daily_status = Boolean(form.daily_status)
       row.driver_ids = form.driver_ids
       row.photos = form.photos
       for (const k of SERVICE_FIELDS) if (machine ? !(k in machine) : row[k] == null) delete row[k]
@@ -306,6 +309,15 @@ export default function MachinePage({ mode }) {
                 onChange={set('location_id')}
                 options={[['', '— Not set —'], ...locations.map((l) => [l.id, l.name])]}
                 show={locations.find((l) => l.id === form.location_id)?.name || ''}
+              />
+            )}
+            {(!machine || 'daily_status' in machine) && (
+              <Tick
+                label="Daily status update (Mantap)"
+                checked={form.daily_status}
+                onChange={set('daily_status')}
+                ro={ro}
+                hint="Ticked: the estate reports this machine's status every day in Mantap (Daily update → Machinery breakdown)"
               />
             )}
             <Row ro={ro} label="Serial no." value={form.serial_no} onChange={set('serial_no')} />

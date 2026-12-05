@@ -241,6 +241,7 @@ export default function MachineryProfile() {
                         {m.machine_type || '—'}
                         {m.hq_vehicle && <Badge color="violet" className="ml-1.5">HQ</Badge>}
                         {m.general_use && <Badge color="blue" className="ml-1.5">General-use car</Badge>}
+                        {m.daily_status && <Badge color="amber" className="ml-1.5">Daily update</Badge>}
                       </td>
                       <td className="px-3 py-3 text-slate-700">{m.brand || '—'}</td>
                       <td className="px-3 py-3 text-slate-700">{m.model || '—'}</td>
