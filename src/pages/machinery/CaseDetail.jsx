@@ -262,7 +262,7 @@ export default function CaseDetail() {
           <Card className="p-5">
             <SectionTitle>Photos ({photos.length})</SectionTitle>
             {photos.length === 0 ? (
-              <p className="text-sm text-slate-400">No photos yet. Staff can send photos with “#{c.case_no}”.</p>
+              <p className="text-sm text-slate-400">No photos yet. Staff can send photos with “#{head.case_no}”.</p>
             ) : (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
                 {photos.map((m) => (
@@ -377,8 +377,8 @@ export default function CaseDetail() {
               <Row label="Messages" value={String(c.messages.length)} />
             </dl>
             <p className="mt-4 rounded-xl bg-brand-light/60 p-3 text-xs leading-relaxed text-slate-600">
-              To add to this case from WhatsApp, reply to the “Case #{c.case_no} created” message, or write{' '}
-              <span className="font-semibold text-brand">#{c.case_no}</span> in the text or photo caption.
+              To add to this case from WhatsApp, reply to the “Case #{head.case_no} created” message, or write{' '}
+              <span className="font-semibold text-brand">#{head.case_no}</span> in the text or photo caption.
             </p>
           </Card>
         </div>

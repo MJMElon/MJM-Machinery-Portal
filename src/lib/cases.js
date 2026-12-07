@@ -8,7 +8,8 @@ const MESSAGE_COLUMNS =
 // '*' keeps older databases working (columns added by later migrations are optional).
 const CASE_COLUMNS = `*, messages:machinery_whatsapp_messages(${MESSAGE_COLUMNS})`
 
-export const caseNo = (c) => `#${c.case_no}`
+// A request's record has no number of its own (it shows its request's).
+export const caseNo = (c) => (c?.case_no == null ? "#–" : `#${c.case_no}`)
 
 // ---- case types (worker app + WhatsApp) -----------------------------------------
 export const CASE_TYPES = {
