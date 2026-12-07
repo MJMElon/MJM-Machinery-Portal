@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, Select, Spinner, TextArea } from './ui.jsx'
 import { IconChat, IconCheckCircle, IconExternal, IconImage } from './icons.jsx'
-import { caseNo, casePhotos } from '../lib/cases.js'
-import { addCaseNote, closeCase, listCaseActions, sendToSupplier } from '../lib/cmms.js'
+import { caseNo, casePhotos, fromApp, isRequest } from '../lib/cases.js'
+import { addCaseNote, addCaseUpdate, closeCase, listCaseActions, sendToSupplier, setCaseUrgent } from '../lib/cmms.js'
 import { formatSender, formatTime, signPaths } from '../lib/whatsapp.js'
 
 const digits = (s) => String(s ?? '').replace(/\D/g, '')
@@ -10,7 +10,8 @@ const digits = (s) => String(s ?? '').replace(/\D/g, '')
 // The work on one case, top to bottom:
 //   1. Open case   – what was reported (machine, problem, photos, who/when)
 //   2. Action      – a running conversation: official WhatsApp messages to the
-//                    supplier and internal notes
+//                    supplier, internal notes, and updates for the worker (shown
+//                    on their request in Worker CMMS)
 //   3. Close case  – milestones with date and time, closing remark, Close case
 export function CaseWorkflowModal({ c, machines, suppliers, access, onClose, onChanged }) {
   const [actions, setActions] = useState([])
@@ -60,8 +61,9 @@ export function CaseWorkflowModal({ c, machines, suppliers, access, onClose, onC
     [suppliers] // eslint-disable-line react-hooks/exhaustive-deps
   )
   const supplier = suppliers.find((s) => s.id === supplierId)
-  const thread = actions.filter((a) => a.kind === 'sent' || a.kind === 'note')
-  const milestones = actions.filter((a) => a.kind !== 'note')
+  const thread = actions.filter((a) => a.kind === 'sent' || a.kind === 'note' || a.kind === 'update')
+  const milestones = actions.filter((a) => a.kind !== 'note' && a.kind !== 'update')
+  const toWorker = fromApp(c) && isRequest(c) // the worker who sent it sees updates in Worker CMMS
   const solved = c.status === 'solved'
 
   async function run(fn) {
@@ -107,8 +109,14 @@ export function CaseWorkflowModal({ c, machines, suppliers, access, onClose, onC
             </p>
             <p className="text-sm text-slate-500">
               {solved ? 'Closed' : 'Open'} · work on this case from report to close
+              {c.urgent && <span className="ml-2 rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">Urgent</span>}
             </p>
           </div>
+          {access.can_edit && !solved && isRequest(c) && (
+            <Button size="sm" variant="secondary" disabled={busy} onClick={() => run(() => setCaseUrgent(c.id, !c.urgent))}>
+              {c.urgent ? 'Not urgent' : 'Mark urgent'}
+            </Button>
+          )}
           <button
             onClick={onClose}
             className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
@@ -202,7 +210,7 @@ export function CaseWorkflowModal({ c, machines, suppliers, access, onClose, onC
                   rows={3}
                   value={text}
                   onChange={(e) => setText(e.target.value)}
-                  placeholder="Write the job for the supplier, or a note for the team…"
+                  placeholder={toWorker ? 'Write the job for the supplier, an update for the worker (e.g. “The mechanic comes on Monday”), or a note for the team…' : 'Write the job for the supplier, or a note for the team…'}
                 />
                 <div className="flex flex-wrap items-center justify-end gap-2">
                   {failed && (
@@ -223,6 +231,17 @@ export function CaseWorkflowModal({ c, machines, suppliers, access, onClose, onC
                   >
                     Save as note
                   </Button>
+                  {toWorker && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={busy || !text.trim()}
+                      title="The worker sees this on their request in Worker CMMS"
+                      onClick={async () => (await run(() => addCaseUpdate(c.id, text.trim()))) && setText('')}
+                    >
+                      Send update to worker
+                    </Button>
+                  )}
                   <Button size="sm" disabled={busy || !text.trim() || !supplierId || !supplier?.phone} onClick={send}>
                     {busy ? 'Sending…' : 'Send to supplier'}
                   </Button>
@@ -329,6 +348,16 @@ function Section({ n, title, tone, children }) {
 }
 
 function Bubble({ a }) {
+  if (a.kind === 'update') {
+    return (
+      <div className="max-w-[85%] rounded-2xl rounded-tl-md bg-amber-50 px-3.5 py-2 text-sm ring-1 ring-amber-200">
+        <p className="mb-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-700">
+          Update to worker · {a.created_by_email || '—'} · {formatTime(a.created_at)}
+        </p>
+        <p className="whitespace-pre-wrap text-slate-800">{a.body}</p>
+      </div>
+    )
+  }
   if (a.kind === 'note') {
     return (
       <div className="max-w-[85%] rounded-2xl rounded-tl-md bg-white px-3.5 py-2 text-sm ring-1 ring-slate-200">

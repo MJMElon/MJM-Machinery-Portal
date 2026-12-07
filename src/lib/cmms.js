@@ -174,6 +174,25 @@ export async function approveCase(id) {
   if (error) throw ['PGRST202', '42883'].includes(error.code) ? new Error(REPAIR_SQL) : friendly(error)
 }
 
+/** Cost of a case (RM, may be empty), also once it is solved. */
+export async function setCaseCost(id, cost) {
+  const { error } = await supabase.rpc('machinery_set_case_cost', { p_id: id, p_cost: cost ?? null })
+  if (error) throw ['PGRST202', '42883'].includes(error.code) ? new Error(ROUND2_SQL) : friendly(error)
+}
+
+/** The office marks a case urgent or not. */
+export async function setCaseUrgent(id, urgent) {
+  const { error } = await supabase.rpc('machinery_set_case_urgent', { p_id: id, p_urgent: urgent })
+  if (error) throw ['PGRST202', '42883'].includes(error.code) ? new Error(ROUND2_SQL) : friendly(error)
+}
+
+/** An update from HQ that the worker sees on their request (Worker CMMS). */
+export async function addCaseUpdate(caseId, body) {
+  const { error } = await supabase.rpc('machinery_add_case_update', { p_case: caseId, p_body: body })
+  if (error) throw ['PGRST202', '42883'].includes(error.code) ? new Error(ROUND2_SQL) : friendly(error)
+}
+const ROUND2_SQL = 'Run supabase/migrations/20270206120000_work_manage_round2.sql in the Supabase SQL Editor first.'
+
 /** Solve a case with its cost (RM, may be empty) and an optional remark. */
 export async function solveCase(id, cost, remark) {
   const { error } = await supabase.rpc('machinery_solve_case', { p_id: id, p_cost: cost ?? null, p_remark: remark || null })

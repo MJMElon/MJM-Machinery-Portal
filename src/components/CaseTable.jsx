@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { IconImage, IconPencil, IconPushpin, IconTrash, IconUndo } from './icons.jsx'
+import { IconChat, IconImage, IconPencil, IconPushpin, IconTrash, IconUndo } from './icons.jsx'
 import { Badge } from './ui.jsx'
 import { CASE_TYPES, caseNo, casePhotos, caseStage, caseSummary, caseType, fromApp, isStopped, serviceGap } from '../lib/cases.js'
 import { formatSender, formatTime } from '../lib/whatsapp.js'
@@ -9,7 +9,7 @@ export const caseLink = (id) => `/cmms/work/case/${id}`
 
 // Laptop: one row per case in columns. Smaller screens: the same row stacks.
 const COLS =
-  'lg:grid lg:grid-cols-[52px_92px_minmax(96px,150px)_minmax(150px,1fr)_minmax(96px,130px)_minmax(96px,130px)_78px_minmax(96px,120px)_minmax(150px,176px)] lg:items-center'
+  'lg:grid lg:grid-cols-[52px_92px_minmax(96px,150px)_minmax(150px,1fr)_minmax(96px,130px)_minmax(96px,130px)_78px_minmax(96px,120px)_minmax(170px,210px)] lg:items-center'
 
 export function CaseTableHeader() {
   return (
@@ -47,7 +47,7 @@ const NEXT = {
  * runs the case's next step (approve / send / solve / cost); `onSupplier`
  * opens the supplier choice.
  */
-export function CaseTableRow({ c, urls, machine, supplierName, access = {}, busy, onNext, onReopen, onEdit, onDelete, onPin, onSupplier }) {
+export function CaseTableRow({ c, urls, machine, supplierName, access = {}, busy, urgent, onNext, onReopen, onCost, onWork, onEdit, onDelete, onPin, onSupplier }) {
   const navigate = useNavigate()
   const held = useRef(false) // a long press just happened: don't open the case
   const photos = casePhotos(c)
@@ -91,6 +91,7 @@ export function CaseTableRow({ c, urls, machine, supplierName, access = {}, busy
         <span className="lg:hidden">
           <Badge color={type.color}>{type.label}</Badge>
         </span>
+        {urgent && <span className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white lg:mt-1 lg:inline-block">Urgent</span>}
       </span>
       <span className="hidden lg:block">
         <Badge color={type.color} className="whitespace-normal text-center leading-tight">
@@ -158,9 +159,23 @@ export function CaseTableRow({ c, urls, machine, supplierName, access = {}, busy
       {/* Action: the next step as a button, then edit / delete */}
       <span className="mt-2 flex items-center justify-end gap-0.5 lg:mt-0">
         {solved ? (
-          <IconButton title={access.can_solve ? 'Reopen case' : 'No solve access'} disabled={!access.can_solve || busy} onClick={stop(onReopen)} tone="green">
-            <IconUndo width={17} height={17} />
-          </IconButton>
+          <>
+            {onCost && (
+              <button
+                disabled={!(access.can_solve || access.can_edit) || busy}
+                title={access.can_solve || access.can_edit ? 'Cost of this case' : 'No access'}
+                onClick={stop(onCost)}
+                className="mr-1 min-h-9 flex-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-[13px] font-semibold leading-tight text-slate-800 transition hover:border-brand hover:text-brand disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {c.cost == null ? 'Add cost' : 'Edit cost'}
+              </button>
+            )}
+            {onReopen && (
+              <IconButton title={access.can_solve ? 'Reopen case' : 'No solve access'} disabled={!access.can_solve || busy} onClick={stop(onReopen)} tone="green">
+                <IconUndo width={17} height={17} />
+              </IconButton>
+            )}
+          </>
         ) : (
           next && (
             <button
@@ -174,6 +189,11 @@ export function CaseTableRow({ c, urls, machine, supplierName, access = {}, busy
               {next.label}
             </button>
           )
+        )}
+        {onWork && !solved && (
+          <IconButton title="Work on the case: supplier, notes, update to the worker" disabled={busy} onClick={stop(onWork)}>
+            <IconChat width={16} height={16} />
+          </IconButton>
         )}
         <IconButton title={access.can_edit ? 'Edit case' : 'No edit access'} disabled={!access.can_edit || busy} onClick={stop(onEdit)}>
           <IconPencil width={16} height={16} />

@@ -88,6 +88,21 @@ export function caseStage(c, machine) {
   return { label: d ? `Pending · ${d} day${d === 1 ? '' : 's'}` : 'Pending', color: 'amber', action: 'send', waiting: true }
 }
 
+/** Corrective (repair) or preventive (service) maintenance. */
+export const maintenanceKind = (c) => (['service_request', 'service_done'].includes(caseType(c)) ? 'preventive' : 'corrective')
+/** A request (still to be done) or a record of work done. */
+export const isRequest = (c) => ['repair_request', 'service_request'].includes(caseType(c))
+
+/**
+ * Urgent: a pending repair request marked urgent (worker's Urgent button or the
+ * office), or a pending service request that is late (over 50 hr / 500 km).
+ */
+export function isUrgent(c, machine) {
+  if (c.status !== 'pending') return false
+  if (c.urgent) return true
+  return caseType(c) === 'service_request' && Boolean(serviceGap(c, machine)?.late)
+}
+
 /** Is the machine of this pending case standing still (breakdown)? */
 export const isStopped = (c) => c.status === 'pending' && Boolean(c.machine_stopped) && !c.fixed_on
 

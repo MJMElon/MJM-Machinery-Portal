@@ -8,25 +8,42 @@ import { UNASSIGNED, useCases } from '../../lib/useCases.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { CaseEditModal } from '../../components/CaseEditModal.jsx'
-import { CASE_TYPES, caseNo, caseStage, caseSummary, caseType, fromApp, isStopped, serviceGap } from '../../lib/cases.js'
-import { approveCase, closeCase, deleteCase, listMachines, listSuppliers, sendToSupplier, setCasePinned, solveCase, useCmmsAccess } from '../../lib/cmms.js'
+import { CASE_TYPES, caseNo, caseStage, caseSummary, caseType, fromApp, isRequest, isStopped, isUrgent, maintenanceKind, serviceGap } from '../../lib/cases.js'
+import { approveCase, closeCase, deleteCase, listMachines, listSuppliers, sendToSupplier, setCaseCost, setCasePinned, solveCase, useCmmsAccess } from '../../lib/cmms.js'
 import { CaseWorkflowModal } from '../../components/CaseWorkflowModal.jsx'
 import { downloadCsv, money } from '../../lib/format.js'
 
 const TABS = [
+  { key: 'all', label: 'All case' },
   { key: 'pending', label: 'Pending case' },
   { key: 'solved', label: 'Solved case' }
 ]
-const TYPE_CHIPS = [['', 'All types'], ...Object.entries(CASE_TYPES).map(([k, v]) => [k, v.label])]
+// The type chips of each tab. Pending = requests from Worker CMMS / WhatsApp;
+// Solved = work done (in house records, and requests once done). A chip of
+// Pending / Solved stands for its kind: repair = corrective, service = preventive.
+const TYPE_CHIPS = {
+  all: [['', 'All types'], ...Object.entries(CASE_TYPES).map(([k, v]) => [k, v.label])],
+  pending: [['', 'All pending'], ['corrective', 'Repair request'], ['preventive', 'Service request']],
+  solved: [['', 'All solved'], ['corrective', 'Repair done'], ['preventive', 'Service done']]
+}
+const FILTER = 'h-9 rounded-full border border-slate-300 bg-white px-3 text-sm text-slate-700 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30'
+const monthOf = (c) => String(c.opened_at || '').slice(0, 7)
+const monthLabel = (m) => new Date(m + '-01T00:00:00').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
 
 // Maintenance Work Manage: one company's cases from the worker app and
-// WhatsApp — repair requests, repairs done and service requests — split into
-// Pending / Solved, with the next step of each case as a button.
+// WhatsApp. All case / Pending case (repair and service requests still to do)
+// / Solved case (work done: in house records go straight here, and a request
+// moves here once the worker records the work done). Urgent cases (marked
+// urgent, or a late service request) are listed on top. Filters: machine,
+// corrective / preventive, month.
 export default function WorkManage() {
   const { isSuperAdmin } = useAuth()
   const { current } = useCompany()
   const [tab, setTab] = useState('pending')
   const [type, setType] = useState('')
+  const [machineFilter, setMachineFilter] = useState('')
+  const [kindFilter, setKindFilter] = useState('') // '' | 'corrective' | 'preventive'
+  const [monthFilter, setMonthFilter] = useState('')
   const { pending, solved, urls, loading, error, reload, forCompany } = useCases()
 
   // The company chosen in the top bar; its cases only if it has CMMS 2.
@@ -39,8 +56,21 @@ export default function WorkManage() {
       ),
     [key, pending, forCompany]
   )
-  const solvedRows = useMemo(() => (key ? forCompany(solved, key) : []), [key, solved, forCompany])
-  const rows = (tab === 'pending' ? pendingRows : solvedRows).filter((c) => !type || caseType(c) === type)
+  const solvedAll = useMemo(() => (key ? forCompany(solved, key) : []), [key, solved, forCompany])
+  // A request closed by the worker's record shows as that record (no double row in Solved).
+  const recorded = useMemo(() => new Set(solvedAll.map((c) => c.request_id).filter(Boolean)), [solvedAll])
+  const solvedRows = useMemo(() => solvedAll.filter((c) => !recorded.has(c.id)), [solvedAll, recorded])
+  const allRows = useMemo(() => [...pendingRows, ...solvedAll].sort((a, b) => (b.opened_at || '').localeCompare(a.opened_at || '')), [pendingRows, solvedAll])
+  const tabRows = { all: allRows, pending: pendingRows, solved: solvedRows }
+  const filtered = (list) =>
+    list.filter(
+      (c) =>
+        (!machineFilter || c.machine_id === machineFilter) &&
+        (!kindFilter || maintenanceKind(c) === kindFilter) &&
+        (!monthFilter || monthOf(c) === monthFilter)
+    )
+  const rows = filtered(tabRows[tab]).filter((c) => !type || (tab === 'all' ? caseType(c) === type : maintenanceKind(c) === type))
+  const months = useMemo(() => [...new Set(allRows.map(monthOf).filter(Boolean))].sort().reverse(), [allRows])
   const unassigned = forCompany(pending, UNASSIGNED).length
 
   // Machinery + suppliers of this company (supplier names, edit dialog) and the user's access.
@@ -65,6 +95,7 @@ export default function WorkManage() {
   const [editing, setEditing] = useState(null)
   const [working, setWorking] = useState(null) // case open in the workflow window (send out, notes)
   const [solving, setSolving] = useState(null) // case open in the cost & solve dialog
+  const [costing, setCosting] = useState(null) // solved case open in the cost dialog
   const [busyId, setBusyId] = useState(null)
   const [actionError, setActionError] = useState('')
   async function act(c, fn) {
@@ -119,17 +150,20 @@ export default function WorkManage() {
   const waiting = pendingRows.filter((c) => caseStage(c, machineById.get(c.machine_id)).waiting).length
   // late service requests still to do (an in house service done late is already done)
   const late = pendingRows.filter((c) => caseType(c) === 'service_request' && serviceGap(c, machineById.get(c.machine_id))?.late).length
+  const urgentRows = filtered(pendingRows.filter((c) => isUrgent(c, machineById.get(c.machine_id))))
   const month = new Date().toISOString().slice(0, 7)
   const monthCost = solvedRows.filter((c) => (c.solved_at || '').startsWith(month)).reduce((n, c) => n + Number(c.cost || 0), 0)
 
   function exportCsv() {
-    const all = [...pendingRows, ...solvedRows]
+    const all = allRows
     const d = (v) => (v ? String(v).slice(0, 10) : '')
     downloadCsv(
       `maintenance-cases-${current?.code || 'company'}-${new Date().toISOString().slice(0, 10)}.csv`,
       [
         { header: 'Case no', value: (c) => c.case_no },
         { header: 'Type', value: (c) => CASE_TYPES[caseType(c)].label },
+        { header: 'Maintenance', value: (c) => (maintenanceKind(c) === 'preventive' ? 'Preventive' : 'Corrective') },
+        { header: 'Urgent', value: (c) => (isUrgent(c, machineById.get(c.machine_id)) ? 'Yes' : '') },
         { header: 'Status', value: (c) => (c.status === 'solved' ? 'Solved' : caseStage(c, machineById.get(c.machine_id)).label) },
         { header: 'Machine', value: (c) => c.machine_name || '' },
         { header: 'Category / part', value: (c) => c.category || '' },
@@ -212,18 +246,54 @@ export default function WorkManage() {
         <Tile label="Repair cost this month" value={money(monthCost)} />
       </div>
 
+      {urgentRows.length > 0 && (
+        <Card className="overflow-hidden ring-2 ring-red-300">
+          <div className="flex items-center gap-2 border-b border-red-100 bg-red-50 px-4 py-3">
+            <span className="rounded-full bg-red-600 px-2.5 py-0.5 text-xs font-bold text-white">{urgentRows.length}</span>
+            <p className="font-semibold text-red-800">Urgent case</p>
+            <p className="text-xs text-red-700">Marked urgent by the worker or the office, or a late service request</p>
+          </div>
+          <CaseTableHeader />
+          <div className="divide-y divide-slate-100">
+            {urgentRows.map((c) => (
+              <CaseTableRow
+                key={c.id}
+                c={c}
+                urls={urls}
+                machine={machineById.get(c.machine_id)}
+                supplierName={supplierById.get(c.supplier_id)?.name}
+                access={access}
+                busy={busyId === c.id}
+                urgent
+                onNext={(action) => next(c, action)}
+                onWork={() => setWorking(c)}
+                onSupplier={() => setEditing(c)}
+                onPin={() => act(c, () => setCasePinned(c.id, !c.pinned_at))}
+                onEdit={() => setEditing(c)}
+                onDelete={() =>
+                  window.confirm(`Delete case ${caseNo(c)} and its WhatsApp messages? This cannot be undone.`) && act(c, () => deleteCase(c.id))
+                }
+              />
+            ))}
+          </div>
+        </Card>
+      )}
+
       <Card className="overflow-hidden">
         {/* Tabs: full width, joined to the table below */}
-        <div className="grid grid-cols-2 border-b border-slate-200" role="tablist">
+        <div className="grid grid-cols-3 border-b border-slate-200" role="tablist">
           {TABS.map((t) => {
-            const n = t.key === 'pending' ? pendingRows.length : solvedRows.length
+            const n = filtered(tabRows[t.key]).length
             const active = tab === t.key
             return (
               <button
                 key={t.key}
                 role="tab"
                 aria-selected={active}
-                onClick={() => setTab(t.key)}
+                onClick={() => {
+                  setTab(t.key)
+                  setType('')
+                }}
                 className={`relative flex h-14 items-center justify-center gap-2.5 text-[15px] font-semibold transition ${
                   active ? 'bg-white text-brand' : 'bg-slate-50 text-slate-500 hover:bg-slate-100 hover:text-slate-700'
                 }`}
@@ -242,8 +312,8 @@ export default function WorkManage() {
           })}
         </div>
 
-        <div className="flex flex-wrap gap-2 border-b border-slate-200 px-4 py-3">
-          {TYPE_CHIPS.map(([k, label]) => (
+        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-3">
+          {TYPE_CHIPS[tab].map(([k, label]) => (
             <button
               key={k}
               onClick={() => setType(k)}
@@ -255,6 +325,30 @@ export default function WorkManage() {
               {label}
             </button>
           ))}
+          <div className="ml-auto flex flex-wrap gap-2">
+            <select value={machineFilter} onChange={(e) => setMachineFilter(e.target.value)} aria-label="Machine" className={FILTER}>
+              <option value="">All machines</option>
+              {machines.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                  {m.reg_no && m.reg_no !== m.name ? ` · ${m.reg_no}` : ''}
+                </option>
+              ))}
+            </select>
+            <select value={kindFilter} onChange={(e) => setKindFilter(e.target.value)} aria-label="Maintenance" className={FILTER}>
+              <option value="">Corrective & preventive</option>
+              <option value="corrective">Corrective (repair)</option>
+              <option value="preventive">Preventive (service)</option>
+            </select>
+            <select value={monthFilter} onChange={(e) => setMonthFilter(e.target.value)} aria-label="Month" className={FILTER}>
+              <option value="">All months</option>
+              {months.map((m) => (
+                <option key={m} value={m}>
+                  {monthLabel(m)}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         {loading ? (
@@ -263,13 +357,15 @@ export default function WorkManage() {
           </div>
         ) : rows.length === 0 ? (
           <div className="px-6 py-16 text-center">
-            <p className="font-medium text-slate-700">{tab === 'pending' ? 'No pending cases' : 'No solved cases yet'}</p>
+            <p className="font-medium text-slate-700">{tab === 'pending' ? 'No pending cases' : tab === 'solved' ? 'No solved cases yet' : 'No cases yet'}</p>
             <p className="mt-1 text-sm text-slate-500">
-              {type
-                ? 'Nothing of this type. Choose “All types” to see the rest.'
+              {type || machineFilter || kindFilter || monthFilter
+                ? 'Nothing matches the type or filters. Clear them to see the rest.'
                 : tab === 'pending'
-                  ? 'Requests from the worker app and WhatsApp reports from this company’s numbers appear here as cases.'
-                  : 'Cases marked as solved appear here.'}
+                  ? 'Service and repair requests from Worker CMMS and WhatsApp reports from this company’s numbers appear here.'
+                  : tab === 'solved'
+                    ? 'In house service & repair records, and requests once the work is recorded, appear here.'
+                    : 'Every case of this company appears here.'}
             </p>
           </div>
         ) : (
@@ -286,7 +382,10 @@ export default function WorkManage() {
                   access={access}
                   busy={busyId === c.id}
                   onNext={(action) => next(c, action)}
-                  onReopen={() => window.confirm(`Reopen case ${caseNo(c)}?`) && act(c, () => closeCase(c.id, false))}
+                  onCost={() => setCosting(c)}
+                  onWork={() => setWorking(c)}
+                  urgent={isUrgent(c, machineById.get(c.machine_id))}
+                  onReopen={isRequest(c) ? () => window.confirm(`Reopen case ${caseNo(c)}?`) && act(c, () => closeCase(c.id, false)) : undefined}
                   onSupplier={() => setEditing(c)}
                   onPin={() => act(c, () => setCasePinned(c.id, !c.pinned_at))}
                   onEdit={() => setEditing(c)}
@@ -301,13 +400,13 @@ export default function WorkManage() {
       </Card>
 
       <p className="text-xs text-slate-500">
-        Cases come from Worker CMMS (Machine Service & Maintenance) or WhatsApp (#number in the caption adds to a case). The cost entered when a case is solved
-        adds up to “Repair cost this month”.
+        Cases come from Worker CMMS (Machine Service & Maintenance) or WhatsApp (#number in the caption adds to a case). The cost of a solved case adds up to
+        “Repair cost this month”.
       </p>
 
       {working && (
         <CaseWorkflowModal
-          c={pendingRows.find((x) => x.id === working.id) || solvedRows.find((x) => x.id === working.id) || working}
+          c={allRows.find((x) => x.id === working.id) || working}
           machines={machines}
           suppliers={suppliers}
           access={access}
@@ -325,6 +424,8 @@ export default function WorkManage() {
         />
       )}
 
+      {costing && <CostModal c={costing} onClose={() => setCosting(null)} onSaved={reload} />}
+
       {editing && <CaseEditModal c={editing} machines={machines} suppliers={suppliers} onClose={() => setEditing(null)} onSaved={reload} />}
     </div>
   )
@@ -336,6 +437,45 @@ function Tile({ label, value, alert }) {
       <p className="text-xs text-slate-500">{label}</p>
       <p className={`mt-1 font-display text-2xl font-extrabold tabular-nums ${alert ? 'text-red-600' : 'text-slate-900'}`}>{value}</p>
     </Card>
+  )
+}
+
+// Cost of a case that is already solved (in house records are solved at once).
+function CostModal({ c, onClose, onSaved }) {
+  const [cost, setCost] = useState(c.cost ?? '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function save(e) {
+    e.preventDefault()
+    if (cost !== '' && !(Number(cost) >= 0)) return setError('The cost cannot be negative.')
+    setBusy(true)
+    setError('')
+    try {
+      await setCaseCost(c.id, cost === '' ? null : Number(cost))
+      await onSaved()
+      onClose()
+    } catch (e2) {
+      setError(e2.message || 'Could not save the cost.')
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal open onClose={onClose} title={`Cost · case ${caseNo(c)}${c.machine_name ? ` · ${c.machine_name}` : ''}`}>
+      <form onSubmit={save} className="space-y-4">
+        {error && <p className="rounded-xl bg-red-100 p-3 text-sm text-red-700">{error}</p>}
+        <Field label="Cost (RM)" hint="Parts and labour. Leave empty if there is no cost or it is not known yet.">
+          <TextInput type="number" inputMode="decimal" min="0" step="0.01" value={cost} onChange={(e) => setCost(e.target.value)} autoFocus />
+        </Field>
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={busy}>
+            {busy ? 'Saving…' : 'Save cost'}
+          </Button>
+        </div>
+      </form>
+    </Modal>
   )
 }
 

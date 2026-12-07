@@ -161,6 +161,17 @@ export default function CaseDetail() {
               <Info label="Type" value={`${CASE_TYPES[caseType(c)].label} · ${fromApp(c) ? 'Mobile app' : 'WhatsApp'}`} />
               <Info label="Status" value={caseStage(c, machine).label} />
               <Info label="Machine" value={c.machine_name} />
+              {c.urgent && <Info label="Urgent" value="Yes — marked urgent" />}
+              {c.request_id && (
+                <div>
+                  <dt className="text-xs font-medium uppercase tracking-wide text-slate-400">Done for request</dt>
+                  <dd className="mt-0.5 text-sm">
+                    <Link to={`/cmms/work/case/${c.request_id}`} className="font-semibold text-brand underline">
+                      Open the request
+                    </Link>
+                  </dd>
+                </div>
+              )}
               <Info label="Supplier / workshop" value={supplier?.name} />
               <Info label={caseType(c) === 'repair_done' ? 'Part · what was done' : caseType(c) === 'service_done' ? 'Job' : 'Problem'} value={[c.category, c.action_done, c.problem].filter(Boolean).join(' · ')} />
               <Info
