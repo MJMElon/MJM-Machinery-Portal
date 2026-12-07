@@ -14,7 +14,8 @@ export const caseNo = (c) => `#${c.case_no}`
 export const CASE_TYPES = {
   repair_request: { label: 'Repair request', color: 'red' },
   repair_done: { label: 'Repair done', color: 'amber' },
-  service_request: { label: 'Service request', color: 'blue' }
+  service_request: { label: 'Service request', color: 'blue' },
+  service_done: { label: 'Service done', color: 'green' } // in house service (Mantap app)
 }
 export const caseType = (c) => (CASE_TYPES[c.case_type] ? c.case_type : 'repair_request')
 /** Company id of a case made in the mobile app ('app:<company id>'), else null. */
@@ -53,7 +54,7 @@ export function serviceCheck(machine, smu) {
 
 /** How far a service request was from its due reading when sent: { gap, late, unit } or null. */
 export function serviceGap(c, machine) {
-  if (c.case_type !== 'service_request' || c.smu == null || c.service_due == null) return null
+  if (!['service_request', 'service_done'].includes(c.case_type) || c.smu == null || c.service_due == null) return null
   const unit = smuUnit(machine)
   const gap = Number(c.smu) - Number(c.service_due)
   return { gap, unit, late: gap > serviceWindow(unit) }
@@ -76,6 +77,7 @@ export function caseStage(c, machine) {
     }
     return { label: c.sent_at ? 'Sent to supplier' : 'Approved', color: 'green', action: 'solve' }
   }
+  if (t === 'service_done') return { label: 'Needs cost', color: 'slate', action: 'cost', waiting: true }
   if (t === 'repair_done') {
     return c.fixed_on || !c.machine_stopped
       ? { label: 'Needs cost', color: 'slate', action: 'cost', waiting: true }
@@ -96,6 +98,11 @@ export function caseSummary(c, machine) {
   const n = (v) => Number(v).toLocaleString('en-MY', { maximumFractionDigits: 1 })
   if (t === 'service_request') {
     const bits = [c.service_interval ? `${n(c.service_interval)} ${unit} service` : 'Service']
+    if (c.smu != null) bits.push(`SMU ${n(c.smu)}`)
+    return bits.join(' · ')
+  }
+  if (t === 'service_done') {
+    const bits = [c.service_interval ? `${n(c.service_interval)} ${unit} service · in house` : 'Service · in house']
     if (c.smu != null) bits.push(`SMU ${n(c.smu)}`)
     return bits.join(' · ')
   }

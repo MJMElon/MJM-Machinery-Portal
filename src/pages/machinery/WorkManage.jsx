@@ -117,7 +117,8 @@ export default function WorkManage() {
   // ---- the four figures on top
   const stopped = new Set(pendingRows.filter(isStopped).map((c) => c.machine_id || c.machine_name || c.id)).size
   const waiting = pendingRows.filter((c) => caseStage(c, machineById.get(c.machine_id)).waiting).length
-  const late = pendingRows.filter((c) => serviceGap(c, machineById.get(c.machine_id))?.late).length
+  // late service requests still to do (an in house service done late is already done)
+  const late = pendingRows.filter((c) => caseType(c) === 'service_request' && serviceGap(c, machineById.get(c.machine_id))?.late).length
   const month = new Date().toISOString().slice(0, 7)
   const monthCost = solvedRows.filter((c) => (c.solved_at || '').startsWith(month)).reduce((n, c) => n + Number(c.cost || 0), 0)
 
@@ -143,7 +144,7 @@ export default function WorkManage() {
         { header: 'Sent by', value: (c) => c.sender_name || c.wa_from || '' },
         { header: 'Source', value: (c) => (fromApp(c) ? 'App' : 'WhatsApp') },
         { header: 'Opened', value: (c) => d(c.opened_at) },
-        { header: 'Supplier', value: (c) => supplierById.get(c.supplier_id)?.name || (caseType(c) === 'repair_done' ? 'Own mechanic' : '') },
+        { header: 'Supplier', value: (c) => supplierById.get(c.supplier_id)?.name || (['repair_done', 'service_done'].includes(caseType(c)) ? 'Own mechanic' : '') },
         { header: 'Sent out', value: (c) => d(c.sent_at) },
         { header: 'Solved', value: (c) => d(c.solved_at) },
         { header: 'Cost (RM)', value: (c) => c.cost ?? '' }
@@ -366,7 +367,7 @@ function SolveModal({ c, supplierName, onClose, onSolved }) {
         {error && <p className="rounded-xl bg-red-100 p-3 text-sm text-red-700">{error}</p>}
         <p className="text-sm text-slate-600">
           {CASE_TYPES[caseType(c)].label}
-          {supplierName ? ` · ${supplierName}` : caseType(c) === 'repair_done' ? ' · Own mechanic' : ''}
+          {supplierName ? ` · ${supplierName}` : ['repair_done', 'service_done'].includes(caseType(c)) ? ' · Own mechanic' : ''}
           {c.machine_stopped && !c.fixed_on ? ' · the machine counts as fixed today' : ''}
         </p>
         <Field label="Cost (RM)" hint="Parts and labour. Leave empty if there is no cost or it is not known yet.">

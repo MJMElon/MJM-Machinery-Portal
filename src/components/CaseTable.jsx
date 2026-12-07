@@ -135,7 +135,7 @@ export function CaseTableRow({ c, urls, machine, supplierName, access = {}, busy
         {label('Supplier')}
         {supplierName ? (
           <span className="line-clamp-2 font-medium text-slate-800">{supplierName}</span>
-        ) : caseType(c) === 'repair_done' ? (
+        ) : ['repair_done', 'service_done'].includes(caseType(c)) ? (
           <span className="text-slate-700">Own mechanic</span>
         ) : !solved && access.can_edit && onSupplier ? (
           <button onClick={stop(onSupplier)} className="rounded-lg border border-dashed border-brand/60 bg-brand-light/40 px-2.5 py-1 text-sm font-medium text-brand hover:bg-brand-light">

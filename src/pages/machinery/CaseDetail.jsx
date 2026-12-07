@@ -162,7 +162,7 @@ export default function CaseDetail() {
               <Info label="Status" value={caseStage(c, machine).label} />
               <Info label="Machine" value={c.machine_name} />
               <Info label="Supplier / workshop" value={supplier?.name} />
-              <Info label={caseType(c) === 'repair_done' ? 'Part · what was done' : 'Problem'} value={[c.category, c.action_done, c.problem].filter(Boolean).join(' · ')} />
+              <Info label={caseType(c) === 'repair_done' ? 'Part · what was done' : caseType(c) === 'service_done' ? 'Job' : 'Problem'} value={[c.category, c.action_done, c.problem].filter(Boolean).join(' · ')} />
               <Info
                 label="Sent out on"
                 value={
