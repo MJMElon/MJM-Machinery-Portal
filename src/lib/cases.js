@@ -125,7 +125,9 @@ export function caseSummary(c, machine) {
     return bits.join(' · ')
   }
   if (t === 'service_done') {
-    const bits = [c.service_interval ? `${n(c.service_interval)} ${unit} service · in house` : 'Service · in house']
+    // "in house" only for our own people's work; the record of a request's service was done by the supplier
+    const by = c.request_id ? '' : ' · in house'
+    const bits = [c.service_interval ? `${n(c.service_interval)} ${unit} service${by}` : `Service${by}`]
     if (c.smu != null) bits.push(`SMU ${n(c.smu)}`)
     return bits.join(' · ')
   }

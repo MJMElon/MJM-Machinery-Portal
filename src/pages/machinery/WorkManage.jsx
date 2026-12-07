@@ -154,8 +154,10 @@ export default function WorkManage() {
   // ---- the four figures on top
   const stopped = new Set(pendingRows.filter(isStopped).map((c) => c.machine_id || c.machine_name || c.id)).size
   const waiting = pendingRows.filter((c) => caseStage(c, machineById.get(c.machine_id)).waiting).length
-  // late service requests still to do (an in house service done late is already done)
-  const late = pendingRows.filter((c) => caseType(c) === 'service_request' && serviceGap(c, machineById.get(c.machine_id))?.late).length
+  // Late services (with the filters above): a service request late at the reading it was sent at
+  // (still pending, or done — its record's reading does not count: the agent may come later), and
+  // an in house service done late.
+  const late = filtered(allRows).filter((c) => serviceGap(c._request || c, machineById.get(c.machine_id))?.late).length
   const urgentRows = filtered(pendingRows.filter((c) => isUrgent(c, machineById.get(c.machine_id))))
   const month = new Date().toISOString().slice(0, 7)
   const monthCost = solvedRows.filter((c) => (c.solved_at || '').startsWith(month)).reduce((n, c) => n + Number(c.cost || 0), 0)
