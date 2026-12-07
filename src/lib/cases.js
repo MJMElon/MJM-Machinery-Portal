@@ -156,6 +156,13 @@ export async function getCase(id) {
   return data ? withSortedMessages(data) : null
 }
 
+/** The worker's record of the work done for a request (service / repair done), or null. */
+export async function getDoneFor(requestId) {
+  const { data, error } = await supabase.from(CASE_TABLE).select(CASE_COLUMNS).eq('request_id', requestId).order('opened_at', { ascending: false }).limit(1)
+  if (error) throw friendly(error)
+  return data?.[0] ? withSortedMessages(data[0]) : null
+}
+
 /** Status goes through an RPC so "solved by" is always the real caller. */
 export async function setCaseSolved(id, solved) {
   const { error } = await supabase.rpc('machinery_set_case_solved', { p_id: id, p_solved: solved })

@@ -58,6 +58,8 @@ export function CaseTableRow({ c, urls, machine, supplierName, access = {}, busy
   // early / late: the request's reading for a request's record, else the case's own
   const gap = serviceGap(c._request || c, machine)
   const next = NEXT[stage.action]
+  // A request's record shows as the request: same case number, opens the request.
+  const head = c._request || c
   const stop = (fn) => (e) => {
     e.stopPropagation()
     fn?.()
@@ -73,9 +75,9 @@ export function CaseTableRow({ c, urls, machine, supplierName, access = {}, busy
           held.current = false
           return
         }
-        navigate(caseLink(c.id))
+        navigate(caseLink(head.id))
       }}
-      onKeyDown={(e) => e.key === 'Enter' && navigate(caseLink(c.id))}
+      onKeyDown={(e) => e.key === 'Enter' && navigate(caseLink(head.id))}
       className={`block cursor-pointer gap-2.5 px-4 py-3.5 hover:bg-brand-light/40 ${COLS} ${c.pinned_at ? 'bg-amber-50/70' : ''}`}
     >
       <span className="flex items-center gap-2 lg:block">
@@ -87,7 +89,7 @@ export function CaseTableRow({ c, urls, machine, supplierName, access = {}, busy
             onPin?.()
           }}
         >
-          {caseNo(c)}
+          {caseNo(head)}
         </HoldToPin>
         <span className="lg:hidden">
           <Badge color={type.color}>{type.label}</Badge>
@@ -116,8 +118,7 @@ export function CaseTableRow({ c, urls, machine, supplierName, access = {}, busy
         </span>
         {c._request && (
           <span className="mt-0.5 block text-xs text-slate-500">
-            For request {caseNo(c._request)} · sent {new Date(c._request.opened_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}
-            {c._request.sent_at && <> · sent out {new Date(c._request.sent_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}</>}
+            {CASE_TYPES[caseType(c._request)].label} sent {new Date(c._request.opened_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })} · work recorded {new Date(c.opened_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}
           </span>
         )}
         {(photos.length > 0 || files > 0) && (
@@ -144,7 +145,7 @@ export function CaseTableRow({ c, urls, machine, supplierName, access = {}, busy
         {label('Supplier')}
         {supplierName ? (
           <span className="line-clamp-2 font-medium text-slate-800">{supplierName}</span>
-        ) : ['repair_done', 'service_done'].includes(caseType(c)) ? (
+        ) : ['repair_done', 'service_done'].includes(caseType(c)) && !c._request ? (
           <span className="text-slate-700">Own mechanic</span>
         ) : !solved && access.can_edit && onSupplier ? (
           <button onClick={stop(onSupplier)} className="rounded-lg border border-dashed border-brand/60 bg-brand-light/40 px-2.5 py-1 text-sm font-medium text-brand hover:bg-brand-light">
@@ -156,7 +157,7 @@ export function CaseTableRow({ c, urls, machine, supplierName, access = {}, busy
       </span>
       <span className="mt-1 block text-sm lg:mt-0">
         {label('Sent out')}
-        {fmtDate(c.sent_at) || <span className="text-slate-400">—</span>}
+        {fmtDate(c.sent_at || c._request?.sent_at) || <span className="text-slate-400">—</span>}
       </span>
       <span className="mt-2 block lg:mt-0">
         <Badge color={stage.color} className="whitespace-normal leading-tight">

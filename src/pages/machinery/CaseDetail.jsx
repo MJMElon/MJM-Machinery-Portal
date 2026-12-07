@@ -3,8 +3,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import PageHeader from '../../components/PageHeader.jsx'
 import { Badge, Button, Card, EmptyState, SectionTitle, Spinner } from '../../components/ui.jsx'
 import { IconChat, IconExternal, IconPencil, IconTrash } from '../../components/icons.jsx'
-import { CASE_TYPES, appCompanyId, caseNo, casePhotos, caseStage, caseType, fromApp, getCase, serviceGap, setCaseSolved, smuUnit } from '../../lib/cases.js'
-import { deleteCase, isVideo, listMachines, listSuppliers, signCaseFiles, useCmmsAccess } from '../../lib/cmms.js'
+import { CASE_TYPES, appCompanyId, caseNo, casePhotos, caseStage, caseSummary, caseType, fromApp, getCase, getDoneFor, isRequest, serviceGap, setCaseSolved, smuUnit } from '../../lib/cases.js'
+import { deleteCase, isVideo, listCaseActions, listMachines, listSuppliers, signCaseFiles, useCmmsAccess } from '../../lib/cmms.js'
 import { CaseEditModal } from '../../components/CaseEditModal.jsx'
 import { companyByNumber, listCompanies } from '../../lib/companies.js'
 import { formatSender, formatTime, signPaths } from '../../lib/whatsapp.js'
@@ -24,6 +24,9 @@ export default function CaseDetail() {
   const [editing, setEditing] = useState(false)
   const [machines, setMachines] = useState([])
   const [suppliers, setSuppliers] = useState([])
+  const [req, setReq] = useState(null) // the request this record was done for
+  const [done, setDone] = useState(null) // the record of the work done for this request
+  const [log, setLog] = useState([]) // actions of this case (and of its request / record)
   const companyId = company?.id ?? null
   const access = useCmmsAccess(companyId)
 
@@ -33,6 +36,16 @@ export default function CaseDetail() {
       const row = await getCase(id)
       setC(row)
       if (row) {
+        const [r, d] = await Promise.all([
+          row.request_id ? getCase(row.request_id).catch(() => null) : null,
+          isRequest(row) ? getDoneFor(row.id).catch(() => null) : null
+        ])
+        setReq(r)
+        setDone(d)
+        const ids = [row.id, r?.id, d?.id].filter(Boolean)
+        Promise.all(ids.map((x) => listCaseActions(x).catch(() => [])))
+          .then((lists) => setLog(lists.flat()))
+          .catch(() => setLog([]))
         setUrls(await signPaths(casePhotos(row).map((m) => m.storage_path)))
         signCaseFiles((row.attachments || []).map((a) => a.path)).then(setFileUrls)
         const appCo = appCompanyId(row.wa_from)
@@ -91,7 +104,9 @@ export default function CaseDetail() {
     )
 
   const photos = casePhotos(c)
-  const supplier = suppliers.find((s) => s.id === c.supplier_id)
+  // a request's record keeps the workshop HQ chose for the request
+  const supplier = suppliers.find((s) => s.id === (c.supplier_id || req?.supplier_id))
+  const head = req || c // the case number the worker sees
   const solved = c.status === 'solved'
   const machine = machines.find((m) => m.id === c.machine_id)
   const unit = smuUnit(machine)
@@ -105,7 +120,7 @@ export default function CaseDetail() {
       <PageHeader
         backTo="/cmms/work"
         backLabel="Back to Work Manage"
-        title={`Case ${caseNo(c)}${c.machine_name ? ` · ${c.machine_name}` : ''}`}
+        title={`Case ${caseNo(head)}${req ? ' · work done' : ''}${c.machine_name ? ` · ${c.machine_name}` : ''}`}
         subtitle={`Opened ${formatTime(c.opened_at)} by ${c.sender_name || formatSender(c.wa_from)}`}
       />
 
@@ -167,7 +182,7 @@ export default function CaseDetail() {
                   <dt className="text-xs font-medium uppercase tracking-wide text-slate-400">Done for request</dt>
                   <dd className="mt-0.5 text-sm">
                     <Link to={`/cmms/work/case/${c.request_id}`} className="font-semibold text-brand underline">
-                      Open the request
+                      Open the request{req ? ` (${CASE_TYPES[caseType(req)].label.toLowerCase()} ${formatTime(req.opened_at)})` : ''}
                     </Link>
                   </dd>
                 </div>
@@ -177,8 +192,8 @@ export default function CaseDetail() {
               <Info
                 label="Sent out on"
                 value={
-                  c.sent_at &&
-                  new Date(c.sent_at + 'T00:00:00').toLocaleDateString('en-GB', {
+                  (c.sent_at || req?.sent_at) &&
+                  new Date((c.sent_at || req?.sent_at) + 'T00:00:00').toLocaleDateString('en-GB', {
                     day: '2-digit',
                     month: 'short',
                     year: 'numeric'
@@ -204,6 +219,25 @@ export default function CaseDetail() {
               {c.cost != null && <Info label="Cost" value={`RM ${Number(c.cost).toLocaleString('en-MY', { minimumFractionDigits: 2 })}`} />}
             </dl>
           </Card>
+
+          {done && (
+            <Card className="p-5">
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <SectionTitle>Work done</SectionTitle>
+                <Link to={`/cmms/work/case/${done.id}`} className="text-sm font-semibold text-brand underline">
+                  Open the record
+                </Link>
+              </div>
+              <dl className="grid gap-4 sm:grid-cols-2">
+                <Info label="Type" value={CASE_TYPES[caseType(done)].label} />
+                <Info label="Recorded" value={`${formatTime(done.opened_at)} by ${done.sender_name || formatSender(done.wa_from)}`} />
+                <Info label={caseType(done) === 'repair_done' ? 'Part · what was done' : 'Job'} value={caseSummary(done, machine)} />
+                {done.smu != null && <Info label="Meter (SMU)" value={`${num(done.smu)} ${unit}`} />}
+                {done.cost != null && <Info label="Cost" value={`RM ${Number(done.cost).toLocaleString('en-MY', { minimumFractionDigits: 2 })}`} />}
+                <Info label="Photos / files" value={String((done.attachments || []).length)} />
+              </dl>
+            </Card>
+          )}
 
           {files.length > 0 && (
             <Card className="p-5">
@@ -313,10 +347,12 @@ export default function CaseDetail() {
             )}
           </Card>
 
+          <CaseLog c={head} record={req ? c : done} actions={log} />
+
           <Card className="p-5">
             <SectionTitle>Details</SectionTitle>
             <dl className="space-y-2.5 text-sm">
-              <Row label="Case No." value={caseNo(c)} />
+              <Row label="Case No." value={caseNo(head)} />
               <Row
                 label="Company"
                 value={
@@ -368,5 +404,46 @@ function Row({ label, value }) {
       <dt className="text-slate-500">{label}</dt>
       <dd className="break-words text-slate-800">{value}</dd>
     </div>
+  )
+}
+
+// Everything that happened to the case, oldest first: reported, approved, sent
+// to the workshop, updates to the worker, notes, the work recorded, closed /
+// reopened. For a request and its record, both cases' steps in one list.
+function CaseLog({ c, record, actions }) {
+  const ACT = {
+    sent: (a) => ({ dot: a.delivery === 'failed' ? 'bg-red-500' : 'bg-brand', title: `${a.delivery === 'failed' ? 'Send failed' : 'Sent'} to ${a.supplier_name || 'supplier'}`, body: a.delivery === 'failed' ? a.error : a.body }),
+    update: (a) => ({ dot: 'bg-amber-500', title: 'Update to worker', body: a.body }),
+    note: (a) => ({ dot: 'bg-slate-400', title: 'Note', body: a.body }),
+    closed: (a) => ({ dot: 'bg-emerald-500', title: 'Case closed', body: a.body }),
+    reopened: (a) => ({ dot: 'bg-slate-400', title: 'Case reopened', body: a.body })
+  }
+  const steps = [
+    { key: 'opened', at: c.opened_at, dot: 'bg-amber-500', title: 'Reported', by: c.sender_name || formatSender(c.wa_from) },
+    ...(c.approved_at ? [{ key: 'approved', at: c.approved_at, dot: 'bg-emerald-500', title: 'Approved' }] : []),
+    ...(record && record.id !== c.id
+      ? [{ key: 'record', at: record.opened_at, dot: 'bg-emerald-600', title: `${CASE_TYPES[caseType(record)].label} recorded`, by: record.sender_name || formatSender(record.wa_from) }]
+      : []),
+    ...actions.filter((a) => ACT[a.kind]).map((a) => ({ key: a.id, at: a.created_at, by: a.created_by_email, ...ACT[a.kind](a) }))
+  ]
+  if (c.status === 'solved' && c.solved_at && !actions.some((a) => a.kind === 'closed')) steps.push({ key: 'solved', at: c.solved_at, dot: 'bg-emerald-500', title: 'Solved', by: c.solved_by_email })
+  steps.sort((a, b) => String(a.at).localeCompare(String(b.at)))
+  return (
+    <Card className="p-5">
+      <SectionTitle>Log</SectionTitle>
+      <ol className="relative space-y-3 border-l-2 border-slate-200 pl-5">
+        {steps.map((st) => (
+          <li key={st.key} className="relative">
+            <span className={`absolute -left-[27px] top-1 h-3 w-3 rounded-full ring-4 ring-white ${st.dot}`} />
+            <p className="text-sm font-semibold text-slate-800">{st.title}</p>
+            <p className="text-xs text-slate-500">
+              {formatTime(st.at)}
+              {st.by ? ` · ${st.by}` : ''}
+            </p>
+            {st.body && <p className="mt-1 whitespace-pre-wrap rounded-lg bg-slate-50 px-2.5 py-1.5 text-sm text-slate-700">{st.body}</p>}
+          </li>
+        ))}
+      </ol>
+    </Card>
   )
 }

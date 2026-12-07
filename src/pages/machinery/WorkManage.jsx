@@ -95,6 +95,8 @@ export default function WorkManage() {
   }, [loadLists])
   const machineById = useMemo(() => new Map(machines.map((m) => [m.id, m])), [machines])
   const supplierById = useMemo(() => new Map(suppliers.map((s) => [s.id, s])), [suppliers])
+  // A request's record keeps the workshop HQ chose for the request.
+  const supplierOf = (c) => supplierById.get(c.supplier_id || c._request?.supplier_id)?.name
 
   const [editing, setEditing] = useState(null)
   const [working, setWorking] = useState(null) // case open in the workflow window (send out, notes)
@@ -164,7 +166,7 @@ export default function WorkManage() {
     downloadCsv(
       `maintenance-cases-${current?.code || 'company'}-${new Date().toISOString().slice(0, 10)}.csv`,
       [
-        { header: 'Case no', value: (c) => c.case_no },
+        { header: 'Case no', value: (c) => (c._request || c).case_no },
         { header: 'Type', value: (c) => CASE_TYPES[caseType(c)].label },
         { header: 'Maintenance', value: (c) => (maintenanceKind(c) === 'preventive' ? 'Preventive' : 'Corrective') },
         { header: 'Urgent', value: (c) => (isUrgent(c, machineById.get(c.machine_id)) ? 'Yes' : '') },
@@ -182,8 +184,8 @@ export default function WorkManage() {
         { header: 'Sent by', value: (c) => c.sender_name || c.wa_from || '' },
         { header: 'Source', value: (c) => (fromApp(c) ? 'App' : 'WhatsApp') },
         { header: 'Opened', value: (c) => d(c.opened_at) },
-        { header: 'Supplier', value: (c) => supplierById.get(c.supplier_id)?.name || (['repair_done', 'service_done'].includes(caseType(c)) ? 'Own mechanic' : '') },
-        { header: 'Sent out', value: (c) => d(c.sent_at) },
+        { header: 'Supplier', value: (c) => supplierOf(c) || (['repair_done', 'service_done'].includes(caseType(c)) && !c._request ? 'Own mechanic' : '') },
+        { header: 'Sent out', value: (c) => d(c.sent_at || c._request?.sent_at) },
         { header: 'Solved', value: (c) => d(c.solved_at) },
         { header: 'Cost (RM)', value: (c) => c.cost ?? '' }
       ],
@@ -265,7 +267,7 @@ export default function WorkManage() {
                 c={c}
                 urls={urls}
                 machine={machineById.get(c.machine_id)}
-                supplierName={supplierById.get(c.supplier_id)?.name}
+                supplierName={supplierOf(c)}
                 access={access}
                 busy={busyId === c.id}
                 urgent
@@ -382,7 +384,7 @@ export default function WorkManage() {
                   c={c}
                   urls={urls}
                   machine={machineById.get(c.machine_id)}
-                  supplierName={supplierById.get(c.supplier_id)?.name}
+                  supplierName={supplierOf(c)}
                   access={access}
                   busy={busyId === c.id}
                   onNext={(action) => next(c, action)}
@@ -422,7 +424,7 @@ export default function WorkManage() {
       {solving && (
         <SolveModal
           c={solving}
-          supplierName={supplierById.get(solving.supplier_id)?.name}
+          supplierName={supplierOf(solving)}
           onClose={() => setSolving(null)}
           onSolved={reload}
         />
