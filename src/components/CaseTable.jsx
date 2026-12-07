@@ -55,7 +55,8 @@ export function CaseTableRow({ c, urls, machine, supplierName, access = {}, busy
   const solved = c.status === 'solved'
   const type = CASE_TYPES[caseType(c)]
   const stage = caseStage(c, machine)
-  const gap = serviceGap(c, machine)
+  // early / late: the request's reading for a request's record, else the case's own
+  const gap = serviceGap(c._request || c, machine)
   const next = NEXT[stage.action]
   const stop = (fn) => (e) => {
     e.stopPropagation()
@@ -104,14 +105,21 @@ export function CaseTableRow({ c, urls, machine, supplierName, access = {}, busy
       <span className="mt-1 block min-w-0 lg:mt-0">
         <span className="line-clamp-2 text-sm text-slate-700">
           {caseSummary(c, machine) || <span className="italic text-slate-400">No description</span>}
-          {gap && gap.gap !== 0 && (
-            <span className={gap.late ? 'font-semibold text-red-600' : ''}>
+          {gap && (gap.early || gap.late) && (
+            <span className={gap.late ? 'font-semibold text-red-600' : 'font-semibold text-amber-700'}>
               {' · '}
-              {n(gap.gap)} {gap.unit} {gap.gap < 0 ? 'early' : 'late'}
+              {n(gap.gap)} {gap.unit} {gap.early ? 'early' : 'late'}
+              {c._request && ' at request'}
             </span>
           )}
           {isStopped(c) && <span className="font-bold text-slate-900"> · stopped</span>}
         </span>
+        {c._request && (
+          <span className="mt-0.5 block text-xs text-slate-500">
+            For request {caseNo(c._request)} · sent {new Date(c._request.opened_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}
+            {c._request.sent_at && <> · sent out {new Date(c._request.sent_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}</>}
+          </span>
+        )}
         {(photos.length > 0 || files > 0) && (
           <span className="mt-1 flex items-center gap-1.5">
             {photos.slice(0, 2).map((m) => (

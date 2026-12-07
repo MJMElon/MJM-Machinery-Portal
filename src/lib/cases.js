@@ -52,12 +52,20 @@ export function serviceCheck(machine, smu) {
   return { due, from, to, unit, interval, state: Number(smu) < from ? 'early' : Number(smu) > to ? 'late' : 'ok', gap }
 }
 
-/** How far a service request was from its due reading when sent: { gap, late, unit } or null. */
+/**
+ * How far a service was from its due reading: { gap, unit, early, late } or null.
+ * Early / late = outside the window (50 hr / 500 km). A service request counts
+ * at the reading it was asked at; an in house service at the reading it was
+ * done at. The service done for a request has none of its own: the agent may
+ * come later than asked, so only the request's reading counts.
+ */
 export function serviceGap(c, machine) {
   if (!['service_request', 'service_done'].includes(c.case_type) || c.smu == null || c.service_due == null) return null
+  if (c.case_type === 'service_done' && c.request_id) return null
   const unit = smuUnit(machine)
+  const w = serviceWindow(unit)
   const gap = Number(c.smu) - Number(c.service_due)
-  return { gap, unit, late: gap > serviceWindow(unit) }
+  return { gap, unit, early: gap < -w, late: gap > w }
 }
 
 const daysSince = (iso) => Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86400000))

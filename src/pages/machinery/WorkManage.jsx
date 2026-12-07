@@ -57,10 +57,14 @@ export default function WorkManage() {
     [key, pending, forCompany]
   )
   const solvedAll = useMemo(() => (key ? forCompany(solved, key) : []), [key, solved, forCompany])
-  // A request closed by the worker's record shows as that record (no double row in Solved).
-  const recorded = useMemo(() => new Set(solvedAll.map((c) => c.request_id).filter(Boolean)), [solvedAll])
-  const solvedRows = useMemo(() => solvedAll.filter((c) => !recorded.has(c.id)), [solvedAll, recorded])
-  const allRows = useMemo(() => [...pendingRows, ...solvedAll].sort((a, b) => (b.opened_at || '').localeCompare(a.opened_at || '')), [pendingRows, solvedAll])
+  // A request and the worker's record of the work done for it are one case:
+  // it shows once, as the record, carrying its request (_request) along.
+  const solvedRows = useMemo(() => {
+    const byId = new Map(solvedAll.map((c) => [c.id, c]))
+    const recorded = new Set(solvedAll.map((c) => c.request_id).filter((id) => byId.has(id)))
+    return solvedAll.filter((c) => !recorded.has(c.id)).map((c) => (c.request_id && byId.has(c.request_id) ? { ...c, _request: byId.get(c.request_id) } : c))
+  }, [solvedAll])
+  const allRows = useMemo(() => [...pendingRows, ...solvedRows].sort((a, b) => (b.opened_at || '').localeCompare(a.opened_at || '')), [pendingRows, solvedRows])
   const tabRows = { all: allRows, pending: pendingRows, solved: solvedRows }
   const filtered = (list) =>
     list.filter(

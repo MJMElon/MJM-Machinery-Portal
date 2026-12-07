@@ -189,7 +189,7 @@ export default function CaseDetail() {
               {c.service_due != null && (
                 <Info
                   label="Service due at"
-                  value={`${num(c.service_due)} ${unit}${gap && gap.gap !== 0 ? ` · ${num(Math.abs(gap.gap))} ${unit} ${gap.gap < 0 ? 'early' : 'late'}` : ''}`}
+                  value={`${num(c.service_due)} ${unit}${gap ? (gap.early || gap.late ? ` · ${num(Math.abs(gap.gap))} ${unit} ${gap.early ? 'early' : 'late'}` : ' · on time') : ''}`}
                 />
               )}
               {c.preferred_date && <Info label="Preferred date" value={dmy(c.preferred_date)} />}
