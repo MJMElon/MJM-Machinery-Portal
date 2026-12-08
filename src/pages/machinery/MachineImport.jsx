@@ -186,8 +186,10 @@ export default function MachineImport() {
   }
 
   const machines = useMemo(() => rows.map((r) => rowToMachine(headers, r)), [rows, headers])
-  const byName = new Map(existing.map((m) => [m.name.trim().toLowerCase(), m]))
-  const status = (m) => (!m.name ? 'skip' : byName.has(m.name.toLowerCase()) ? 'update' : 'new')
+  // A machine is its code + car plate (the same code may be on machines with different plates).
+  const keyOf = (m) => `${String(m.name || '').trim().toLowerCase()}|${String(m.reg_no || '').trim().toLowerCase()}`
+  const byName = new Map(existing.map((m) => [keyOf(m), m]))
+  const status = (m) => (!m.name ? 'skip' : byName.has(keyOf(m)) ? 'update' : 'new')
   const counts = machines.reduce((c, m) => ({ ...c, [status(m)]: (c[status(m)] || 0) + 1 }), {})
   const mapped = headers.filter(Boolean).length
 
@@ -196,15 +198,15 @@ export default function MachineImport() {
     setError('')
     let ok = 0
     const failed = []
-    // Within one file the same code may appear twice: later rows update the earlier one.
+    // Within one file the same code + plate may appear twice: later rows update the earlier one.
     const seen = new Map()
     for (const m of machines) {
       const st = status(m)
       if (st === 'skip') continue
       try {
-        const id = seen.get(m.name.toLowerCase()) || byName.get(m.name.toLowerCase())?.id
+        const id = seen.get(keyOf(m)) || byName.get(keyOf(m))?.id
         const saved = await saveMachine(current.id, { ...m, id })
-        seen.set(m.name.toLowerCase(), saved)
+        seen.set(keyOf(m), saved)
         ok++
       } catch (e) {
         failed.push(`${m.name}: ${e.message}`)
