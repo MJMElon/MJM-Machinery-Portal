@@ -373,7 +373,7 @@ export function useCmmsAccess(companyId) {
 }
 
 function friendly(error) {
-  if (error?.code === '23505') return new Error(/car plate/.test(error.message || '') ? error.message : 'That name is already used.')
+  if (error?.code === '23505') return new Error(/car plate|location/.test(error.message || '') ? error.message : 'That name is already used.')
   if (error?.code === '42501' || error?.code === '22023')
     return new Error(error.message || 'You do not have access to do this.')
   if (['42P01', 'PGRST205', '42703', 'PGRST204', 'PGRST202', '42883'].includes(error?.code)) {
