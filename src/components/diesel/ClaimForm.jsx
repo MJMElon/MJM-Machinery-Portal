@@ -382,7 +382,16 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
   }
   const vehicleWarn = (l) => vehicleCheck(l)?.text || null
   const cardWarn = (l) => cardCheck(l)?.text || null
-  const warnings = lines.flatMap((l, i) => [vehicleCheck(l), cardCheck(l)].filter(Boolean).map((w) => ({ row: i + 1, ...w })))
+  // a fleet card (subsidised) fill-up costs LESS per litre than the pump price: a higher RM/L means
+  // the RM is wrong (e.g. the pump amount and the subsidised amount added together)
+  const priceCheck = (l) => {
+    if (!subsidisedLine(l)) return null
+    const pump = Number(l.pump_price)
+    const per = Number(l.litres) > 0 && Number(l.amount) > 0 ? Number(l.amount) / Number(l.litres) : 0
+    if (!(pump > 0 && per > pump + 0.005)) return null
+    return { text: `RM ${Number(l.amount).toFixed(2)} is RM${per.toFixed(3)}/L, more than the pump price RM${pump.toFixed(3)}/L. A fleet card is charged the subsidised price: check the RM on the receipt.` }
+  }
+  const warnings = lines.flatMap((l, i) => [vehicleCheck(l), cardCheck(l), priceCheck(l)].filter(Boolean).map((w) => ({ row: i + 1, ...w })))
   // a new claim can move to the company a warning names (when I may claim there)
 
   const valid =
@@ -401,7 +410,7 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
     const asDraft = status === 'draft' && draftable
     if (!(asDraft ? draftValid : valid) || busy) return
     // a receipt that looks like it is for another company: ask before it is submitted
-    if (!asDraft && warnings.length && !window.confirm(`${warnings.map((w) => `Row ${w.row}: ${w.text}`).join('\n')}\n\nSubmit this claim under ${hereName} anyway?`)) return
+    if (!asDraft && warnings.length && !window.confirm(`${warnings.map((w) => `Row ${w.row}: ${w.text}`).join('\n')}\n\nSubmit this claim anyway?`)) return
     setBusy(true)
     setError('')
     const uploaded = []
@@ -481,7 +490,7 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
       )}
       {warnings.length > 0 && (
         <div className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
-          <b>Check the company:</b>
+          <b>Please check:</b>
           <ul className="mt-0.5 list-disc pl-5">
             {warnings.map((w, i) => (
               <li key={i}>
@@ -620,6 +629,7 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
                             <Unit unit="RM/L">
                               <input type="number" inputMode="decimal" min="0" step="any" placeholder="Pump price" value={l.pump_price} onChange={(e) => setNumber(l, 'pump_price', e.target.value)} onBlur={() => blurNumber(l, 'pump_price')} className={`${cell} pr-12 text-right text-slate-500`} title="Pump price printed on the receipt (reference only, not used in any sum)" />
                             </Unit>
+                            {priceCheck(l) && <p className="max-w-[9rem] text-right text-[10px] font-semibold leading-tight text-amber-700">RM/L above the pump price: check the RM</p>}
                           </>
                         ) : (
                           <Unit unit="RM/L">
