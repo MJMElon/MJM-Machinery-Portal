@@ -39,8 +39,9 @@ import { money, num, today } from '../../lib/format.js'
 // person topped up a fleet card with cash and claims that amount back. It has
 // a card instead of a vehicle, no litres, and is always payable.
 // WRONG COMPANY checks (warnings on the row and above the form; Submit asks to confirm):
-//  - a cash receipt for a vehicle that belongs to another company (also my own car: a cash claim
-//    goes to the company that owns the vehicle), unless it is a general car shared with this company;
+//  - a cash receipt for a vehicle that belongs to another company: a CASH claim always goes to the
+//    company that owns the vehicle (also my own car and a general car shared with this company);
+//    only a fleet card receipt is claimed under another company (the fleet card's);
 //  - a fleet card receipt when the claimant's fleet card belongs to another company. It goes by
 //    the RECEIPT'S MONTH: the card(s) the claimant has fill-ups on in Fuel Records that month
 //    (a driver moved to a card of another company still claims last month's receipts under the
@@ -353,10 +354,8 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
     if (isReload(l) || l.payment !== 'cash') return null
     const v = vById[l.vehicle_id]
     if (!v || !(v.other_company || (v.company_id && v.company_id !== company.id))) return null
-    // also my own car: a CASH claim goes to the company that owns the vehicle (a fleet card
-    // receipt goes to the fleet card's company, checked by cardCheck)
-    // a general car of another company that is shared with this company: nothing to check
-    if (v.general_use && v.general_company_ids?.includes(company.id)) return null
+    // also my own car and a shared general car: a CASH claim goes to the company that owns the
+    // vehicle (a fleet card receipt goes to the fleet card's company, checked by cardCheck)
     const owner = fullName(v.company_id, v.company_name)
     return { text: `${v.reg_no || v.name} belongs to ${owner}, not ${hereName}. Go to ${owner} (top bar) and make this claim there.` }
   }
