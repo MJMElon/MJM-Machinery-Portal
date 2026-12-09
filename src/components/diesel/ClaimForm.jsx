@@ -253,25 +253,58 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
     if (row.scan === 'scanning') await readRow(row)
   }
 
-  // Read one row's file and fill the draft figures (never overwrites typed values with blanks).
+  // What the person typed on a row is never replaced by what is read from a receipt (top Drag & Drop
+  // or the row's Attachment box): only empty boxes are filled. A box filled by an earlier reading
+  // (row.auto, unchanged since) can be filled again by the next file. The date counts as typed once it
+  // is not today any more, the description once it is not just Diesel / Petrol, the payment once it is
+  // not the default Cash or the row already has typed litres / RM.
+  const GENERIC_DESC = ['Diesel', 'Petrol', 'Fleet card reload', '']
+  function typedOn(row, k) {
+    const v = row[k]
+    if (row.auto && k in row.auto && row.auto[k] === v) return false
+    if (k === 'fill_date') return Boolean(v) && v !== today()
+    if (k === 'description') return !GENERIC_DESC.includes(v || '')
+    if (k === 'payment' || k === 'subsidised') return row.payment !== 'cash' || typedOn(row, 'amount') || typedOn(row, 'litres')
+    if (k === 'unit_price' || k === 'pump_price') return v !== '' && v != null && !(row.auto && k in row.auto)
+    return v !== '' && v != null && v !== false
+  }
+  function keepTyped(row, patch) {
+    const out = {}
+    for (const [k, v] of Object.entries(patch)) if (k === 'scan' || !typedOn(row, k)) out[k] = v
+    const next = { ...row, ...out }
+    // a fleet card row: its RM/L always follows the litres and RM that stay on the row
+    if (!isReload(next) && next.payment === 'fleet_card' && ('litres' in out || 'amount' in out || 'payment' in out))
+      out.unit_price = subsidisedPrice(next.litres, next.amount)
+    const auto = { ...(row.auto || {}) }
+    for (const [k, v] of Object.entries(out)) if (k !== 'scan') auto[k] = v
+    return { ...out, auto }
+  }
+
+  // the reading is applied to the row as it is NOW (the person may have typed while it was read)
+  const fillRead = (key, patch) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...keepTyped(l, patch) } : l)))
+
+  // Read one row's file and fill the draft figures (never replaces what the person typed).
   async function readRow(row) {
     update(row.key, { scan: 'scanning' })
     const small = row.file.type.startsWith('image/') ? await compressReceipt(row.file) : row.file
     const draft = await scanReceipt(small)
     // A reload row keeps its card: only the date, amount, receipt no. and station are read
     if (isReload(row))
-      return update(row.key, {
-        scan: 'done',
-        ...(draft.fill_date ? { fill_date: draft.fill_date } : {}),
-        ...(draft.amount ? { amount: fixDp('amount', draft.amount) } : {}),
-        ...(draft.receipt_no ? { receipt_no: draft.receipt_no } : {}),
-        ...(draft.station ? { station: draft.station } : {})
-      })
+      return fillRead(
+        row.key,
+        ({
+          scan: 'done',
+          ...(draft.fill_date ? { fill_date: draft.fill_date } : {}),
+          ...(draft.amount ? { amount: fixDp('amount', draft.amount) } : {}),
+          ...(draft.receipt_no ? { receipt_no: draft.receipt_no } : {}),
+          ...(draft.station ? { station: draft.station } : {})
+        })
+      )
     const card = (draft.payment || row.payment) === 'fleet_card'
     const litres = draft.litres ? fixDp('litres', draft.litres) : row.litres
     // a fleet card row: no amount guessed from litres × pump price (the card is charged less)
     const amount = draft.amount && !(card && draft.amount_from_price) ? fixDp('amount', draft.amount) : row.amount
-    update(row.key, {
+    fillRead(row.key, ({
       scan: 'done',
       ...(draft.fill_date ? { fill_date: draft.fill_date } : {}),
       ...(draft.litres ? { litres } : {}),
@@ -285,7 +318,7 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
       ...(draft.station ? { station: draft.station } : {}),
       ...(draft.product ? { description: draft.product } : {}),
       ...(draft.payment ? { payment: draft.payment, subsidised: draft.payment === 'fleet_card' } : {})
-    })
+    }))
   }
 
   const total = lines.reduce((s, l) => s + (Number(l.amount) || 0), 0)
