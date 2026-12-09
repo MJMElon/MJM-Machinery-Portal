@@ -207,8 +207,9 @@ export function withFuelRole(perms, role) {
 
 // User setting → Pages: which Fuel Manage pages a person can see, and how much
 // they can do there. Each level is the set of rights it gives in the section(s).
-// Fuel Claims "Off" also sets perms.fuel_off = ['claims'] so the MJM Intranet
-// Fuel icon does not give it back (migration 20270111).
+// The MJM Intranet Fuel Claims icon gives: Fuel Claims (own claims), Reports
+// (View) and Fleet Card Manage (View) (migration 20270212). Setting one of
+// these Off also puts it in perms.fuel_off so the icon does not give it back.
 // Claims Approval (approvers) and the all-claims list (accountants) are not
 // set here: they follow "Claims approved by" and the Accountant role.
 export const FUEL_PAGES = [
@@ -259,14 +260,18 @@ export const FUEL_PAGES = [
 ]
 const PAGE_ACTIONS = { claims: ['view', 'add', 'edit', 'delete'], fuel_record: ['view', 'add', 'edit', 'delete'], cards: ['view', 'add', 'edit', 'delete'], usage: ['view', 'add', 'delete'], report: ['view'] }
 export const fuelOff = (perms) => (Array.isArray(perms?.fuel_off) ? perms.fuel_off : [])
-/** A person's level on a page ('off', 'view', …). iconClaims: the Intranet Fuel icon gives own claims. */
-export function pageLevel(perms, page, iconClaims = false) {
+// What the Intranet Fuel Claims icon gives on each page (unless the page is in fuel_off)
+export const ICON_FUEL_PAGES = { claims: 'own', usage: 'view', cards: 'view' }
+/** A person's level on a page ('off', 'view', …). iconFuel: the person has the Intranet Fuel Claims icon. */
+export function pageLevel(perms, page, iconFuel = false) {
+  const off = fuelOff(perms).includes(page.key)
   if (page.key === 'claims') {
-    if (fuelOff(perms).includes('claims')) return 'off'
-    return iconClaims || has(perms, 'claims', 'add') ? 'own' : 'off'
+    if (off) return 'off'
+    return iconFuel || has(perms, 'claims', 'add') ? 'own' : 'off'
   }
   const sec = page.sections[0]
   let best = page.key === 'usage' && has(perms, 'report', 'view') ? 'view' : 'off' // old "Report" right
+  if (iconFuel && !off && ICON_FUEL_PAGES[page.key]) best = ICON_FUEL_PAGES[page.key]
   for (const [k, , acts] of page.levels) if (acts.length && acts.every((a) => has(perms, sec, a))) best = k
   return best
 }
@@ -281,10 +286,10 @@ export function withPageLevel(perms, page, level) {
     if (list.length) next[sec] = list
     else delete next[sec]
   }
-  if (page.key === 'claims') {
+  if (ICON_FUEL_PAGES[page.key]) {
     const off = new Set(fuelOff(perms))
-    if (level === 'off') off.add('claims')
-    else off.delete('claims')
+    if (level === 'off') off.add(page.key)
+    else off.delete(page.key)
     if (off.size) next.fuel_off = [...off]
     else delete next.fuel_off
   }
