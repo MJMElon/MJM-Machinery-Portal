@@ -4,7 +4,7 @@ import { Button } from '../ui.jsx'
 import { IconChevron, IconCheck, IconEye, IconPaperclip, IconPrint, IconRefresh, IconSearch, IconX } from '../icons.jsx'
 import { StatusBadge } from './shared.jsx'
 import { PaymentDocsButton } from './PaymentDocs.jsx'
-import { CLAIM_STATUS, isCancelled, isReload, isTopupDraft, openPaymentDoc, openReceipt, receiptUrls, topupStage } from '../../lib/diesel.js'
+import { CLAIM_STATUS, isCancelled, isReload, linePaths, isTopupDraft, openPaymentDoc, openReceipt, receiptUrls, topupStage } from '../../lib/diesel.js'
 import { day, money, num } from '../../lib/format.js'
 
 // Claims Approval: one table for the three tabs, same columns and spacing.
@@ -63,7 +63,7 @@ export function ClaimsTable({
   const ticks = mode !== 'all'
 
   // Signed links for every receipt picture in the list (refreshed with the list).
-  const paths = rows.flatMap((c) => linesOf(c.id).map((l) => l.receipt_path)).filter(Boolean)
+  const paths = rows.flatMap((c) => linesOf(c.id).flatMap(linePaths))
   const pathKey = paths.join('|')
   useEffect(() => {
     let live = true
@@ -97,7 +97,8 @@ export function ClaimsTable({
     setPicked(new Set())
   }
 
-  const receiptsOf = (c) => linesOf(c.id).filter((l) => l.receipt_path)
+  // one entry per receipt file (a row can have more than one)
+  const receiptsOf = (c) => linesOf(c.id).flatMap((l) => linePaths(l).map((p, j) => ({ ...l, receipt_path: p, id: j ? `${l.id}-${j}` : l.id })))
   // The receipt pictures of a claim: click one to see it big
   const receiptThumbs = (c, pics) => (
     <div className="flex flex-wrap gap-1.5">

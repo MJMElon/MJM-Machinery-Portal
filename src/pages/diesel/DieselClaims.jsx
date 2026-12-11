@@ -5,7 +5,7 @@ import { Button, Card, Modal } from '../../components/ui.jsx'
 import { IconBell, IconClock, IconEye, IconPencil, IconPlus, IconPrint, IconSend, IconTrash, IconX } from '../../components/icons.jsx'
 import { Empty, ErrorBox, Loading, StatusBadge } from '../../components/diesel/shared.jsx'
 import { FuelDashboard } from '../../components/diesel/FuelDashboard.jsx'
-import { CLAIM_STATUS, cancelTopup, cancelTopupClaim, cancelClaim as cancelAnyClaim, claimCancellable, claimDeletable, deleteClaim, isCancelled, listTopups, topupNo, isReload, isTopupDraft, topupStage, listClaimCards, listClaimLines, listClaims, listPaymentDocs, listPeople, listClaimVehicles, notifyClaim, personLabel, remindApprovers, removeReceipt, setClaimStatus } from '../../lib/diesel.js'
+import { CLAIM_STATUS, cancelTopup, cancelTopupClaim, cancelClaim as cancelAnyClaim, claimCancellable, claimDeletable, deleteClaim, isCancelled, listTopups, topupNo, isReload, linePaths, isTopupDraft, topupStage, listClaimCards, listClaimLines, listClaims, listPaymentDocs, listPeople, listClaimVehicles, notifyClaim, personLabel, remindApprovers, removeReceipt, setClaimStatus } from '../../lib/diesel.js'
 import { printClaim } from '../../components/diesel/ClaimPrint.js'
 import { printTopupRequest } from '../../components/diesel/TopupPrint.js'
 import { Tip, dayTime } from '../../components/diesel/ClaimsTable.jsx'
@@ -73,7 +73,7 @@ export default function DieselClaims() {
         for (const x of expired) {
           try {
             await deleteClaim(x.id)
-            ls.filter((l) => l.claim_id === x.id).forEach((l) => removeReceipt(l.receipt_path))
+            ls.filter((l) => l.claim_id === x.id).flatMap(linePaths).forEach(removeReceipt)
             gone.add(x.id)
           } catch {
             /* the nightly clean-up in the database takes it */
@@ -161,7 +161,7 @@ export default function DieselClaims() {
     setError('')
     try {
       await deleteClaim(c.id)
-      linesOf(c.id).forEach((l) => removeReceipt(l.receipt_path))
+      linesOf(c.id).flatMap(linePaths).forEach(removeReceipt)
       await load()
     } catch (e) {
       setError(e.message)
@@ -256,9 +256,17 @@ export default function DieselClaims() {
         <StatusBadge status={c.status} stage={topupStage(c, docs[c.id]?.length > 0)} />
       )}
       {c.status === 'draft' && <DraftCountdown claim={c} />}
-      <PaymentDocsButton docs={docs[c.id]} />
     </span>
   )
+  // Attachment column: the payment slip from Accounts (a top-up's reload receipt is inside the claim)
+  const slipOf = (c) =>
+    docs[c.id]?.length ? (
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-slate-600">
+        Payment slip : <PaymentDocsButton docs={docs[c.id]} />
+      </span>
+    ) : (
+      <span className="text-xs text-slate-300">—</span>
+    )
   // short: the mobile card, everything on one line (Cash: 1 · Subsidy: 1 · Reload: 1)
   const descOf = (c, cash, sub, reload, short = false) => (
     <>
@@ -437,13 +445,14 @@ export default function DieselClaims() {
                       <span className="font-semibold tabular-nums text-slate-900">{money(cash.amount + reload.amount)}</span>
                     </span>
                   </div>
+                  {docs[c.id]?.length > 0 && <div>{slipOf(c)}</div>}
                   <div className="flex flex-wrap items-center justify-between gap-0.5">{actionsOf(c)}</div>
                 </li>
               )
             })}
           </ul>
           <div className="hidden overflow-x-auto md:block">
-            <table className="w-full min-w-[1040px] text-sm">
+            <table className="w-full min-w-[1180px] text-sm">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                   <th className="w-20 py-2.5 pl-5 pr-3">No.</th>
@@ -453,7 +462,8 @@ export default function DieselClaims() {
                   <th className="w-24 px-3 py-2.5 text-right">Litre</th>
                   <th className="w-32 px-3 py-2.5 text-right">Total fuel expenses</th>
                   <th className="w-36 px-3 py-2.5 text-right">Claim payable amount</th>
-                  <th className="w-64 py-2.5 pl-6 pr-4 text-center">Action</th>
+                  <th className="w-36 px-3 py-2.5">Attachment</th>
+                  <th className="w-64 py-2.5 pl-2 pr-4 text-center">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -474,7 +484,8 @@ export default function DieselClaims() {
                       <td className="px-3 py-3 text-right tabular-nums align-middle text-slate-400">—</td>
                       <td className="px-3 py-3 text-right tabular-nums align-middle text-slate-400">—</td>
                       <td className="px-3 py-3 text-right font-semibold tabular-nums text-slate-900 align-middle">{money(Number(r.amount || 0))}</td>
-                      <td className="py-3 pl-6 pr-4 align-middle">
+                      <td className="px-3 py-3 align-middle" />
+                      <td className="py-3 pl-2 pr-4 align-middle">
                         <div className="flex items-center justify-center gap-0.5">
                           <ActionButton onClick={() => cancelRequest(r)} label="Cancel this top up request" Icon={IconTrash} danger disabled={busyId === r.id} />
                         </div>
@@ -502,7 +513,8 @@ export default function DieselClaims() {
                       <td className="px-3 py-3 text-right tabular-nums align-middle">{num(cash.litres + sub.litres, 2)} L</td>
                       <td className="px-3 py-3 text-right tabular-nums align-middle">{money(cash.amount + sub.amount)}</td>
                       <td className="px-3 py-3 text-right font-semibold tabular-nums text-slate-900 align-middle">{money(cash.amount + reload.amount)}</td>
-                      <td className="py-3 pl-6 pr-4 align-middle">
+                      <td className="px-3 py-3 align-middle">{slipOf(c)}</td>
+                      <td className="py-3 pl-2 pr-4 align-middle">
                         <div className="flex items-center justify-center gap-0.5">{actionsOf(c)}</div>
                       </td>
                     </tr>

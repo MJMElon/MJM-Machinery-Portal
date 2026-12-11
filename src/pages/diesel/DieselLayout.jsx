@@ -6,7 +6,6 @@ import { useCompany } from '../../lib/CompanyContext.jsx'
 import { useDieselAccess } from '../../lib/diesel.js'
 import { FROM_INTRANET, useAuth } from '../../auth/AuthContext.jsx'
 import { DieselClaimsIcon, DieselUsageIcon, FleetCardIcon, FuelRecordIcon, FuelUsersIcon } from '../../components/AppIcons.jsx'
-import { useWindows } from '../../components/Windows.jsx'
 import { EMBEDDED } from '../../components/Shell.jsx'
 
 // Fuel Manage: four modules. The landing page shows them as square icons;
@@ -45,11 +44,11 @@ export const fuelWindow = (m) => ({ key: m.to.replace('/', '').replace('/', '-')
 
 // the arrival from MJM Intranet has been shown its landing page (once per page load)
 let landedFromIntranet = false
+let arrivalPath = null // the first Fuel Manage page of this page load
 
 export default function DieselLayout() {
   const navigate = useNavigate()
   const { pathname } = useLocation()
-  const { open } = useWindows()
   const { current, loaded } = useCompany()
   const { isSuperAdmin } = useAuth()
   const access = useDieselAccess(current?.diesel_enabled ? current.id : null)
@@ -62,28 +61,20 @@ export default function DieselLayout() {
     return () => document.documentElement.classList.remove('fuel-theme')
   }, [])
 
-  // Opened straight on a module (a bookmark, a link to #/diesel/claims): show
-  // the Fuel Manage page with that module in its window on top, as when it is
-  // opened inside CMMS 2 — closing the window (X) leaves the person on the
-  // Fuel Manage page.
-  // Arriving from MJM Intranet (the Fuel Claims icon there also links to
-  // #/diesel/claims): land on the Fuel Manage main page itself, no window
-  // opened — the person picks the module from there.
-  const direct = !EMBEDDED && DIESEL_MODULES.find((m) => m.to === pathname)
-  // The window starts loading as soon as the company is known; the module in
-  // it checks the person's access itself (no waiting for it here first).
+  // Fuel Manage has no module windows: each module is a page of its own (the top bar's back
+  // button: module → Fuel Manage main page → MJM Intranet).
+  // Arriving from MJM Intranet (the Fuel Claims icon there links to #/diesel/claims): land on
+  // the Fuel Manage main page itself — the person picks the module from there.
+  if (arrivalPath === null) arrivalPath = pathname
+  const direct = !EMBEDDED && FROM_INTRANET && !landedFromIntranet && pathname === arrivalPath && DIESEL_MODULES.find((m) => m.to === pathname)
   const ready = loaded && current?.diesel_enabled
   useEffect(() => {
     if (!direct || !ready) return
+    landedFromIntranet = true // only the arrival itself
     navigate('/diesel', { replace: true })
-    if (FROM_INTRANET && !landedFromIntranet) {
-      landedFromIntranet = true // only the arrival itself; a module link used later opens its window
-      return
-    }
-    open(fuelWindow(direct))
   }, [direct, ready]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // About to switch to the Fuel Manage page with the module in a window.
+  // About to switch to the Fuel Manage main page.
   if (direct && ready)
     return (
       <div className="flex justify-center py-16 text-brand">

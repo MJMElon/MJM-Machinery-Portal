@@ -267,6 +267,9 @@ export const PAYMENT_NOTE = { cash: 'Non-subsidised', fleet_card: 'KPDN subsidy'
 // A line is a fill-up (receipt for fuel) or a fleet card reload: the person
 // paid cash to top up a fleet card and claims it back (payable, no litres).
 export const isReload = (l) => l?.line_kind === 'reload'
+/** Every receipt file of a claim row: the first one, then the more files (e.g. a top-up reloaded in two goes; migration 20270213). */
+export const linePaths = (l) => [l?.receipt_path, ...(l?.more_receipts || [])].filter(Boolean)
+export const MAX_ROW_FILES = 5
 /** A fleet card fill-up (KPDN subsidised diesel): its RM/L is amount ÷ litres, not the printed pump price. */
 export const isSubsidisedFill = (l) => !isReload(l) && l?.payment === 'fleet_card'
 /** The RM/L to show for a claim row ('' when there is none). */
@@ -449,6 +452,8 @@ async function replaceLines(claimId, lines) {
     description: l.description || null,
     remark: l.remark || null,
     receipt_path: l.receipt_path || null,
+    // more receipt files on the row (migration 20270213); only sent when the row has some, so older databases still save
+    ...((l.more_receipts || []).length ? { more_receipts: l.more_receipts } : 'more_receipts' in l ? { more_receipts: [] } : {}),
     // Bill to company (migration 20261229); only sent when one is chosen, so older databases still save
     ...(l.bill_to_company_id ? { bill_to_company_id: l.bill_to_company_id } : 'bill_to_company_id' in l ? { bill_to_company_id: null } : {})
   }))
@@ -456,13 +461,16 @@ async function replaceLines(claimId, lines) {
   // Columns an older database may not have yet: saved without them (pump price = reference only)
   let send = rows
   let { error } = await supabase.from(LINES).upsert(send, { onConflict: 'id' })
-  for (let i = 0; i < 2 && error && ['PGRST204', '42703'].includes(error.code); i++) {
+  for (let i = 0; i < 3 && error && ['PGRST204', '42703'].includes(error.code); i++) {
     const msg = error.message || ''
     if (/bill_to/.test(msg)) {
       if (send.some((r) => r.bill_to_company_id)) throw new Error('Bill to company needs the SQL migration 20261229 in the database first.')
       send = send.map(({ bill_to_company_id, ...r }) => r) // eslint-disable-line no-unused-vars
     } else if (/pump_price/.test(msg)) send = send.map(({ pump_price, ...r }) => r) // eslint-disable-line no-unused-vars
-    else break
+    else if (/more_receipts/.test(msg)) {
+      if (send.some((r) => r.more_receipts?.length)) throw new Error('More than one file on a row needs the SQL migration 20270213 in the database first.')
+      send = send.map(({ more_receipts, ...r }) => r) // eslint-disable-line no-unused-vars
+    } else break
     ;({ error } = await supabase.from(LINES).upsert(send, { onConflict: 'id' }))
   }
   if (error) throw friendly(error)

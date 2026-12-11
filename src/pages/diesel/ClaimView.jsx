@@ -13,6 +13,7 @@ import {
   getClaimLines,
   listPaymentDocs,
   isReload,
+  linePaths,
   isSubsidisedFill,
   isTopupDraft,
   ownClaimHint,
@@ -23,7 +24,6 @@ import {
   cancelClaim as cancelAnyClaim,
   claimCancellable,
   claimDeletable,
-  sendBackTopupClaim,
   linePrice,
   listClaimCards,
   listPeople,
@@ -71,7 +71,6 @@ export default function ClaimView() {
   const [cancelling, setCancelling] = useState(false)
   const [paying, setPaying] = useState(false)
   const [vouchering, setVouchering] = useState(false) // Accounts attach the payment slip of an approved top-up
-  const [sendingBack, setSendingBack] = useState(false) // Accounts: the reload receipt is not right
   const [docs, setDocs] = useState([])
   const [timeline, setTimeline] = useState(null) // the claim's steps with names and times (null before migration 20270120)
   const [checks, setChecks] = useState(null) // fleet card receipts → their Fuel Records fill-up (null before migration 20270123)
@@ -90,7 +89,7 @@ export default function ClaimView() {
       setCards(cs)
       setPeople(p)
       const urls = {}
-      for (const l of ls) if (l.receipt_path && !/\.pdf$/i.test(l.receipt_path)) urls[l.id] = await receiptUrl(l.receipt_path)
+      for (const l of ls) for (const p of linePaths(l)) if (!/\.pdf$/i.test(p)) urls[p] = await receiptUrl(p)
       setImgs(urls)
       setError('')
     } catch (e) {
@@ -182,7 +181,7 @@ export default function ClaimView() {
     window.confirm('Delete this claim? This cannot be undone.') &&
     act(async () => {
       await deleteClaim(claim.id)
-      lines.forEach((l) => removeReceipt(l.receipt_path))
+      lines.flatMap(linePaths).forEach(removeReceipt)
       navigate('/diesel/claims', { replace: true })
     })
 
@@ -223,21 +222,7 @@ export default function ClaimView() {
             Mark paid
           </Button>
         ))}
-      {canPay && claim.topup_request_id && (
-        <Button variant="secondary" className="text-red-600" disabled={busy} onClick={() => setSendingBack(true)}>
-          Send back
-        </Button>
-      )}
-      {canApprove && (
-        <Button variant="secondary" disabled={busy} onClick={() => review('pending')}>
-          Back to pending
-        </Button>
-      )}
     </>
-  ) : claim.status === 'rejected' && canApprove ? (
-    <Button variant="secondary" disabled={busy} onClick={() => review('pending', null)}>
-      Back to pending
-    </Button>
   ) : claim.status === 'paid' && canPay ? (
     <Button variant="secondary" disabled={busy} onClick={() => window.confirm('Undo paid? The claim goes back to Approved.') && review('approved')}>
       Undo paid
@@ -269,7 +254,7 @@ export default function ClaimView() {
                 <span className="text-sm font-normal text-slate-500">Created on {day(claim.submitted_on || claim.fill_date)}</span>
                 <StatusBadge status={claim.status} cancelled={isCancelled(claim)} stage={topupStage(claim, docs.length > 0)} />
                 {claim.status === 'draft' && <DraftCountdown claim={claim} />}
-                <PaymentDocsButton docs={docs} />
+                {!claim.topup_request_id && <PaymentDocsButton docs={docs} />}
               </span>
               </span>
             ) : (
@@ -355,7 +340,7 @@ export default function ClaimView() {
                     <th className="w-32 px-3 py-2.5 text-right">Claim payable amount</th>
                     <th className="w-36 px-3 py-2.5">Payment method</th>
                     <th className="w-44 px-3 py-2.5">Remark</th>
-                    <th className="w-24 py-2.5 pl-3 pr-5 text-center">Attachment</th>
+                    <th className="w-32 py-2.5 pl-3 pr-5 text-center">Attachment</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -408,17 +393,30 @@ export default function ClaimView() {
                         <span className="block">{l.remark || (l.bill_to_company_id ? '' : '—')}</span>
                       </td>
                       <td className="py-2 pl-3 pr-5">
-                        {l.receipt_path ? (
-                          <button
-                            type="button"
-                            onClick={() => openReceipt(l.receipt_path).catch((e) => window.alert(e.message))}
-                            className="mx-auto flex h-11 w-11 items-center justify-center overflow-hidden rounded-md border border-slate-200 bg-slate-50 transition hover:border-brand hover:ring-2 hover:ring-brand/30"
-                            title="Open the receipt"
-                          >
-                            {imgs[l.id] ? <img src={imgs[l.id]} alt={`Receipt ${i + 1}`} className="h-full w-full object-cover" /> : <span className="text-[10px] font-bold text-red-600">PDF</span>}
-                          </button>
+                        {/* a top-up's reload row: the payment slip from Accounts, then the reload receipt(s) */}
+                        {claim.topup_request_id && isReload(l) && (
+                          <div className="mb-1.5">
+                            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Payment slip</p>
+                            {docs.length ? <PaymentDocsButton docs={docs} /> : <span className="text-xs text-slate-400">Not attached yet</span>}
+                          </div>
+                        )}
+                        {claim.topup_request_id && isReload(l) && <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Receipt</p>}
+                        {linePaths(l).length ? (
+                          <div className={`flex flex-wrap gap-1.5 ${claim.topup_request_id && isReload(l) ? '' : 'justify-center'}`}>
+                            {linePaths(l).map((p, j) => (
+                              <button
+                                key={p}
+                                type="button"
+                                onClick={() => openReceipt(p).catch((e) => window.alert(e.message))}
+                                className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-md border border-slate-200 bg-slate-50 transition hover:border-brand hover:ring-2 hover:ring-brand/30"
+                                title={linePaths(l).length > 1 ? `Open receipt file ${j + 1}` : 'Open the receipt'}
+                              >
+                                {imgs[p] ? <img src={imgs[p]} alt={`Receipt ${i + 1}${j ? `.${j + 1}` : ''}`} className="h-full w-full object-cover" /> : <span className="text-[10px] font-bold text-red-600">PDF</span>}
+                              </button>
+                            ))}
+                          </div>
                         ) : (
-                          <span className="block text-center text-xs text-red-500">No receipt</span>
+                          <span className={`block text-xs text-red-500 ${claim.topup_request_id && isReload(l) ? '' : 'text-center'}`}>No receipt</span>
                         )}
                       </td>
                     </tr>
@@ -464,22 +462,6 @@ export default function ClaimView() {
 
       {vouchering && (
         <MarkPaidModal voucher claims={[claim]} payableOf={() => payable} claimNo={claimNo} nameOf={() => claimantName} onPaid={load} onClose={() => setVouchering(false)} />
-      )}
-
-      {sendingBack && (
-        <RejectModal
-          title={`Send back top-up claim ${claimNo(claim, 0)}`}
-          action="Send back"
-          hint="What is not right with the reload receipt (the requester will see this)"
-          onClose={() => setSendingBack(false)}
-          onReject={(note) => {
-            setSendingBack(false)
-            act(async () => {
-              await sendBackTopupClaim(claim.id, note)
-              await load()
-            })
-          }}
-        />
       )}
 
       {cancelling && (

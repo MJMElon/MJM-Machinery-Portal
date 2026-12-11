@@ -12,6 +12,8 @@
 //                                        "ready to pay" to the accountants
 //   rejected, called by the reviewer  → "rejected" (with the reason) to the claimant
 //   paid,     called by the accountant → "paid" to the claimant
+//   a top-up claim submitted with its reload receipt (approved at once), called by the
+//   claimant → "reload receipt to check" to the accountants
 // Each message goes out once (table machinery_claim_notifications).
 //
 // Secrets (Supabase → Edge Functions → Secrets):
@@ -88,7 +90,14 @@ Deno.serve(async (req) => {
   // Which message, and is the caller the one who caused it?
   let event = ''
   let stamp = ''
-  if (claim.status === 'pending' && claim.claimant_id === me.id) {
+  let topupReceipt = false
+  if (claim.topup_request_id && claim.status === 'approved' && claim.claimant_id === me.id) {
+    // a top-up claim submitted with its reload receipt (approved at once, from the top-up request):
+    // the accountants check the receipt and mark it complete
+    event = 'approved'
+    topupReceipt = true
+    stamp = `topup-receipt:${claim.reviewed_at}`
+  } else if (claim.status === 'pending' && claim.claimant_id === me.id) {
     event = 'submitted'
     // The claimant's bell in My Claims: a reminder to the approvers, once a day.
     stamp = remind ? `reminder:${new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10)}` : String(claim.created_at)
@@ -148,6 +157,20 @@ Deno.serve(async (req) => {
         intro: remind ? `${claimant} is asking you to approve this fuel claim. You are their approver.` : `${claimant} has submitted a fuel claim. You are their approver.`,
         rows,
         button: 'Review claim',
+        link: link(`/diesel/claims/${claimId}?from=review`),
+      }),
+    ])
+  } else if (topupReceipt) {
+    const accountants = perms.filter((r) => r.user_id !== claim.claimant_id && has(r.perms, 'pay')).map((r) => r.user_id)
+    mails.push([
+      accountants,
+      `Top-up claim #${no} of ${claimant}: reload receipt to check (${rm(payable)})`,
+      page({
+        company: companyName,
+        heading: 'Fleet card top-up: reload receipt to check',
+        intro: `${claimant} has attached the reload receipt of an approved fleet card top-up. Check the receipt, then mark it complete.`,
+        rows,
+        button: 'Open claim',
         link: link(`/diesel/claims/${claimId}?from=review`),
       }),
     ])
