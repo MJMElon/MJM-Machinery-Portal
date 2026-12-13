@@ -101,6 +101,14 @@ export function CompanyProvider({ children }) {
   const active = useMemo(() => companies.filter((c) => c.is_active !== false), [companies])
   const groups = useMemo(() => groupByBusiness(businesses, active), [businesses, active])
   const current = companies.find((c) => c.id === currentId) || active[0] || null
+  // this tab keeps the company it shows (also one read from another tab's choice at start)
+  useEffect(() => {
+    try {
+      if (current?.id) sessionStorage.setItem(KEY, current.id)
+    } catch {
+      /* ignore */
+    }
+  }, [current?.id])
   const businessesOf = useCallback(
     (c) => businesses.filter((b) => (c?.business_ids || []).includes(b.id)),
     [businesses]
@@ -121,9 +129,12 @@ export function CompanyProvider({ children }) {
 
 export const useCompany = () => useContext(CompanyContext)
 
+// The company is remembered per browser TAB (sessionStorage), and also browser-wide (localStorage)
+// for a new tab. So a reload of this tab (e.g. the automatic one after a new version goes live)
+// stays on this tab's company, even when another tab of CMMS 2 works on another company.
 function read() {
   try {
-    return localStorage.getItem(KEY)
+    return sessionStorage.getItem(KEY) || localStorage.getItem(KEY)
   } catch {
     return null
   }
@@ -131,6 +142,7 @@ function read() {
 
 function write(id) {
   try {
+    sessionStorage.setItem(KEY, id)
     localStorage.setItem(KEY, id)
   } catch {
     // ignore (private mode)
