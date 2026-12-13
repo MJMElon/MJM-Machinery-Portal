@@ -153,6 +153,12 @@ export async function listClaims(companyId, filter = {}) {
   return data || []
 }
 
+/** The people MJM Intranet opens Fuel for in a company: { scoped, users: [user ids] }; null before migration 20270214. */
+export async function fuelCompanyPeople(companyId) {
+  const { data, error } = await supabase.rpc('machinery_fuel_company_people', { p_company: companyId })
+  return error ? null : data
+}
+
 export async function getClaim(id) {
   const { data, error } = await supabase.from(DIESEL.claims).select('*').eq('id', id).maybeSingle()
   if (error) throw friendly(error)
