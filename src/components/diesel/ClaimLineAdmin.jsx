@@ -36,9 +36,7 @@ export function AdminLineActions({ claim, line, check, onEdit, onMatch, onUnmatc
   const diff = paired && Math.abs(Number(check.usage_amount) - Number(line.amount)) >= 0.01
   return (
     <span className="mt-1 flex flex-wrap gap-1">
-      <button type="button" className={linkBtn} onClick={onEdit} title="Admin: correct this row (reason required)">
-        Edit
-      </button>
+      {/* Edit (any field) is hidden for now; Match manually changes the row to the usage record */}
       {active && !paired && (
         <button type="button" className={linkBtn} onClick={onMatch} title="Admin: pick the Fuel Records fill-up of this receipt">
           Match manually
@@ -178,13 +176,26 @@ export function EditLineModal({ claim, line, initial, onClose, onDone }) {
   )
 }
 
-// Match by hand. Left: the fleet card usage records (Fuel Records) not matched yet, 3 days either side,
-// on this card or another card the claimant drives; pick one. Right: the claimant's record with the
-// attached receipt(s) (click to open), so the two can be compared. Confirm can take the usage record's RM.
+// Match by hand. Two boxes of the same width and the same columns (Date · Litre · Final amount):
+// left the fleet card usage records (Fuel Records) not matched yet, 3 days either side, on this card or
+// another card the claimant drives; right the claimant's record with the attached receipt(s).
+// Picking a usage record shows "Changes": the claimant record before → after (the usage record's
+// date, litre and final amount, which can still be adjusted). Save matches the two and changes the row.
+const recCols = 'grid grid-cols-[1.6fr_1fr_1.2fr] items-center gap-2'
+function RecordHead() {
+  return (
+    <div className={`${recCols} border-b border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500`}>
+      <span className="pl-6">Date</span>
+      <span className="text-right">Litre</span>
+      <span className="text-right">Final amount</span>
+    </div>
+  )
+}
+
 export function MatchLineModal({ line, onClose, onDone }) {
   const [list, setList] = useState(undefined)
   const [pick, setPick] = useState(null)
-  const [copy, setCopy] = useState(true)
+  const [after, setAfter] = useState(null) // { fill_date, litres, amount }
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -208,13 +219,33 @@ export function MatchLineModal({ line, onClose, onDone }) {
     }
   }, [line])
   const chosen = (list || []).find((u) => u.usage_id === pick)
-  const rmDiff = chosen && Math.abs(Number(chosen.amount) - Number(line.amount)) >= 0.01
+  const choose = (u) => {
+    setPick(u.usage_id)
+    setAfter({ fill_date: u.fill_date, litres: String(Number(u.litres)), amount: Number(u.amount).toFixed(2) })
+  }
+  const rows = after
+    ? [
+        ['fill_date', 'Date', line.fill_date, after.fill_date, (v) => day(v)],
+        ['litres', 'Litre', line.litres, after.litres, (v) => `${num(v, 2)} L`],
+        ['amount', 'Final amount', line.amount, after.amount, (v) => money(v)]
+      ]
+    : []
+  const differs = (k, b, a) => (k === 'fill_date' ? b !== a : r2(b) !== r2(a))
+  const valid = after && after.fill_date && Number(after.litres) > 0 && after.amount !== '' && Number(after.amount) >= 0
 
   async function save() {
     setBusy(true)
     setError('')
+    const why = reason.trim() || 'Matched with fleet card usage record'
     try {
-      await adminMatchLine(line.id, pick, rmDiff && copy, reason.trim())
+      // 1) match the two; 2) change the row to the "after" values (the match stays: same date)
+      await adminMatchLine(line.id, pick, false, why)
+      if (rows.some(([k, , b, a]) => differs(k, b, a)))
+        await adminUpdateClaimLine(
+          line.id,
+          { fill_date: after.fill_date, litres: r2(after.litres), amount: r2(after.amount), receipt_no: line.receipt_no, remark: line.remark },
+          why
+        )
       onDone()
     } catch (e) {
       setError(e.message)
@@ -223,36 +254,28 @@ export function MatchLineModal({ line, onClose, onDone }) {
   }
 
   const boxTitle = 'mb-2 text-xs font-bold uppercase tracking-wide text-slate-600'
+  const cellInput = 'h-8 w-full rounded-lg border border-slate-300 px-2 text-right text-sm tabular-nums outline-none focus:border-brand focus:ring-2 focus:ring-brand/20'
   return (
     <Modal open onClose={onClose} wide="xl" title="Match with Fleet card fuel usage record">
       <Err>{error}</Err>
-      <div className="grid gap-4 md:grid-cols-[3fr_2fr]">
+      <div className="grid gap-4 md:grid-cols-2">
         {/* left: the fleet card usage records to choose from */}
         <div className="min-w-0">
           <p className={boxTitle}>Fleet Card usage record</p>
-          {list === undefined ? (
-            <p className="rounded-xl border border-slate-200 py-8 text-center text-sm text-slate-400">Loading…</p>
-          ) : list.length === 0 ? (
-            <p className="rounded-xl border border-slate-200 bg-slate-50 py-8 text-center text-sm text-slate-500">No unmatched fleet card usage record 3 days either side.</p>
-          ) : (
-            <div className="max-h-80 overflow-y-auto rounded-xl border border-slate-200">
-              <table className="w-full text-sm">
-                <thead className="sticky top-0 bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  <tr>
-                    <th className="w-8 px-2 py-2" />
-                    <th className="px-2 py-2">Date</th>
-                    <th className="px-2 py-2 text-right">Litre</th>
-                    <th className="px-2 py-2 text-right">Final amount</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {list.map((u) => (
-                    <tr key={u.usage_id} onClick={() => setPick(u.usage_id)} className={`cursor-pointer ${pick === u.usage_id ? 'bg-brand/10' : 'hover:bg-slate-50'}`}>
-                      <td className="px-2 py-2 text-center">
-                        <input type="radio" name="usage" checked={pick === u.usage_id} onChange={() => setPick(u.usage_id)} aria-label={`Usage record ${u.fill_date}`} />
-                      </td>
-                      <td className="px-2 py-2 tabular-nums">
-                        <span className="whitespace-nowrap font-medium text-slate-800">
+          <div className="overflow-hidden rounded-xl border border-slate-200">
+            <RecordHead />
+            {list === undefined ? (
+              <p className="py-6 text-center text-sm text-slate-400">Loading…</p>
+            ) : list.length === 0 ? (
+              <p className="py-6 text-center text-sm text-slate-500">No unmatched fleet card usage record 3 days either side.</p>
+            ) : (
+              <div className="max-h-72 divide-y divide-slate-100 overflow-y-auto">
+                {list.map((u) => (
+                  <label key={u.usage_id} className={`${recCols} cursor-pointer px-3 py-2 text-sm ${pick === u.usage_id ? 'bg-brand/10' : 'hover:bg-slate-50'}`}>
+                    <span className="flex items-start gap-2">
+                      <input type="radio" name="usage" className="mt-1" checked={pick === u.usage_id} onChange={() => choose(u)} />
+                      <span>
+                        <span className="block whitespace-nowrap font-medium tabular-nums text-slate-800">
                           {day(u.fill_date)}
                           {u.fill_time ? <span className="font-normal text-slate-400"> {u.fill_time}</span> : null}
                         </span>
@@ -261,79 +284,104 @@ export function MatchLineModal({ line, onClose, onDone }) {
                           {u.driver ? ` · ${u.driver}` : ''}
                           {!u.same_card && <span className="ml-1 rounded bg-amber-100 px-1 font-semibold text-amber-800">other card</span>}
                         </span>
-                      </td>
-                      <td className={`px-2 py-2 text-right tabular-nums ${Math.abs(Number(u.litres) - Number(line.litres)) <= 0.05 ? 'font-semibold text-emerald-700' : ''}`}>{num(u.litres, 2)} L</td>
-                      <td className="px-2 py-2 text-right font-semibold tabular-nums text-slate-900">{money(u.amount)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-
-        {/* right: what the claimant put in, with the receipt */}
-        <div className="min-w-0">
-          <p className={boxTitle}>Claimant record</p>
-          <div className="rounded-xl border border-slate-200 p-3">
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
-              <dt className="text-slate-500">Date</dt>
-              <dd className="font-medium tabular-nums text-slate-900">{day(line.fill_date)}</dd>
-              <dt className="text-slate-500">Litre</dt>
-              <dd className="tabular-nums text-slate-900">{num(line.litres, 2)} L</dd>
-              <dt className="text-slate-500">Final amount</dt>
-              <dd className={`font-semibold tabular-nums ${rmDiff ? 'text-red-600' : 'text-slate-900'}`}>{money(line.amount)}</dd>
-              {line.receipt_no && (
-                <>
-                  <dt className="text-slate-500">Receipt no.</dt>
-                  <dd className="break-all text-slate-700">{line.receipt_no}</dd>
-                </>
-              )}
-            </dl>
-            <p className="mb-1.5 mt-3 text-xs font-semibold text-slate-500">Attached receipt</p>
-            {files.length ? (
-              <div className="flex flex-wrap gap-2">
-                {files.map((p, j) => (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => openReceipt(p).catch((e) => window.alert(e.message))}
-                    title={`Open receipt${files.length > 1 ? ` ${j + 1}` : ''}`}
-                    className="flex h-24 w-20 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-50 transition hover:border-brand hover:ring-2 hover:ring-brand/30"
-                  >
-                    {thumbs[p] ? <img src={thumbs[p]} alt={`Receipt ${j + 1}`} className="h-full w-full object-cover" /> : <span className="text-xs font-bold text-red-600">PDF</span>}
-                  </button>
+                      </span>
+                    </span>
+                    <span className={`text-right tabular-nums ${Math.abs(Number(u.litres) - Number(line.litres)) <= 0.05 ? 'font-semibold text-emerald-700' : 'text-slate-800'}`}>{num(u.litres, 2)} L</span>
+                    <span className="text-right font-semibold tabular-nums text-slate-900">{money(u.amount)}</span>
+                  </label>
                 ))}
               </div>
-            ) : (
-              <p className="text-xs text-red-500">No receipt attached</p>
             )}
+          </div>
+        </div>
+
+        {/* right: what the claimant put in, same columns, with the receipt */}
+        <div className="min-w-0">
+          <p className={boxTitle}>Claimant record</p>
+          <div className="overflow-hidden rounded-xl border border-slate-200">
+            <RecordHead />
+            <div className={`${recCols} px-3 py-2 text-sm`}>
+              <span className="pl-6">
+                <span className="block whitespace-nowrap font-medium tabular-nums text-slate-800">{day(line.fill_date)}</span>
+                {line.receipt_no && <span className="block break-all text-[11px] text-slate-500">{line.receipt_no}</span>}
+              </span>
+              <span className="text-right tabular-nums text-slate-800">{num(line.litres, 2)} L</span>
+              <span className={`text-right font-semibold tabular-nums ${chosen && differs('amount', line.amount, chosen.amount) ? 'text-red-600' : 'text-slate-900'}`}>{money(line.amount)}</span>
+            </div>
+            <div className="border-t border-slate-100 px-3 py-2">
+              <p className="mb-1.5 text-xs font-semibold text-slate-500">Attached receipt</p>
+              {files.length ? (
+                <div className="flex flex-wrap gap-2">
+                  {files.map((p, j) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => openReceipt(p).catch((e) => window.alert(e.message))}
+                      title={`Open receipt${files.length > 1 ? ` ${j + 1}` : ''}`}
+                      className="flex h-24 w-20 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-50 transition hover:border-brand hover:ring-2 hover:ring-brand/30"
+                    >
+                      {thumbs[p] ? <img src={thumbs[p]} alt={`Receipt ${j + 1}`} className="h-full w-full object-cover" /> : <span className="text-xs font-bold text-red-600">PDF</span>}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-red-500">No receipt attached</p>
+              )}
+            </div>
           </div>
         </div>
       </div>
 
-      {chosen && (
-        <div className="mt-3 space-y-3 rounded-xl border border-slate-200 p-3">
-          <p className="text-sm text-slate-700">
-            Match the claimant record with the usage record of <b>{day(chosen.fill_date)}</b> ({num(chosen.litres, 2)} L, {money(chosen.amount)}){!chosen.same_card && <> — the row moves to card <b>{chosen.card_no}</b></>}?
-          </p>
-          {rmDiff && (
-            <label className="flex items-start gap-2 text-sm text-slate-800">
-              <input type="checkbox" className="mt-0.5" checked={copy} onChange={(e) => setCopy(e.target.checked)} />
-              <span>
-                Also change the claim amount to the usage record amount: <span className="text-slate-500 line-through">{money(line.amount)}</span> → <b>{money(chosen.amount)}</b>
-              </span>
-            </label>
+      {chosen && after && (
+        <div className="mt-4">
+          <p className={boxTitle}>Changes</p>
+          <div className="overflow-hidden rounded-xl border border-slate-200">
+            <div className="grid grid-cols-[1fr_1.3fr_2rem_1.3fr] items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <span>Claimant record</span>
+              <span className="text-right">Before</span>
+              <span />
+              <span className="text-right">After</span>
+            </div>
+            {rows.map(([k, name, b, a, show]) => (
+              <div key={k} className="grid grid-cols-[1fr_1.3fr_2rem_1.3fr] items-center gap-2 border-b border-slate-100 px-3 py-2 text-sm last:border-0">
+                <span className="text-slate-600">{name}</span>
+                <span className={`text-right tabular-nums ${differs(k, b, a) ? 'text-slate-400 line-through' : 'text-slate-700'}`}>{show(b)}</span>
+                <span className={`text-center text-lg leading-none ${differs(k, b, a) ? 'text-brand-dark' : 'text-slate-300'}`} aria-hidden="true">
+                  →
+                </span>
+                {k === 'fill_date' ? (
+                  <input type="date" value={a} onChange={(e) => setAfter((x) => ({ ...x, fill_date: e.target.value }))} className={cellInput} aria-label="Date after" />
+                ) : (
+                  <input
+                    type="number"
+                    step="0.01"
+                    min={k === 'litres' ? '0.01' : '0'}
+                    inputMode="decimal"
+                    value={a}
+                    onChange={(e) => setAfter((x) => ({ ...x, [k]: e.target.value }))}
+                    className={`${cellInput} font-semibold`}
+                    aria-label={`${name} after`}
+                  />
+                )}
+              </div>
+            ))}
+          </div>
+          {!chosen.same_card && (
+            <p className="mt-2 text-xs text-amber-700">
+              The row moves to card <b>{chosen.card_no}</b>.
+            </p>
           )}
-          <Reason value={reason} onChange={setReason} required={false} hint="e.g. receipt date was a day off" />
+          <div className="mt-3">
+            <Reason value={reason} onChange={setReason} required={false} />
+          </div>
         </div>
       )}
       <div className="mt-3 flex justify-end gap-2">
         <Button variant="secondary" onClick={onClose}>
           Cancel
         </Button>
-        <Button disabled={!chosen || busy} onClick={save}>
-          {busy ? 'Matching…' : 'Confirm match'}
+        <Button disabled={!chosen || !valid || busy} onClick={save}>
+          {busy ? 'Saving…' : 'Save'}
         </Button>
       </div>
     </Modal>
