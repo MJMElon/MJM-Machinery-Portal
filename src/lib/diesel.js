@@ -347,7 +347,7 @@ export async function claimLineChecks(claimId) {
   return new Map((data || []).map((r) => [r.line_id, r]))
 }
 
-// ── Super Admin: correct someone else's fleet card rows, match them with Fuel Records (migration 20270215130000) ──
+// ── Fuel Manage admin / super admin: correct someone else's fleet card rows, match them with Fuel Records (migrations 20270215130000, 20270216120000) ──
 const rpc = async (fn, args) => {
   const { data, error } = await supabase.rpc(fn, args)
   if (error) throw error
@@ -373,7 +373,7 @@ export const adminUnmatchLine = (lineId, reason) => rpc('machinery_admin_unmatch
 export const adminUnmatchedSuggestions = (cardId, month) => rpc('machinery_admin_unmatched_suggestions', { p_card: cardId, p_month: month }).then((d) => d || [])
 /** Match several rows in one go, taking the Fuel Records RM: pairs = [{ line_id, usage_id }]. */
 export const adminMatchLines = (pairs) => rpc('machinery_admin_match_lines', { p_pairs: pairs, p_copy_amount: true })
-/** What super admins changed on a claim's rows (super admins only; [] for others or before the migration). */
+/** What admins changed on a claim's rows (Fuel Manage admin of the company / super admin; [] for others or before the migration). */
 export async function claimLineAudit(claimId) {
   const { data, error } = await supabase.from('machinery_claim_line_audit').select('*').eq('claim_id', claimId).order('changed_at')
   if (error) return []

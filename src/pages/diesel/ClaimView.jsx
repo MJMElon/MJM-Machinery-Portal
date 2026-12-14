@@ -57,6 +57,8 @@ import { AdminLineActions, ClaimLineAudit, EditLineModal, MatchLineModal, Unmatc
 export default function ClaimView() {
   const { company, access } = useOutletContext()
   const { user, isSuperAdmin } = useAuth()
+  // Fuel Manage admin of this company (or super admin): may correct / match anyone's fleet card rows
+  const fixer = isSuperAdmin || Boolean(access.fuelAdmin)
   const { id } = useParams()
   const [params] = useSearchParams()
   const navigate = useNavigate()
@@ -77,7 +79,7 @@ export default function ClaimView() {
   const [timeline, setTimeline] = useState(null) // the claim's steps with names and times (null before migration 20270120)
   const [checks, setChecks] = useState(null) // fleet card receipts → their Fuel Records fill-up (null before migration 20270123)
   const printedOnLoad = useRef(false)
-  // Super Admin on a fleet card row: { kind: 'edit' | 'match' | 'unmatch', line, initial? }
+  // Fuel Manage admin / super admin on a fleet card row: { kind: 'edit' | 'match' | 'unmatch', line, initial? }
   const [adminOn, setAdminOn] = useState(null)
   const [audit, setAudit] = useState([])
 
@@ -88,7 +90,7 @@ export default function ClaimView() {
       setDocs(c.status === 'paid' || c.topup_request_id ? (await listPaymentDocs([c.id]).catch(() => ({})))[c.id] || [] : [])
       setTimeline(await claimTimeline(c.id))
       setChecks(await claimLineChecks(c.id))
-      setAudit(isSuperAdmin ? await claimLineAudit(c.id) : [])
+      setAudit(fixer ? await claimLineAudit(c.id) : [])
       setClaim(c)
       setLines(ls)
       setVehicles(v)
@@ -103,7 +105,7 @@ export default function ClaimView() {
     } finally {
       setLoading(false)
     }
-  }, [id, company.id, isSuperAdmin])
+  }, [id, company.id, fixer])
 
   useEffect(() => {
     load()
@@ -388,8 +390,8 @@ export default function ClaimView() {
                         <span className="block text-slate-800">{l.payment === 'fleet_card' ? 'Fleet card' : 'Cash'}</span>
                         {!isReload(l) && <span className={`block text-xs font-medium ${l.payment === 'fleet_card' ? 'text-emerald-700' : 'text-amber-700'}`}>{l.payment === 'fleet_card' ? 'KPDN subsidy' : 'Non-subsidised'}</span>}
                         {checks && l.payment === 'fleet_card' && !isReload(l) && <FuelRecordCheck line={l} check={checks.get(l.id)} />}
-                        {/* Super Admin: correct the row / match it with Fuel Records by hand (any claim, any status) */}
-                        {isSuperAdmin && checks && l.payment === 'fleet_card' && !isReload(l) && (
+                        {/* Fuel Manage admin / super admin: correct the row / match it with Fuel Records by hand (any claim, any status) */}
+                        {fixer && checks && l.payment === 'fleet_card' && !isReload(l) && (
                           <AdminLineActions
                             claim={claim}
                             line={l}
@@ -454,7 +456,7 @@ export default function ClaimView() {
                 </tfoot>
               </table>
             </div>
-            {isSuperAdmin && (
+            {fixer && (
               <ClaimLineAudit
                 rows={audit}
                 lineNo={(lid) => shownLines.findIndex((x) => x.id === lid) + 1 || '?'}

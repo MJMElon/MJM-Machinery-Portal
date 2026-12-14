@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Button, Modal } from '../ui.jsx'
 import { IconPencil, IconTrash } from '../icons.jsx'
-import { addUsage, cardMonthUsage, deleteCardRecord, updateUsage } from '../../lib/diesel.js'
+import { addUsage, cardMonthUsage, deleteCardRecord, updateUsage, useDieselAccess } from '../../lib/diesel.js'
 import { monthLabel, thisMonth } from '../../lib/format.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import { FixUnmatchedModal } from './ClaimLineAdmin.jsx'
@@ -48,7 +48,8 @@ export function CardUsageGrid({ company, card, title, drivers, startMonth, canAd
   const [cell, setCell] = useState(null) // a locked box (claim / portal) clicked in Edit: add beside it
   const [tick, setTick] = useState(0)
   const { isSuperAdmin } = useAuth()
-  const [fixing, setFixing] = useState(false) // Super Admin: Fix unmatched claims
+  const fuelAdmin = useDieselAccess(company.id).fuelAdmin
+  const [fixing, setFixing] = useState(false) // Fuel Manage admin / super admin: Fix unmatched claims
   useEffect(() => {
     let live = true
     setRows(undefined)
@@ -216,8 +217,8 @@ export function CardUsageGrid({ company, card, title, drivers, startMonth, canAd
           </>
         ) : (
           <>
-            {isSuperAdmin && rows && (
-              <Button size="sm" variant="secondary" onClick={() => setFixing(true)} title="Super Admin: match this card's claim rows of the month that have no Fuel Records fill-up">
+            {(isSuperAdmin || fuelAdmin) && rows && (
+              <Button size="sm" variant="secondary" onClick={() => setFixing(true)} title="Fuel Manage admin: match this card's claim rows of the month that have no Fuel Records fill-up">
                 Fix unmatched claims
               </Button>
             )}

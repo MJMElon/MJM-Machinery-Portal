@@ -3,7 +3,8 @@ import { Button, Modal } from '../ui.jsx'
 import { adminLineCandidates, adminMatchLine, adminMatchLines, adminUnmatchLine, adminUnmatchedSuggestions, adminUpdateClaimLine } from '../../lib/diesel.js'
 import { day, money, num } from '../../lib/format.js'
 
-// Super Admin tools for fleet card fill-up rows on anyone's claim (migration 20270215130000):
+// Admin tools (Fuel Manage admin of the company, or super admin) for fleet card fill-up rows on anyone's
+// claim (migrations 20270215130000, 20270216120000):
 // correct the row (any status, with a reason), match it with a Fuel Records fill-up by hand,
 // unmatch it, and in Fuel Records fix a card's unmatched rows of the month in one go.
 // Every change is kept in machinery_claim_line_audit (shown under the claim: ClaimLineAudit).
@@ -28,28 +29,28 @@ function Err({ children }) {
   return children ? <p className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{children}</p> : null
 }
 
-// The buttons under a fleet card row's Fuel Records check (ClaimView, super admin only).
+// The buttons under a fleet card row's Fuel Records check (ClaimView, Fuel Manage admin / super admin).
 export function AdminLineActions({ claim, line, check, onEdit, onMatch, onUnmatch, onUseRecordRm }) {
   const active = !['draft', 'rejected'].includes(claim.status) && !claim.cancelled_at
   const paired = !!check?.usage_id
   const diff = paired && Math.abs(Number(check.usage_amount) - Number(line.amount)) >= 0.01
   return (
     <span className="mt-1 flex flex-wrap gap-1">
-      <button type="button" className={linkBtn} onClick={onEdit} title="Super Admin: correct this row (reason required)">
+      <button type="button" className={linkBtn} onClick={onEdit} title="Admin: correct this row (reason required)">
         Edit
       </button>
       {active && !paired && (
-        <button type="button" className={linkBtn} onClick={onMatch} title="Super Admin: pick the Fuel Records fill-up of this receipt">
+        <button type="button" className={linkBtn} onClick={onMatch} title="Admin: pick the Fuel Records fill-up of this receipt">
           Match manually
         </button>
       )}
       {active && diff && (
-        <button type="button" className={linkBtn} onClick={onUseRecordRm} title="Super Admin: change the claim RM to the Fuel Records RM">
+        <button type="button" className={linkBtn} onClick={onUseRecordRm} title="Admin: change the claim RM to the Fuel Records RM">
           Use Fuel Records RM
         </button>
       )}
       {active && paired && (
-        <button type="button" className={`${linkBtn} !text-red-600 !ring-red-200 hover:!bg-red-50`} onClick={onUnmatch} title="Super Admin: let this row go of its Fuel Records fill-up">
+        <button type="button" className={`${linkBtn} !text-red-600 !ring-red-200 hover:!bg-red-50`} onClick={onUnmatch} title="Admin: let this row go of its Fuel Records fill-up">
           Unmatch
         </button>
       )}
@@ -99,7 +100,7 @@ export function EditLineModal({ claim, line, initial, onClose, onDone }) {
   }
 
   return (
-    <Modal open onClose={onClose} title="Edit claim row (Super Admin)">
+    <Modal open onClose={onClose} title="Edit claim row (Admin)">
       <Err>{error}</Err>
       {!confirming ? (
         <form
@@ -208,7 +209,7 @@ export function MatchLineModal({ line, onClose, onDone }) {
   }
 
   return (
-    <Modal open onClose={onClose} wide title="Match with Fuel Records (Super Admin)">
+    <Modal open onClose={onClose} wide title="Match with Fuel Records (Admin)">
       <Err>{error}</Err>
       <p className="mb-3 text-sm text-slate-600">
         Receipt: <b>{day(line.fill_date)}</b> · {num(line.litres, 2)} L · <b>{money(line.amount)}</b>
@@ -299,7 +300,7 @@ export function UnmatchModal({ line, check, onClose, onDone }) {
     }
   }
   return (
-    <Modal open onClose={onClose} title="Unmatch from Fuel Records (Super Admin)">
+    <Modal open onClose={onClose} title="Unmatch from Fuel Records (Admin)">
       <Err>{error}</Err>
       <p className="mb-3 text-sm text-slate-700">
         Let this receipt ({day(line.fill_date)}, {money(line.amount)}) go of its Fuel Records fill-up ({num(check?.usage_litres, 2)} L, {money(check?.usage_amount)})? Both show as not matched until matched again.
@@ -320,18 +321,18 @@ export function UnmatchModal({ line, check, onClose, onDone }) {
 const FIELD_NAME = { fill_date: 'Date', litres: 'Litres', amount: 'RM', receipt_no: 'Receipt no.', remark: 'Remark', card_id: 'Fleet card', fuel_record: 'Fuel Records fill-up' }
 const ACTION = { edit: 'Edited', match: 'Matched', unmatch: 'Unmatched' }
 
-// Under the claim (super admins): every change made with these tools — who, when, what, why.
+// Under the claim (Fuel Manage admin / super admin): every change made with these tools — who, when, what, why.
 export function ClaimLineAudit({ rows, lineNo, nameOf, cardNo }) {
   if (!rows?.length) return null
   const show = (r, v) => (v == null || v === '' ? '—' : r.field === 'amount' ? money(v) : r.field === 'card_id' ? cardNo(v) : r.field === 'fill_date' ? day(v) : v)
   return (
     <div className="border-t border-slate-200 px-4 py-3">
-      <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Changes by Super Admin</p>
+      <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Changes by admin</p>
       <ul className="space-y-1 text-xs text-slate-700">
         {rows.map((r) => (
           <li key={r.id} className="flex flex-wrap gap-x-2">
             <span className="tabular-nums text-slate-400">{new Date(r.changed_at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}</span>
-            <b>{nameOf(r.changed_by) || 'Super admin'}</b>
+            <b>{nameOf(r.changed_by) || 'Admin'}</b>
             <span>
               {ACTION[r.action]} row {lineNo(r.line_id)} · {FIELD_NAME[r.field] || r.field}: {r.old_value != null && <span className="text-slate-400 line-through">{show(r, r.old_value)}</span>}
               {r.old_value != null && r.new_value != null && ' → '}
