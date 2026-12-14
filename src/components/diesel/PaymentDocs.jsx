@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Modal } from '../ui.jsx'
 import { IconPaperclip, IconTrash } from '../icons.jsx'
-import { addPaymentDoc, openPaymentDoc, paymentDocUrl } from '../../lib/diesel.js'
-import { money } from '../../lib/format.js'
+import { addPaymentDoc, openPaymentDoc, openReceipt, paymentDocUrl } from '../../lib/diesel.js'
+import { day, money } from '../../lib/format.js'
 
 // Payment documents of a fuel claim (the accountant's bank slip, transfer
 // screenshot or PDF; for a fleet card top-up: the payment slip, attached
@@ -11,6 +11,92 @@ import { money } from '../../lib/format.js'
 // "Paid" that shows them (claimant, approvers, accountants).
 
 const isPdf = (d) => /\.pdf$/i.test(d.path || '')
+
+/**
+ * Attachment column of the claims list: one paper-clip with the number of files. One file: a click
+ * opens it. More: a small panel drops under the clip (not a window) with "Payment slip" and its
+ * files, then "Receipts" and every receipt of the claim's rows; click a name to view it.
+ */
+export function ClaimDocsButton({ docs, lines }) {
+  const [pos, setPos] = useState(null)
+  const [error, setError] = useState('')
+  const btn = useRef(null)
+  const box = useRef(null)
+  const slips = (docs || []).map((d) => ({ key: d.id, name: d.file_name || 'Payment slip', open: () => openPaymentDoc(d) }))
+  const receipts = (lines || []).flatMap((l, i) => {
+    const paths = [l.receipt_path, ...(l.more_receipts || [])].filter(Boolean)
+    return paths.map((p, k) => ({
+      key: p,
+      name: `Receipt ${i + 1}${paths.length > 1 ? `.${k + 1}` : ''} · ${day(l.fill_date)} · ${money(l.amount)}`,
+      open: () => openReceipt(p)
+    }))
+  })
+  const all = [...slips, ...receipts]
+  useEffect(() => {
+    if (!pos) return
+    const away = (e) => box.current && !box.current.contains(e.target) && btn.current && !btn.current.contains(e.target) && setPos(null)
+    const close = () => setPos(null)
+    const esc = (e) => e.key === 'Escape' && setPos(null)
+    document.addEventListener('pointerdown', away)
+    document.addEventListener('keydown', esc)
+    window.addEventListener('resize', close)
+    const moved = (e) => box.current && !box.current.contains(e.target) && close()
+    window.addEventListener('scroll', moved, true)
+    return () => {
+      document.removeEventListener('pointerdown', away)
+      document.removeEventListener('keydown', esc)
+      window.removeEventListener('resize', close)
+      window.removeEventListener('scroll', moved, true)
+    }
+  }, [pos])
+  if (!all.length) return <span className="text-xs text-slate-300">—</span>
+  const open = (f) => {
+    setError('')
+    f.open().catch((e) => setError(e.message || 'Could not open the file.'))
+  }
+  const click = () => {
+    if (all.length === 1) return open(all[0])
+    if (pos) return setPos(null)
+    const r = btn.current.getBoundingClientRect()
+    const below = window.innerHeight - r.bottom
+    setPos({ left: Math.min(r.left, window.innerWidth - 300), ...(below < 300 ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }) })
+  }
+  const section = (title, list) =>
+    list.length > 0 && (
+      <div className="mt-1 first:mt-0">
+        <p className="px-1.5 pb-0.5 pt-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500">{title}</p>
+        {list.map((f) => (
+          <button key={f.key} type="button" onClick={() => open(f)} className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-xs text-slate-700 hover:bg-slate-100 hover:text-brand" title={`View ${f.name}`}>
+            <IconPaperclip width={12} height={12} className="shrink-0 text-slate-400" />
+            <span className="truncate">{f.name}</span>
+          </button>
+        ))}
+      </div>
+    )
+  return (
+    <>
+      <button
+        ref={btn}
+        type="button"
+        onClick={click}
+        className="inline-flex h-7 items-center gap-0.5 rounded-full bg-blue-50 px-2 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+        title={all.length === 1 ? `Open ${all[0].name}` : `${all.length} files`}
+        aria-label="Attachments"
+      >
+        <IconPaperclip width={14} height={14} />
+        {all.length > 1 && all.length}
+      </button>
+      {all.length === 1 && error && <span className="ml-1 text-[11px] text-red-600">{error}</span>}
+      {pos && (
+        <div ref={box} style={{ position: 'fixed', left: pos.left, top: pos.top, bottom: pos.bottom, zIndex: 60 }} className="max-h-80 w-72 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
+          {section('Payment slip', slips)}
+          {section('Receipts', receipts)}
+          {error && <p className="px-1.5 pt-1 text-[11px] text-red-600">{error}</p>}
+        </div>
+      )}
+    </>
+  )
+}
 
 /** Paper-clip next to the Paid status; opens the documents. Nothing when there are none. */
 export function PaymentDocsButton({ docs }) {

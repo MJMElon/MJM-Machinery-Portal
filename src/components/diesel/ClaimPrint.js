@@ -121,13 +121,14 @@ export function claimFormHtml({ company, claim, lines, vehicles, cards = [], cla
     )
     .join('')
 
-  const receipts = lines
-    .map((l, i) =>
-      images[l.id]
-        ? `<td><img src="${esc(images[l.id])}" alt="Receipt ${i + 1}" /><div class="cap">Receipt ${i + 1} · ${esc(day(l.fill_date))} · RM ${Number(l.amount || 0).toFixed(2)}</div></td>`
-        : ''
+  // every file of every row (a row can hold several receipts, e.g. a top-up reloaded in goes)
+  const receipts = lines.flatMap((l, i) => {
+    const pics = images[l.id] || []
+    return pics.map(
+      (src, k) =>
+        `<td><img src="${esc(src)}" alt="Receipt ${i + 1}" /><div class="cap">Receipt ${i + 1}${pics.length > 1 ? ` (${k + 1}/${pics.length})` : ''} · ${esc(day(l.fill_date))} · RM ${Number(l.amount || 0).toFixed(2)}</div></td>`
     )
-    .filter(Boolean)
+  })
   const receiptRows = []
   for (let i = 0; i < receipts.length; i += 2) receiptRows.push(`<tr>${receipts[i]}${receipts[i + 1] || '<td></td>'}</tr>`)
 
@@ -205,14 +206,12 @@ export async function printClaim({ company, claim, lines, vehicles, cards, claim
   const images = {}
   await Promise.all(
     cash.map(async (l) => {
-      if (l.receipt_path && !/\.pdf$/i.test(l.receipt_path)) {
-        const u = await receiptUrl(l.receipt_path).catch(() => null)
-        if (u) images[l.id] = u
-      } else if (l.receipt_path) {
-        // a PDF receipt: its first page as the picture
-        const [first] = await receiptPdfImages(l.receipt_path, 1)
-        if (first) images[l.id] = first
-      }
+      // the row's first receipt and its more receipts, each as a picture (a PDF: its pages)
+      const paths = [l.receipt_path, ...(l.more_receipts || [])].filter(Boolean)
+      const pics = await Promise.all(
+        paths.map(async (p) => (/\.pdf$/i.test(p) ? receiptPdfImages(p, 3) : receiptUrl(p).then((u) => (u ? [u] : []), () => [])))
+      )
+      if (pics.flat().length) images[l.id] = pics.flat()
     })
   )
   // The approver (Department Head) once the claim is approved: name from the people list

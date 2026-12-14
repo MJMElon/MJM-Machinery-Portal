@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, Card } from '../ui.jsx'
-import { IconBuilding, IconNotebook, IconPlus, IconTrash } from '../icons.jsx'
+import { IconBuilding, IconNotebook, IconPaperclip, IconPlus, IconTrash } from '../icons.jsx'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { F, inputCls, opt } from './shared.jsx'
 import {
@@ -15,6 +15,7 @@ import {
   regKey,
   topupNo,
   notifyClaim,
+  openReceipt,
   isReload,
   MAX_ROW_FILES,
   receiptDupes,
@@ -26,6 +27,7 @@ import {
 } from '../../lib/diesel.js'
 import { scanReceipt } from '../../lib/ocr.js'
 import { money, num, today } from '../../lib/format.js'
+import { viewFile } from '../../lib/fileViewer.js'
 
 // New / edit fuel claim: a header (created date, company, claimant, totals,
 // drag & drop for receipts), then one row per receipt. A dropped file becomes
@@ -271,7 +273,12 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
       if (readable(file)) await readMore(l.key, file)
     }
   }
-  const dropMore = (l, key) => update(l.key, { more: (l.more || []).filter((m) => m.key !== key) })
+  // take a file off a row: the first one is replaced by the next (if any)
+  const dropFile = (l, key) => {
+    if (key !== 'first') return update(l.key, { more: (l.more || []).filter((m) => m.key !== key) })
+    const [next, ...rest] = l.more || []
+    update(l.key, { file: next?.file || null, receipt_path: next?.path || '', more: rest })
+  }
 
   // One more receipt of a row: a reload row adds its RM and receipt no. to the row's; any other
   // row only fills what is still empty.
@@ -528,7 +535,7 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
       const id = claim ? (await updateClaimWithLines(claim.id, header, prepared), claim.id) : await createClaimWithLines(company.id, user.id, header, prepared)
       // more files taken off a row: their files go too
       const kept = new Set(prepared.flatMap((l) => [l.receipt_path, ...(l.more_receipts || [])]))
-      ;(initialLines || []).flatMap((l) => l.more_receipts || []).filter((p) => !kept.has(p)).forEach(removeReceipt)
+      ;(initialLines || []).flatMap((l) => [l.receipt_path, ...(l.more_receipts || [])]).filter((p) => p && !kept.has(p)).forEach(removeReceipt)
       if ((!claim || wasDraft) && status === 'pending') notifyClaim(id) // email the approvers about the submitted claim
       onSaved(id)
     } catch (err) {
@@ -587,8 +594,8 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
         </div>
       )}
       {buttons}
-      {topup && (
-        <p className={`rounded-xl px-4 py-2.5 text-sm ${topupOk ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-900'}`}>
+      {topup && !topupOk && (
+        <p className="rounded-xl bg-amber-50 px-4 py-2.5 text-sm text-amber-900">
           Top-up claim for request <b>{topupNo(topup)}</b>: approved <b>{money(topup.amount)}</b>.{' '}
           {topupOk
             ? 'The reload matches the approved amount.'
@@ -649,11 +656,11 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
       {/* Rows: every cell is two lines tall so the columns line up */}
       <Card className="overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1360px] text-sm">
+          <table className="w-full min-w-[1320px] text-sm">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/80 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                 <th className="w-10 px-3 py-2.5">#</th>
-                <th className="w-44 px-2 py-2.5" title="Vehicle no., or the fleet card no. for a reload">Ref No.</th>
+                <th className="w-60 px-2 py-2.5" title="Vehicle no., or the fleet card no. for a reload">Ref No.</th>
                 <th className="w-44 px-2 py-2.5">Receipt</th>
                 <th className="w-40 px-2 py-2.5">Description</th>
                 <th className="w-40 px-2 py-2.5">Fuel</th>
@@ -661,7 +668,7 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
                 <th className="w-36 px-2 py-2.5 text-right">Claim payable amount</th>
                 <th className="w-40 px-2 py-2.5">Payment method</th>
                 <th className="w-44 px-2 py-2.5">Remark</th>
-                <th className="w-48 px-2 py-2.5">Attachment</th>
+                <th className="w-16 px-2 py-2.5 text-center" title="Attached receipts">Files</th>
                 <th className="w-12 px-2 py-2.5" />
               </tr>
             </thead>
@@ -724,12 +731,12 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
                         )}
                       </div>
                     </td>
-                    <td className="px-2 py-3">
+                    <td className="relative px-2 py-3">
                       <Unit unit="RM" left>
                         <input type="number" inputMode="decimal" min="0" step="any" value={l.amount} onChange={(e) => setNumber(l, 'amount', e.target.value)} onBlur={() => blurNumber(l, 'amount')} className={`${tall} pl-10 text-right font-semibold ${l === topupRow && !topupOk ? 'border-red-400 ring-2 ring-red-200' : ''}`} title="Total fuel expenses" />
                       </Unit>
                       {l === topupRow && (
-                        <p className={`mt-1 text-right text-[11px] font-medium ${topupOk ? 'text-emerald-700' : 'text-red-600'}`}>Approved {money(topup.amount)}</p>
+                        <p className={`absolute inset-x-2 top-[calc(50%+42px)] text-right text-[11px] font-medium leading-tight ${topupOk ? 'text-emerald-700' : 'text-red-600'}`}>Approved {money(topup.amount)}</p>
                       )}
                     </td>
                     <td className="px-2 py-3">
@@ -794,47 +801,8 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
                         )}
                       </div>
                     </td>
-                    <td className="px-2 py-3">
-                      <label
-                        onDragOver={(e) => {
-                          e.preventDefault()
-                          e.stopPropagation()
-                          setRowDrag(l.key)
-                        }}
-                        onDragLeave={() => setRowDrag((k) => (k === l.key ? null : k))}
-                        onDrop={(e) => {
-                          e.preventDefault()
-                          e.stopPropagation()
-                          setRowDrag(null)
-                          attach(l, e.dataTransfer.files)
-                        }}
-                        className={`${tall} flex cursor-pointer flex-col items-center justify-center gap-1 border-dashed text-xs hover:border-brand ${rowDrag === l.key ? 'border-brand bg-brand-light' : ''}`}
-                        title="Choose a file, or drop it here"
-                      >
-                        <input type="file" accept="image/*,application/pdf" multiple className="hidden" onChange={(e) => (attach(l, [...e.target.files]), (e.target.value = ''))} />
-                        <span className="rounded-md border border-slate-300 bg-white px-2 py-0.5 font-medium text-slate-700">
-                          {rowDrag === l.key ? 'Drop here' : l.file || l.receipt_path ? '+ Add more files' : 'Choose or drop'}
-                        </span>
-                        <span className="w-full truncate px-1 text-center text-slate-600" title={l.file ? l.file.name : l.receipt_path ? 'Attached' : ''}>
-                          {l.scan === 'scanning' ? 'Reading…' : l.file ? l.file.name : l.receipt_path ? 'Attached' : 'No file'}
-                          {l.more?.length > 0 && l.scan !== 'scanning' ? ` + ${l.more.length} more` : ''}
-                        </span>
-                      </label>
-                      {/* more receipts on this row (e.g. a top-up reloaded in two goes) */}
-                      {l.more?.length > 0 && (
-                        <ul className="mt-1 space-y-0.5">
-                          {l.more.map((m, j) => (
-                            <li key={m.key} className="flex items-center gap-1 rounded-md bg-slate-50 px-1.5 py-0.5 text-[11px] text-slate-600">
-                              <span className="min-w-0 flex-1 truncate" title={m.file?.name || `File ${j + 2}`}>
-                                {j + 2}. {m.file ? m.file.name : 'Attached'}
-                              </span>
-                              <button type="button" onClick={() => dropMore(l, m.key)} className="shrink-0 rounded px-1 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label={`Remove file ${j + 2}`} title="Remove this file">
-                                ×
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
+                    <td className="px-2 py-3 text-center">
+                      <RowFiles l={l} drag={rowDrag === l.key} setDrag={(on) => setRowDrag((k) => (on ? l.key : k === l.key ? null : k))} attach={attach} dropFile={dropFile} />
                     </td>
                     <td className="px-2 py-3 align-top pt-4">
                       <button type="button" onClick={() => remove(l.key)} className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-900 hover:bg-red-50 hover:text-red-600" aria-label="Remove row" title="Remove row">
@@ -957,7 +925,7 @@ function VehiclePick({ value, onChange, mine, general, others, cards, vById, cla
   return (
     <>
       <button ref={btn} type="button" onClick={toggle} className={`${className} flex w-full items-center text-left`} title="Vehicle no., or a fleet card to reload">
-        <span className="line-clamp-2 flex-1">{label}</span>
+        <span className="line-clamp-3 flex-1 [overflow-wrap:anywhere]">{label}</span>
         <span className="ml-1 text-slate-400">▾</span>
       </button>
       {open && pos && (
@@ -979,6 +947,116 @@ function VehiclePick({ value, onChange, mine, general, others, cards, vById, cla
             )}
             {nothing && <p className="px-2.5 py-3 text-sm text-slate-400">{tab === 'vehicle' ? 'No vehicle found.' : 'No fleet card found.'}</p>}
           </div>
+        </div>
+      )}
+    </>
+  )
+}
+
+// Attachment of a row: a paperclip with the number of files. A click opens a small panel under it
+// (not a window): add / drop files on top, then every file of the row, numbered; click one to view it.
+function RowFiles({ l, drag, setDrag, attach, dropFile }) {
+  const [open, setOpen] = useState(false)
+  const [pos, setPos] = useState(null)
+  const btn = useRef(null)
+  const box = useRef(null)
+  const files = [
+    ...(l.file || l.receipt_path ? [{ key: 'first', file: l.file, path: l.file ? '' : l.receipt_path }] : []),
+    ...(l.more || [])
+  ]
+  useEffect(() => {
+    if (!open) return
+    const away = (e) => box.current && !box.current.contains(e.target) && btn.current && !btn.current.contains(e.target) && setOpen(false)
+    const esc = (e) => e.key === 'Escape' && setOpen(false)
+    const moved = (e) => box.current && !box.current.contains(e.target) && setOpen(false)
+    document.addEventListener('pointerdown', away)
+    document.addEventListener('keydown', esc)
+    window.addEventListener('scroll', moved, true)
+    window.addEventListener('resize', moved)
+    return () => {
+      document.removeEventListener('pointerdown', away)
+      document.removeEventListener('keydown', esc)
+      window.removeEventListener('scroll', moved, true)
+      window.removeEventListener('resize', moved)
+    }
+  }, [open])
+  const toggle = () => {
+    if (open) return setOpen(false)
+    const r = btn.current.getBoundingClientRect()
+    const below = window.innerHeight - r.bottom
+    const right = Math.max(window.innerWidth - r.right, 8)
+    setPos({ right, ...(below < 320 ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }) })
+    setOpen(true)
+  }
+  const show = async (f, i) => {
+    try {
+      if (f.file) viewFile({ url: URL.createObjectURL(f.file), name: f.file.name, pdf: f.file.type === 'application/pdf' })
+      else if (f.path) await openReceipt(f.path)
+    } catch (e) {
+      window.alert(e.message || `Could not open file ${i + 1}.`)
+    }
+  }
+  const dragProps = {
+    onDragOver: (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      setDrag(true)
+    },
+    onDragLeave: () => setDrag(false),
+    onDrop: (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      setDrag(false)
+      attach(l, e.dataTransfer.files)
+    }
+  }
+  const name = (f, i) => (f.file ? f.file.name : `Receipt ${i + 1}`)
+  return (
+    <>
+      <button
+        ref={btn}
+        type="button"
+        onClick={toggle}
+        {...dragProps}
+        className={`relative mx-auto flex h-10 w-10 items-center justify-center rounded-lg border ${
+          drag ? 'border-brand bg-brand-light' : files.length ? 'border-slate-300 bg-white text-slate-800 hover:border-brand' : 'border-dashed border-slate-300 text-slate-400 hover:border-brand hover:text-slate-700'
+        } ${l.scan === 'scanning' ? 'animate-pulse' : ''}`}
+        title={l.scan === 'scanning' ? 'Reading the receipt…' : files.length ? `${files.length} file${files.length === 1 ? '' : 's'} attached (click to see, or drop more here)` : 'Attach receipt (click, or drop a file here)'}
+        aria-label="Attachments"
+      >
+        <IconPaperclip width={18} height={18} />
+        {files.length > 0 && (
+          <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1 text-[10px] font-bold text-white">{files.length}</span>
+        )}
+      </button>
+      {open && (
+        <div ref={box} style={{ position: 'fixed', right: pos.right, top: pos.top, bottom: pos.bottom, zIndex: 60 }} className="w-80 rounded-xl border border-slate-200 bg-white p-2 text-left shadow-xl">
+          <label
+            {...dragProps}
+            className={`flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-lg border border-dashed px-2 py-3 text-xs ${drag ? 'border-brand bg-brand-light' : 'border-slate-300 hover:border-brand'}`}
+            title="Choose files, or drop them here"
+          >
+            <input type="file" accept="image/*,application/pdf" multiple className="hidden" onChange={(e) => (attach(l, [...e.target.files]), (e.target.value = ''))} />
+            <span className="rounded-md border border-slate-300 bg-white px-2 py-0.5 font-medium text-slate-700">{drag ? 'Drop here' : files.length ? '+ Add more files' : 'Choose files'}</span>
+            <span className="text-slate-500">or drag & drop here</span>
+          </label>
+          {l.scan === 'scanning' && <p className="px-1 pt-1.5 text-xs font-medium text-amber-700">Reading the receipt…</p>}
+          {files.length > 0 ? (
+            <ul className="mt-1.5 max-h-64 space-y-0.5 overflow-y-auto">
+              {files.map((f, i) => (
+                <li key={f.key} className="flex items-center gap-1 rounded-md bg-slate-50 px-1.5 py-1 text-xs text-slate-700">
+                  <button type="button" onClick={() => show(f, i)} className="min-w-0 flex-1 text-left [overflow-wrap:anywhere] hover:text-brand hover:underline" title={`View ${name(f, i)}`}>
+                    {i + 1}. {name(f, i)}
+                  </button>
+                  <button type="button" onClick={() => dropFile(l, f.key)} className="shrink-0 rounded px-1 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label={`Remove file ${i + 1}`} title="Remove this file">
+                    ×
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="px-1 pt-1.5 text-xs text-slate-400">No file yet.</p>
+          )}
         </div>
       )}
     </>

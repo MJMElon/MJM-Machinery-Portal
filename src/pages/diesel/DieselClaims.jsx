@@ -10,7 +10,7 @@ import { printClaim } from '../../components/diesel/ClaimPrint.js'
 import { printTopupRequest } from '../../components/diesel/TopupPrint.js'
 import { Tip, dayTime } from '../../components/diesel/ClaimsTable.jsx'
 import { RejectModal } from '../../components/diesel/RejectModal.jsx'
-import { PaymentDocsButton } from '../../components/diesel/PaymentDocs.jsx'
+import { ClaimDocsButton } from '../../components/diesel/PaymentDocs.jsx'
 import { day, money, num } from '../../lib/format.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import { useCompany } from '../../lib/CompanyContext.jsx'
@@ -258,15 +258,8 @@ export default function DieselClaims() {
       {c.status === 'draft' && <DraftCountdown claim={c} />}
     </span>
   )
-  // Attachment column: the payment slip from Accounts (a top-up's reload receipt is inside the claim)
-  const slipOf = (c) =>
-    docs[c.id]?.length ? (
-      <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-slate-600">
-        Payment slip : <PaymentDocsButton docs={docs[c.id]} />
-      </span>
-    ) : (
-      <span className="text-xs text-slate-300">—</span>
-    )
+  // Attachment column: the payment slip from Accounts and the claim's receipts, behind one paper-clip
+  const slipOf = (c) => <ClaimDocsButton docs={docs[c.id]} lines={linesOf(c.id)} />
   // short: the mobile card, everything on one line (Cash: 1 · Subsidy: 1 · Reload: 1)
   const descOf = (c, cash, sub, reload, short = false) => (
     <>
@@ -445,7 +438,7 @@ export default function DieselClaims() {
                       <span className="font-semibold tabular-nums text-slate-900">{money(cash.amount + reload.amount)}</span>
                     </span>
                   </div>
-                  {docs[c.id]?.length > 0 && <div>{slipOf(c)}</div>}
+                  <div>{slipOf(c)}</div>
                   <div className="flex flex-wrap items-center justify-between gap-0.5">{actionsOf(c)}</div>
                 </li>
               )
