@@ -347,6 +347,39 @@ export async function claimLineChecks(claimId) {
   return new Map((data || []).map((r) => [r.line_id, r]))
 }
 
+// ── Fuel Manage admin / super admin: correct someone else's fleet card rows, match them with Fuel Records (migrations 20270215130000, 20270216120000) ──
+const rpc = async (fn, args) => {
+  const { data, error } = await supabase.rpc(fn, args)
+  if (error) throw error
+  return data
+}
+/** Change date / litres / RM / receipt no. / remark of a fleet card fill-up row (any status); reason required. */
+export const adminUpdateClaimLine = (lineId, { fill_date, litres, amount, receipt_no, remark }, reason) =>
+  rpc('machinery_admin_update_claim_line', {
+    p_line: lineId,
+    p_fill_date: fill_date,
+    p_litres: Number(litres),
+    p_amount: Number(amount),
+    p_receipt_no: receipt_no || null,
+    p_remark: remark || null,
+    p_reason: reason
+  })
+/** Fuel Records fill-ups that could be this row: not matched yet, its card or another card the claimant drives, ±3 days. */
+export const adminLineCandidates = (lineId) => rpc('machinery_admin_line_candidates', { p_line: lineId }).then((d) => d || [])
+export const adminMatchLine = (lineId, usageId, copyAmount, reason) =>
+  rpc('machinery_admin_match_line', { p_line: lineId, p_usage: usageId, p_copy_amount: !!copyAmount, p_reason: reason || null })
+export const adminUnmatchLine = (lineId, reason) => rpc('machinery_admin_unmatch_line', { p_line: lineId, p_reason: reason })
+/** Fuel Records → Fix unmatched claims: the card's unmatched rows of the month, each with the likely fill-up (or usage null). */
+export const adminUnmatchedSuggestions = (cardId, month) => rpc('machinery_admin_unmatched_suggestions', { p_card: cardId, p_month: month }).then((d) => d || [])
+/** Match several rows in one go, taking the Fuel Records RM: pairs = [{ line_id, usage_id }]. */
+export const adminMatchLines = (pairs) => rpc('machinery_admin_match_lines', { p_pairs: pairs, p_copy_amount: true })
+/** What admins changed on a claim's rows (Fuel Manage admin of the company / super admin; [] for others or before the migration). */
+export async function claimLineAudit(claimId) {
+  const { data, error } = await supabase.from('machinery_claim_line_audit').select('*').eq('claim_id', claimId).order('changed_at')
+  if (error) return []
+  return data || []
+}
+
 /** Receipt numbers already on another claim of the company (duplicate check); [] before migration 20270130. */
 export async function receiptDupes(companyId, receipts, claimId = null) {
   const list = [...new Set(receipts.map((r) => String(r || '').trim()).filter((r) => r.replace(/[^a-z0-9]/gi, '').length >= 4))]

@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Button, Modal } from '../ui.jsx'
 import { IconPencil, IconTrash } from '../icons.jsx'
-import { addUsage, cardMonthUsage, deleteCardRecord, updateUsage } from '../../lib/diesel.js'
+import { addUsage, cardMonthUsage, deleteCardRecord, updateUsage, useDieselAccess } from '../../lib/diesel.js'
 import { monthLabel, thisMonth } from '../../lib/format.js'
+import { useAuth } from '../../auth/AuthContext.jsx'
+import { FixUnmatchedModal } from './ClaimLineAdmin.jsx'
 
 // Fleet card usage by date and driver (the card page → Usage → View):
 // rows = dates 1–31 of the month, columns = drivers, cells = litres used.
@@ -45,6 +47,9 @@ export function CardUsageGrid({ company, card, title, drivers, startMonth, canAd
   const [error, setError] = useState('')
   const [cell, setCell] = useState(null) // a locked box (claim / portal) clicked in Edit: add beside it
   const [tick, setTick] = useState(0)
+  const { isSuperAdmin } = useAuth()
+  const fuelAdmin = useDieselAccess(company.id).fuelAdmin
+  const [fixing, setFixing] = useState(false) // Fuel Manage admin / super admin: Fix unmatched claims
   useEffect(() => {
     let live = true
     setRows(undefined)
@@ -211,11 +216,18 @@ export function CardUsageGrid({ company, card, title, drivers, startMonth, canAd
             </Button>
           </>
         ) : (
-          canAdd && (
-            <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>
-              <IconPencil width={15} height={15} /> Edit
-            </Button>
-          )
+          <>
+            {(isSuperAdmin || fuelAdmin) && rows && (
+              <Button size="sm" variant="secondary" onClick={() => setFixing(true)} title="Fuel Manage admin: match this card's claim rows of the month that have no Fuel Records fill-up">
+                Fix unmatched claims
+              </Button>
+            )}
+            {canAdd && (
+              <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>
+                <IconPencil width={15} height={15} /> Edit
+              </Button>
+            )}
+          </>
         )}
       </div>
       {error && <p className="mb-2 rounded-lg bg-red-50 px-3 py-1.5 text-sm text-red-700">{error}</p>}
@@ -320,6 +332,20 @@ export function CardUsageGrid({ company, card, title, drivers, startMonth, canAd
             </tfoot>
           </table>
         </div>
+      )}
+
+      {fixing && (
+        <FixUnmatchedModal
+          card={card}
+          title={title}
+          month={month}
+          onClose={() => setFixing(false)}
+          onDone={() => {
+            setFixing(false)
+            setTick((t) => t + 1)
+            onChanged?.()
+          }}
+        />
       )}
 
       {cell && (
