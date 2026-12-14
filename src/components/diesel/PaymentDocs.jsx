@@ -3,6 +3,7 @@ import { Button, Modal } from '../ui.jsx'
 import { IconPaperclip, IconTrash } from '../icons.jsx'
 import { addPaymentDoc, openPaymentDoc, openReceipt, paymentDocUrl } from '../../lib/diesel.js'
 import { day, money } from '../../lib/format.js'
+import { viewerOpen } from '../../lib/fileViewer.js'
 
 // Payment documents of a fuel claim (the accountant's bank slip, transfer
 // screenshot or PDF; for a fleet card top-up: the payment slip, attached
@@ -34,13 +35,13 @@ export function ClaimDocsButton({ docs, lines }) {
   const all = [...slips, ...receipts]
   useEffect(() => {
     if (!pos) return
-    const away = (e) => box.current && !box.current.contains(e.target) && btn.current && !btn.current.contains(e.target) && setPos(null)
+    const away = (e) => !viewerOpen(e) && box.current && !box.current.contains(e.target) && btn.current && !btn.current.contains(e.target) && setPos(null)
     const close = () => setPos(null)
-    const esc = (e) => e.key === 'Escape' && setPos(null)
+    const esc = (e) => e.key === 'Escape' && !document.querySelector('[data-file-viewer]') && setPos(null)
     document.addEventListener('pointerdown', away)
     document.addEventListener('keydown', esc)
     window.addEventListener('resize', close)
-    const moved = (e) => box.current && !box.current.contains(e.target) && close()
+    const moved = (e) => !viewerOpen(e) && box.current && !box.current.contains(e.target) && close()
     window.addEventListener('scroll', moved, true)
     return () => {
       document.removeEventListener('pointerdown', away)

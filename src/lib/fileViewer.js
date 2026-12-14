@@ -16,11 +16,15 @@ const el = (tag, cls, text) => {
   return n
 }
 
+/** True for an event inside the file viewer (a panel that opened the file keeps open on it). */
+export const viewerOpen = (e) => Boolean(e?.target?.closest?.('[data-file-viewer]'))
+
 export function viewFile({ url, name = 'Attachment', pdf }) {
   if (current) current.close()
   const isPdf = pdf ?? (/\.pdf$/i.test(name) || /\.pdf($|\?)/i.test(url) || url.startsWith('data:application/pdf'))
   const wrap = el('div', 'fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/70 p-0 sm:p-6')
   wrap.setAttribute('role', 'dialog')
+  wrap.setAttribute('data-file-viewer', '') // a panel that opened the file stays open while it shows
   wrap.setAttribute('aria-modal', 'true')
   wrap.setAttribute('aria-label', name)
   const win = el('div', 'flex h-full w-full max-w-5xl flex-col overflow-hidden bg-white shadow-2xl sm:h-[92dvh] sm:rounded-2xl')
@@ -42,7 +46,12 @@ export function viewFile({ url, name = 'Attachment', pdf }) {
 
   let closed = false
   const before = document.body.style.overflow
-  const key = (e) => e.key === 'Escape' && close()
+  // Esc closes only the viewer (a panel under it stays open)
+  const key = (e) => {
+    if (e.key !== 'Escape') return
+    e.stopPropagation()
+    close()
+  }
   function close() {
     if (closed) return
     closed = true

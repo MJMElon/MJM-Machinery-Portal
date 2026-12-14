@@ -27,7 +27,7 @@ import {
 } from '../../lib/diesel.js'
 import { scanReceipt } from '../../lib/ocr.js'
 import { money, num, today } from '../../lib/format.js'
-import { viewFile } from '../../lib/fileViewer.js'
+import { viewFile, viewerOpen } from '../../lib/fileViewer.js'
 
 // New / edit fuel claim: a header (created date, company, claimant, totals,
 // drag & drop for receipts), then one row per receipt. A dropped file becomes
@@ -966,9 +966,9 @@ function RowFiles({ l, drag, setDrag, attach, dropFile }) {
   ]
   useEffect(() => {
     if (!open) return
-    const away = (e) => box.current && !box.current.contains(e.target) && btn.current && !btn.current.contains(e.target) && setOpen(false)
-    const esc = (e) => e.key === 'Escape' && setOpen(false)
-    const moved = (e) => box.current && !box.current.contains(e.target) && setOpen(false)
+    const away = (e) => !viewerOpen(e) && box.current && !box.current.contains(e.target) && btn.current && !btn.current.contains(e.target) && setOpen(false)
+    const esc = (e) => e.key === 'Escape' && !document.querySelector('[data-file-viewer]') && setOpen(false)
+    const moved = (e) => !viewerOpen(e) && box.current && !box.current.contains(e.target) && setOpen(false)
     document.addEventListener('pointerdown', away)
     document.addEventListener('keydown', esc)
     window.addEventListener('scroll', moved, true)
