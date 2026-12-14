@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
+import DateRangePicker from '../../components/DateRangePicker.jsx'
 import PageHeader from '../../components/PageHeader.jsx'
 import { Button, Card, Modal } from '../../components/ui.jsx'
 import { IconChart, IconList, IconPencil, IconPrint, IconSearch, IconTrash } from '../../components/icons.jsx'
@@ -932,16 +933,15 @@ export default function DieselUsage() {
                   </select>
                 </label>
               ) : (
-                <>
-                  <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
-                    From
-                    <input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} className={dateCls} />
-                  </label>
-                  <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
-                    To
-                    <input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} className={dateCls} />
-                  </label>
-                </>
+                // one calendar: click the first day, then the last day (like booking a flight)
+                <DateRangePicker
+                  from={from}
+                  to={to}
+                  onChange={(f, t) => {
+                    setFrom(f)
+                    setTo(t)
+                  }}
+                />
               )}
               <button
                 type="button"
