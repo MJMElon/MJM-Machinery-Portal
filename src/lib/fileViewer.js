@@ -28,13 +28,15 @@ export function viewFile({ url, name = 'Attachment', pdf }) {
   const title = el('p', 'min-w-0 flex-1 truncate text-sm font-semibold text-slate-800', name)
   const save = el('button', 'inline-flex h-9 items-center rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50', 'Download')
   save.type = 'button'
+  const prn = el('button', 'inline-flex h-9 items-center rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-700 disabled:opacity-50', 'Print')
+  prn.type = 'button'
   const shut = el('button', 'flex h-9 w-9 items-center justify-center rounded-lg text-xl leading-none text-slate-500 hover:bg-slate-100 hover:text-slate-800', '×')
   shut.type = 'button'
   shut.setAttribute('aria-label', 'Close')
   const body = el('div', 'min-h-0 flex-1 overflow-auto bg-slate-100 p-3')
   const note = el('p', 'py-16 text-center text-sm text-slate-500', 'Loading…')
   body.append(note)
-  head.append(title, save, shut)
+  head.append(title, prn, save, shut)
   win.append(head, body)
   wrap.append(win)
 
@@ -62,6 +64,17 @@ export function viewFile({ url, name = 'Attachment', pdf }) {
     if (!r.ok) throw new Error('The file could not be opened.')
     return r.blob()
   })
+  // Print: straight to the print dialog (nothing is saved on the computer)
+  prn.onclick = async () => {
+    prn.disabled = true
+    try {
+      await printFile(await file, { name, pdf: isPdf })
+    } catch (e) {
+      window.alert(e.message || 'Could not print the file.')
+    } finally {
+      prn.disabled = false
+    }
+  }
   save.onclick = async () => {
     save.disabled = true
     try {
@@ -124,4 +137,39 @@ export function viewFile({ url, name = 'Attachment', pdf }) {
     }
   })()
   return close
+}
+
+/**
+ * Print a picture or a PDF (a Blob, or a URL to fetch) straight away: the print dialog opens over
+ * the page; nothing is downloaded. A PDF is printed page by page as pictures (up to 30 pages).
+ */
+export async function printFile(fileOrUrl, { name = 'Attachment', pdf } = {}) {
+  const blob = typeof fileOrUrl === 'string' ? await fetch(fileOrUrl).then((r) => {
+    if (!r.ok) throw new Error('The file could not be opened.')
+    return r.blob()
+  }) : fileOrUrl
+  const isPdf = pdf ?? blob.type === 'application/pdf'
+  let pics
+  if (isPdf) {
+    const { pdfPagesToImages } = await import('./ocr.js')
+    pics = await pdfPagesToImages(blob, 30)
+    if (!pics.length) throw new Error('This PDF could not be read for printing. Use Download, then print it.')
+  } else {
+    pics = [await new Promise((res, rej) => {
+      const fr = new FileReader()
+      fr.onload = () => res(fr.result)
+      fr.onerror = () => rej(new Error('The file could not be read.'))
+      fr.readAsDataURL(blob)
+    })]
+  }
+  const safe = String(name).replace(/[<>&"]/g, '')
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${safe}</title><style>
+    @page { margin: 0; }
+    html, body { margin: 0; }
+    .p { box-sizing: border-box; display: flex; align-items: center; justify-content: center; height: 100vh; padding: 8mm; page-break-after: always; break-after: page; }
+    .p:last-child { page-break-after: auto; break-after: auto; }
+    img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  </style></head><body>${pics.map((src) => `<div class="p"><img src="${src}"></div>`).join('')}</body></html>`
+  const { printHtml } = await import('./printFrame.js')
+  return printHtml(html)
 }

@@ -137,7 +137,8 @@ export default function ClaimReview() {
   // All claims: accountants (and super admins) the whole company; an approver only the claims of
   // the people they approve — also when their other rights (Reports) let them read more.
   const inMyList = (c) => accountant || isSuperAdmin || access.approves(c.claimant_id)
-  const all = sorted.filter((c) => inMyList(c) && (!status || c.status === status) && (!t || nameOf(c.claimant_id).toLowerCase().includes(t) || claimNo(c, 0).includes(t)))
+  // a draft the claimant has not submitted is not shown (an approved top-up waiting for its receipt is)
+  const all = sorted.filter((c) => inMyList(c) && (c.status !== 'draft' || c.kind === 'topup' || isTopupDraft(c)) && (!status || c.status === status) && (!t || nameOf(c.claimant_id).toLowerCase().includes(t) || claimNo(c, 0).includes(t)))
   const rows = tab === 'pending' ? pending : tab === 'topay' ? toPay : all
 
   // Small notice at the top right after approve / reject / mark paid (counts down, then goes)
@@ -251,7 +252,7 @@ export default function ClaimReview() {
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+      <div className="flex items-center gap-3">
         <button
           type="button"
           onClick={() => navigate('/diesel/claims')}
@@ -259,8 +260,6 @@ export default function ClaimReview() {
         >
           <IconBack width={18} height={18} /> Back to My Claims
         </button>
-        <h2 className="text-center font-display text-2xl font-bold tracking-tight text-slate-900">All Claims Manage</h2>
-        <span />
       </div>
       {notice}
       <ErrorBox>{error}</ErrorBox>

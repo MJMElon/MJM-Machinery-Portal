@@ -4,7 +4,8 @@ import { Button } from '../ui.jsx'
 import { IconChevron, IconCheck, IconEye, IconPaperclip, IconPrint, IconRefresh, IconSearch, IconX } from '../icons.jsx'
 import { StatusBadge } from './shared.jsx'
 import { PaymentDocsButton } from './PaymentDocs.jsx'
-import { CLAIM_STATUS, isCancelled, isReload, linePaths, isTopupDraft, openPaymentDoc, openReceipt, receiptUrls, topupStage } from '../../lib/diesel.js'
+import { CLAIM_STATUS, isCancelled, isReload, linePaths, isTopupDraft, openPaymentDoc, openReceipt, receiptUrl, receiptUrls, topupStage } from '../../lib/diesel.js'
+import { printFile } from '../../lib/fileViewer.js'
 import { day, money, num } from '../../lib/format.js'
 
 // Claims Approval: one table for the three tabs, same columns and spacing.
@@ -144,9 +145,28 @@ export function ClaimsTable({
     // an approved top-up whose reload receipt is not in yet (its claim is a draft)
     const waiting = !c.kind && isTopupDraft(c)
     const tuReq = !c.kind && c.topup_request_id ? topupOf(c) : null
+    // what kind of receipts the claim has: cash (non-subsidised), fleet card (diesel subsidy), card reload
+    const kinds = topup
+      ? [['Top-up request', 'bg-sky-50 text-sky-700']]
+      : [
+          ls.some((l) => !isReload(l) && l.payment !== 'fleet_card') && ['Cash receipt', 'bg-amber-50 text-amber-700'],
+          ls.some((l) => !isReload(l) && l.payment === 'fleet_card') && ['Diesel subsidy', 'bg-emerald-50 text-emerald-700'],
+          ls.some(isReload) && ['Card reload', 'bg-sky-50 text-sky-700']
+        ].filter(Boolean)
     return {
       ls,
       litres,
+      type: kinds.length ? (
+        <span className="flex flex-col items-start gap-1">
+          {kinds.map(([label, cls]) => (
+            <span key={label} className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ${cls}`}>
+              {label}
+            </span>
+          ))}
+        </span>
+      ) : (
+        <span className="text-xs text-slate-400">—</span>
+      ),
       no: (
         <>
         {topup ? (
@@ -373,7 +393,10 @@ export function ClaimsTable({
                   <span className="ml-auto shrink-0 tabular-nums text-slate-600">{day(c.submitted_on || c.fill_date)}</span>
                 </div>
                 <div className="flex items-start justify-between gap-3">
-                  <span className="min-w-0 break-words font-medium text-slate-800">{nameOf(c.claimant_id)}</span>
+                  <span className="min-w-0 break-words font-medium text-slate-800">
+                    {nameOf(c.claimant_id)}
+                    <span className="mt-1 block">{p.type}</span>
+                  </span>
                   <span className="shrink-0 text-right">{p.amount}</span>
                 </div>
                 <div className="min-w-0">{p.status}</div>
@@ -384,16 +407,17 @@ export function ClaimsTable({
           })}
         </ul>
         <div className="hidden overflow-x-auto md:block">
-          <table className="w-full min-w-[980px] table-fixed text-sm">
+          <table className="w-full min-w-[1080px] table-fixed text-sm">
             <colgroup>
               <col style={{ width: 52 }} />
-              <col style={{ width: '9%' }} />
-              <col style={{ width: '12%' }} />
+              <col style={{ width: '8%' }} />
+              <col style={{ width: '10%' }} />
+              <col style={{ width: '13%' }} />
+              <col style={{ width: '11%' }} />
+              <col style={{ width: '11%' }} />
               <col />
-              <col style={{ width: '12%' }} />
-              <col style={{ width: showStatus ? '16%' : '24%' }} />
-              {showStatus && <col style={{ width: '21%' }} />}
-              <col style={{ width: mode === 'pending' ? 150 : 220 }} />
+              {showStatus && <col style={{ width: '17%' }} />}
+              <col style={{ width: mode === 'pending' ? 130 : 170 }} />
             </colgroup>
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/80 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -401,12 +425,13 @@ export function ClaimsTable({
                 <th className="px-3 py-2.5">Claim No.</th>
                 <th className="px-3 py-2.5">Submitted</th>
                 <th className="px-3 py-2.5">Claimant</th>
+                <th className="px-3 py-2.5">Type</th>
                 <th className="px-3 py-2.5 text-right">Claim amount</th>
                 <th className="px-3 py-2.5">Receipts</th>
                 {showStatus && (
                   <th className="px-3 py-1.5">{mode === 'all' ? <StatusFilter value={statusFilter} onChange={onStatusFilter} /> : 'Status'}</th>
                 )}
-                <th className="py-2.5 pl-3 pr-12 text-right">Action</th>
+                <th className="py-2.5 pl-2 pr-4 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -424,10 +449,11 @@ export function ClaimsTable({
                     <td className="truncate px-3 py-2.5 font-medium text-slate-800" title={nameOf(c.claimant_id)}>
                       {nameOf(c.claimant_id)}
                     </td>
+                    <td className="px-3 py-2.5">{p.type}</td>
                     <td className="px-3 py-2.5 text-right">{p.amount}</td>
                     <td className="px-3 py-2.5">{p.receipts}</td>
                     {showStatus && <td className="px-3 py-2.5">{p.status}</td>}
-                    <td className="px-3 py-2.5">
+                    <td className="py-2.5 pl-2 pr-4">
                       <div className="flex items-center justify-end gap-1.5">{p.actions}</div>
                     </td>
                   </tr>
@@ -638,14 +664,31 @@ export function ReceiptViewer({ title, lines, urls, start = 0, onClose }) {
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [n]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [printing, setPrinting] = useState(false)
   const l = lines[i]
   if (!l) return null
+  // Print this receipt straight away (the print dialog; nothing is saved on the computer)
+  const print = async () => {
+    setPrinting(true)
+    try {
+      const url = urls[l.receipt_path] || (await receiptUrl(l.receipt_path))
+      if (!url) throw new Error('Could not open the receipt.')
+      await printFile(url, { name: `Receipt ${i + 1}`, pdf: isPdf(l.receipt_path) })
+    } catch (e) {
+      window.alert(e.message)
+    } finally {
+      setPrinting(false)
+    }
+  }
   const kind = isReload(l) ? 'Fleet card reload' : l.payment === 'fleet_card' ? 'Fleet card' : 'Cash'
   const arrow = 'absolute top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-slate-700 shadow-lg hover:bg-white'
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-slate-950/90" onClick={onClose} role="dialog" aria-modal="true" aria-label="Receipts">
       <div className="flex items-center justify-between gap-3 px-4 py-3 text-white" onClick={(e) => e.stopPropagation()}>
-        <p className="min-w-0 truncate text-sm font-semibold">{title}</p>
+        <p className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</p>
+        <button type="button" disabled={printing} onClick={print} className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-white px-3 text-xs font-semibold text-slate-900 hover:bg-white/90 disabled:opacity-60" aria-label="Print this receipt">
+          <IconPrint width={16} height={16} /> {printing ? 'Preparing…' : 'Print'}
+        </button>
         <button type="button" onClick={onClose} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full hover:bg-white/15" aria-label="Close">
           <IconX width={20} height={20} />
         </button>
