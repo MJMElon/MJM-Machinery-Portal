@@ -666,7 +666,7 @@ export default function FleetCardPage({ mode }) {
                   <Row
                     label="Subsidy / month"
                     ro={ro}
-                    show={quota != null ? `${num(quota, 3)} L` : ""}
+                    show={quota != null ? `${num(quota, 3, 3)} L` : ""}
                   >
                     <input
                       type="number"
@@ -710,19 +710,19 @@ export default function FleetCardPage({ mode }) {
                 <div>
                   <p className="text-[11px] text-slate-500">Subsidy volume</p>
                   <p className="text-sm font-semibold">
-                    {quota != null ? `${num(quota, 3)} L` : "—"}
+                    {quota != null ? `${num(quota, 3, 3)} L` : "—"}
                   </p>
                 </div>
                 <div>
                   <p className="text-[11px] text-slate-500">Used this month</p>
-                  <p className="text-sm font-semibold">{num(usedL, 3)} L</p>
+                  <p className="text-sm font-semibold">{num(usedL, 3, 3)} L</p>
                 </div>
                 <div>
                   <p className="text-[11px] text-slate-500">Balance volume</p>
                   <p
                     className={`text-sm font-semibold ${quota != null && quota - usedL < 0 ? "text-red-600" : "text-brand-dark"}`}
                   >
-                    {quota != null ? `${num(quota - usedL, 3)} L` : "—"}
+                    {quota != null ? `${num(quota - usedL, 3, 3)} L` : "—"}
                   </p>
                 </div>
               </div>
@@ -922,7 +922,7 @@ export default function FleetCardPage({ mode }) {
                 <Row
                   label="Subsidy volume (L / month)"
                   ro={ro}
-                  show={quota != null ? `${num(quota, 3)} L` : ""}
+                  show={quota != null ? `${num(quota, 3, 3)} L` : ""}
                 >
                   <input
                     type="number"
@@ -1051,7 +1051,7 @@ export default function FleetCardPage({ mode }) {
                   Reloaded <b className="font-semibold tabular-nums text-emerald-700">{money(yearTotal.inRM)}</b>
                 </span>
                 <span className="text-slate-500">
-                  Used <b className="font-semibold tabular-nums text-slate-800">{money(yearTotal.outRM)}</b> · {num(yearTotal.outL, 3)} L
+                  Used <b className="font-semibold tabular-nums text-slate-800">{money(yearTotal.outRM)}</b> · {num(yearTotal.outL, 3, 3)} L
                 </span>
               </div>
               <p className="mt-2 text-xs text-slate-500">

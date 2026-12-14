@@ -1092,7 +1092,7 @@ export default function DieselUsage() {
                             {d.name}
                           </span>
                           {d.email && !cardTab && <span className="block break-all text-[11px] text-slate-400" data-noprint>{d.email}</span>}
-                          {d.limitNow != null && <span className="block text-[11px] text-slate-500">Limit {num(d.limitNow, 3)} L / month</span>}
+                          {d.limitNow != null && <span className="block text-[11px] text-slate-500">Limit {num(d.limitNow, 3, 3)} L / month</span>}
                         </td>
                         <td className={`px-3 py-2 ${CELL}`}>
                           {d.cars.length === 0 ? (

@@ -625,7 +625,7 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
               <input value={money(payable)} disabled className={`${inputCls} font-bold text-brand-dark`} />
             </F>
             <F label="Total litres">
-              <input value={`${num(litres, 3)} L`} disabled className={inputCls} />
+              <input value={`${num(litres, 3, 3)} L`} disabled className={inputCls} />
             </F>
           </div>
           {/* Drag & drop */}
@@ -820,7 +820,7 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
                     <IconPlus width={16} height={16} /> Add row
                   </button>
                 </td>
-                <td className="px-2 py-2.5 text-right">{num(litres, 3)} L</td>
+                <td className="px-2 py-2.5 text-right">{num(litres, 3, 3)} L</td>
                 <td className="px-2 py-2.5 text-right">{money(total)}</td>
                 <td className="px-2 py-2.5 text-right text-brand-dark">{money(payable)}</td>
                 <td colSpan={4} />

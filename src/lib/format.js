@@ -4,7 +4,8 @@ const LOCALE = 'en-MY'
 
 export const money = (n) =>
   'RM ' + Number(n || 0).toLocaleString(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-export const num = (n, d = 1) => Number(n || 0).toLocaleString(LOCALE, { maximumFractionDigits: d })
+// min: decimals always shown (litres: num(x, 3, 3) → 30.000)
+export const num = (n, d = 1, min = 0) => Number(n || 0).toLocaleString(LOCALE, { minimumFractionDigits: min, maximumFractionDigits: d })
 
 /** '2026-11-06' → '6 Nov 2026' */
 export const day = (d) =>

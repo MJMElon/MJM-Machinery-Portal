@@ -285,7 +285,7 @@ export function MatchLineModal({ line, cardPlate = () => '', cardNo = () => '', 
                         </span>
                       </span>
                     </span>
-                    <span className={`text-right tabular-nums ${Math.abs(Number(u.litres) - Number(line.litres)) <= 0.05 ? 'font-semibold text-emerald-700' : 'text-slate-800'}`}>{num(u.litres, 3)} L</span>
+                    <span className={`text-right tabular-nums ${Math.abs(Number(u.litres) - Number(line.litres)) <= 0.05 ? 'font-semibold text-emerald-700' : 'text-slate-800'}`}>{num(u.litres, 3, 3)} L</span>
                     <span className="text-right font-semibold tabular-nums text-slate-900">{money(u.amount)}</span>
                   </label>
                 ))}
@@ -304,7 +304,7 @@ export function MatchLineModal({ line, cardPlate = () => '', cardNo = () => '', 
                 <span className="block whitespace-nowrap font-medium tabular-nums text-slate-800">{day(line.fill_date)}</span>
                 {line.receipt_no && <span className="block break-all text-[11px] text-slate-500">{line.receipt_no}</span>}
               </span>
-              <span className="text-right tabular-nums text-slate-800">{num(line.litres, 3)} L</span>
+              <span className="text-right tabular-nums text-slate-800">{num(line.litres, 3, 3)} L</span>
               <span className={`text-right font-semibold tabular-nums ${chosen && differs('amount', line.amount, chosen.amount) ? 'text-red-600' : 'text-slate-900'}`}>{money(line.amount)}</span>
             </div>
             <div className="border-t border-slate-100 px-3 py-2">
@@ -432,7 +432,7 @@ export function UnmatchModal({ line, check, onClose, onDone }) {
     <Modal open onClose={onClose} title="Unmatch from Fuel Records (Admin)">
       <Err>{error}</Err>
       <p className="mb-3 text-sm text-slate-700">
-        Let this receipt ({day(line.fill_date)}, {money(line.amount)}) go of its Fuel Records fill-up ({num(check?.usage_litres, 3)} L, {money(check?.usage_amount)})? Both show as not matched until matched again.
+        Let this receipt ({day(line.fill_date)}, {money(line.amount)}) go of its Fuel Records fill-up ({num(check?.usage_litres, 3, 3)} L, {money(check?.usage_amount)})? Both show as not matched until matched again.
       </p>
       <Reason value={reason} onChange={setReason} hint="e.g. matched with the wrong fill-up" />
       <div className="mt-3 flex justify-end gap-2">
@@ -554,7 +554,7 @@ export function FixUnmatchedModal({ card, title, month, onClose, onDone }) {
                   <td className="px-2 py-2 tabular-nums">#{String(r.claim_no).padStart(3, '0')}</td>
                   <td className="px-2 py-2">{r.claimant || '—'}</td>
                   <td className="whitespace-nowrap px-2 py-2 tabular-nums">{day(r.fill_date)}</td>
-                  <td className="px-2 py-2 text-right tabular-nums">{num(r.litres, 3)}</td>
+                  <td className="px-2 py-2 text-right tabular-nums">{num(r.litres, 3, 3)}</td>
                   <td className={`px-2 py-2 text-right tabular-nums ${r.usage && Math.abs(r.usage.amount - r.amount) >= 0.01 ? 'text-red-600 line-through' : ''}`}>{money(r.amount)}</td>
                   {r.usage ? (
                     <>
@@ -563,7 +563,7 @@ export function FixUnmatchedModal({ card, title, month, onClose, onDone }) {
                         {r.usage.fill_time ? <span className="text-xs text-slate-400"> {r.usage.fill_time}</span> : null}
                         <span className="block text-xs text-slate-500">{r.usage.driver || ''}</span>
                       </td>
-                      <td className="px-2 py-2 text-right tabular-nums">{num(r.usage.litres, 3)}</td>
+                      <td className="px-2 py-2 text-right tabular-nums">{num(r.usage.litres, 3, 3)}</td>
                       <td className="px-2 py-2 text-right font-semibold tabular-nums text-emerald-700">{money(r.usage.amount)}</td>
                     </>
                   ) : (

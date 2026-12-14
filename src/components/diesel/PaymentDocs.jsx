@@ -18,7 +18,7 @@ const isPdf = (d) => /\.pdf$/i.test(d.path || '')
  * opens it. More: a small panel drops under the clip (not a window) with "Payment slip" and its
  * files, then "Receipts" and every receipt of the claim's rows; click a name to view it.
  */
-export function ClaimDocsButton({ docs, lines }) {
+export function ClaimDocsButton({ docs, lines, firstNo = 1 }) {
   const [pos, setPos] = useState(null)
   const [error, setError] = useState('')
   const btn = useRef(null)
@@ -28,7 +28,7 @@ export function ClaimDocsButton({ docs, lines }) {
     const paths = [l.receipt_path, ...(l.more_receipts || [])].filter(Boolean)
     return paths.map((p, k) => ({
       key: p,
-      name: `Receipt ${i + 1}${paths.length > 1 ? `.${k + 1}` : ''} · ${day(l.fill_date)} · ${money(l.amount)}`,
+      name: `Receipt ${i + firstNo}${paths.length > 1 ? `.${k + 1}` : ''} · ${day(l.fill_date)} · ${money(l.amount)}`,
       open: () => openReceipt(p)
     }))
   })

@@ -237,7 +237,7 @@ export function FleetCardInUse({ company, access, card, vehicles, people, ledger
                 )}
               </div>
               <div>
-                <Field label="Subsidy / month">{quota != null ? `${num(quota, 3)} L` : ''}</Field>
+                <Field label="Subsidy / month">{quota != null ? `${num(quota, 3, 3)} L` : ''}</Field>
                 <Field label="Web login ID">{card.login_id}</Field>
                 <Field label="Login password">
                   <PasswordField cardId={card.id} has={hasPw} canSee={access.procurement} />

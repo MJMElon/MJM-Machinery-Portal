@@ -29,9 +29,7 @@ import {
   listClaimCards,
   listPeople,
   listClaimVehicles,
-  openReceipt,
   personLabel,
-  receiptUrl,
   removeReceipt,
   notifyClaim,
   reviewClaim,
@@ -42,7 +40,7 @@ import { day, money, num } from '../../lib/format.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { DraftCountdown, claimNo } from './DieselClaims.jsx'
-import { MarkPaidModal, PaymentDocsButton } from '../../components/diesel/PaymentDocs.jsx'
+import { ClaimDocsButton, MarkPaidModal, PaymentDocsButton } from '../../components/diesel/PaymentDocs.jsx'
 import { ClaimTimeline, claimSteps } from '../../components/diesel/ClaimTimeline.jsx'
 import { RejectModal } from '../../components/diesel/RejectModal.jsx'
 import { useNotice } from '../../components/Notice.jsx'
@@ -67,7 +65,6 @@ export default function ClaimView() {
   const [vehicles, setVehicles] = useState([])
   const [cards, setCards] = useState([])
   const [people, setPeople] = useState([])
-  const [imgs, setImgs] = useState({})
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -96,9 +93,6 @@ export default function ClaimView() {
       setVehicles(v)
       setCards(cs)
       setPeople(p)
-      const urls = {}
-      for (const l of ls) for (const p of linePaths(l)) if (!/\.pdf$/i.test(p)) urls[p] = await receiptUrl(p)
-      setImgs(urls)
       setError('')
     } catch (e) {
       setError(e.message)
@@ -341,7 +335,7 @@ export default function ClaimView() {
                   <tr className="border-b border-slate-200 bg-slate-50/80 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                     <th className="w-12 py-2.5 pl-5 pr-2">#</th>
                     <th className="w-32 px-3 py-2.5">Receipt date</th>
-                    <th className="px-3 py-2.5">Receipt no. · Ref no. · Description</th>
+                    <th className="px-3 py-2.5">Detail</th>
                     <th className="w-28 px-3 py-2.5 text-right">Litre</th>
                     <th className="w-32 px-3 py-2.5 text-right">Amount</th>
                     <th className="w-32 px-3 py-2.5 text-right">Claimable amount</th>
@@ -355,21 +349,20 @@ export default function ClaimView() {
                     <tr key={l.id} className="align-middle hover:bg-slate-50/60">
                       <td className="py-3 pl-5 pr-2 text-slate-500">{i + 1}</td>
                       <td className="whitespace-nowrap px-3 py-3 font-semibold tabular-nums text-slate-800">{day(l.fill_date)}</td>
-                      {/* one column, three lines: receipt no., ref no. (vehicle / fleet card of a reload), description */}
-                      <td className="px-3 py-3">
-                        <span className="block break-all font-medium text-slate-800">{l.receipt_no || <span className="font-normal text-slate-400">No receipt no.</span>}</span>
-                        <span className="block text-slate-700">
-                          {isReload(l) ? (
-                            <span className="text-sky-700">Reload · {cById.get(l.card_id)?.card_no || 'Card'}</span>
-                          ) : l.vehicle_id ? (
-                            vehicleLabel(vById.get(l.vehicle_id))
-                          ) : (
-                            <span className="text-slate-400">No vehicle</span>
-                          )}
+                      {/* Detail: receipt no., ref no. (vehicle / fleet card of a reload) and description, each with its title */}
+                      <td className="px-3 py-3 text-sm leading-relaxed text-slate-700">
+                        <span className="block break-all">
+                          <span className="text-slate-500">Receipt no.:</span> {l.receipt_no || '—'}
                         </span>
-                        <span className="block text-xs text-slate-500">{[isReload(l) ? 'Fleet card reload' : l.description, l.station].filter(Boolean).join(' · ') || '—'}</span>
+                        <span className="block">
+                          <span className="text-slate-500">Ref no.:</span>{' '}
+                          {isReload(l) ? `Reload · ${cById.get(l.card_id)?.card_no || 'Card'}` : l.vehicle_id ? vehicleLabel(vById.get(l.vehicle_id)) : '—'}
+                        </span>
+                        <span className="block">
+                          <span className="text-slate-500">Description:</span> {[isReload(l) ? 'Fleet card reload' : l.description, l.station].filter(Boolean).join(' · ') || '—'}
+                        </span>
                       </td>
-                      <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-slate-800">{l.litres != null ? `${num(l.litres, 3)} L` : '—'}</td>
+                      <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-slate-800">{l.litres != null ? `${num(l.litres, 3, 3)} L` : '—'}</td>
                       {/* Amount: the receipt's total, then RM per litre under it */}
                       <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">
                         <span className="block text-slate-800">{money(l.amount)}</span>
@@ -408,32 +401,9 @@ export default function ClaimView() {
                         )}
                         <span className="block">{l.remark || (l.bill_to_company_id ? '' : '—')}</span>
                       </td>
-                      <td className="py-2 pl-3 pr-5">
-                        {/* a top-up's reload row: the payment slip from Accounts, then the reload receipt(s) */}
-                        {claim.topup_request_id && isReload(l) && (
-                          <div className="mb-1.5">
-                            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Payment slip</p>
-                            {docs.length ? <PaymentDocsButton docs={docs} /> : <span className="text-xs text-slate-400">Not attached yet</span>}
-                          </div>
-                        )}
-                        {claim.topup_request_id && isReload(l) && <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Receipt</p>}
-                        {linePaths(l).length ? (
-                          <div className={`flex flex-wrap gap-1.5 ${claim.topup_request_id && isReload(l) ? '' : 'justify-center'}`}>
-                            {linePaths(l).map((p, j) => (
-                              <button
-                                key={p}
-                                type="button"
-                                onClick={() => openReceipt(p).catch((e) => window.alert(e.message))}
-                                className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-md border border-slate-200 bg-slate-50 transition hover:border-brand hover:ring-2 hover:ring-brand/30"
-                                title={linePaths(l).length > 1 ? `Open receipt file ${j + 1}` : 'Open the receipt'}
-                              >
-                                {imgs[p] ? <img src={imgs[p]} alt={`Receipt ${i + 1}${j ? `.${j + 1}` : ''}`} className="h-full w-full object-cover" /> : <span className="text-[10px] font-bold text-red-600">PDF</span>}
-                              </button>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className={`block text-xs text-red-500 ${claim.topup_request_id && isReload(l) ? '' : 'text-center'}`}>No receipt</span>
-                        )}
+                      <td className="py-2 pl-3 pr-5 text-center">
+                        {/* one docs icon: a click opens the files (a top-up's reload row: payment slip, then receipts) */}
+                        <ClaimDocsButton docs={claim.topup_request_id && isReload(l) ? docs : []} lines={[l]} firstNo={i + 1} />
                       </td>
                     </tr>
                   ))}
@@ -442,7 +412,7 @@ export default function ClaimView() {
                   <tr className="border-t border-slate-200 bg-slate-50/60 text-sm font-semibold text-slate-800">
                     <td className="py-2.5 pl-5 pr-2" colSpan={2} />
                     <td className="px-3 py-2.5 text-right">Total :</td>
-                    <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{num(litres, 3)} L</td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{num(litres, 3, 3)} L</td>
                     <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{money(total)}</td>
                     <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-brand-dark">{money(payable)}</td>
                     <td colSpan={3} />

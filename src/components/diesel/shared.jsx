@@ -84,7 +84,7 @@ export function ClaimRow({ claim: c, vehicle, meta, actions }) {
           <StatusBadge status={c.status} />
         </div>
         <div className="mt-0.5 text-sm text-slate-500">
-          {day(c.fill_date)} · {num(c.litres, 3)} L · <span className="font-medium text-slate-700">{money(c.amount)}</span>
+          {day(c.fill_date)} · {num(c.litres, 3, 3)} L · <span className="font-medium text-slate-700">{money(c.amount)}</span>
           {c.odometer_km != null && ` · ${num(c.odometer_km, 0)} km`}
           {c.station && ` · ${c.station}`}
         </div>

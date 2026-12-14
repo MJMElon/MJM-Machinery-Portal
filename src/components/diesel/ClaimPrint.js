@@ -54,7 +54,8 @@ table { border-collapse: collapse; font-size: 11px; }
 .lines .c { text-align: center; }
 .lines .r { text-align: right; font-variant-numeric: tabular-nums; }
 .lines .wrap { display: block; word-break: break-all; }
-.lines .ref { display: block; color: #111827; }
+.lines .d { display: block; }
+.lines .d i { font-style: normal; color: #6b7280; }
 .lines .veh { color: #374151; }
 .lines .remark { display: block; color: #6b7280; }
 .sum { width: 100%; margin-top: 8px; }
@@ -112,7 +113,7 @@ export function claimFormHtml({ company, claim, lines, vehicles, cards = [], cla
       <tr>
         <td class="c">${i + 1}</td>
         <td style="white-space:nowrap">${esc(day(l.fill_date))}</td>
-        <td><span class="wrap"><b>${esc(l.receipt_no || '—')}</b></span><span class="ref">${esc(ref(l))}</span><span class="remark">${describe(l)}</span>${l.bill_to_company_id && billTo(l.bill_to_company_id) ? `<span class="remark">Bill to: ${esc(billTo(l.bill_to_company_id))}</span>` : ''}${l.remark ? `<span class="remark">Remark: ${esc(l.remark)}</span>` : ''}</td>
+        <td><span class="d wrap"><i>Receipt no.:</i> ${esc(l.receipt_no || '—')}</span><span class="d"><i>Ref no.:</i> ${esc(ref(l))}</span><span class="d"><i>Description:</i> ${describe(l)}</span>${l.bill_to_company_id && billTo(l.bill_to_company_id) ? `<span class="remark">Bill to: ${esc(billTo(l.bill_to_company_id))}</span>` : ''}${l.remark ? `<span class="remark">Remark: ${esc(l.remark)}</span>` : ''}</td>
         <td class="r">${l.litres != null ? Number(l.litres).toFixed(3) : '—'}</td>
         <td class="r">${Number(l.amount || 0).toFixed(2)}${linePrice(l) ? `<span class="remark">${linePrice(l)} RM/L</span>` : ''}</td>
         <td class="r">${fleet(l) ? '0.00' : Number(l.amount || 0).toFixed(2)}</td>
@@ -163,7 +164,7 @@ export function claimFormHtml({ company, claim, lines, vehicles, cards = [], cla
     </colgroup>
     <thead>
       <tr>
-        <th>No.</th><th>Receipt Date</th><th>Receipt No. / Ref No. / Description</th>
+        <th>No.</th><th>Receipt Date</th><th>Detail</th>
         <th>Litre</th><th>Amount (RM)</th><th>Claimable (RM)</th><th>Payment Method</th>
       </tr>
     </thead>

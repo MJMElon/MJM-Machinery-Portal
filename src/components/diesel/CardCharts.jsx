@@ -112,7 +112,7 @@ export function BalanceChart({ rows, quota }) {
           >
             <p className="font-semibold text-slate-800">{monthLabel(h.month)}</p>
             <Line color={RELOAD} label="Reloaded" value={money(h.inRM)} />
-            <Line color={USED} label="Used" value={`${money(h.outRM)} · ${num(h.outL, 3)} L`} />
+            <Line color={USED} label="Used" value={`${money(h.outRM)} · ${num(h.outL, 3, 3)} L`} />
             {quota ? <Line label="Subsidy quota used" value={h.future ? "—" : `${Math.round(h.quotaPct)}%`} bad={h.quotaPct > 100} /> : null}
             <Line color={LINE} label="Balance" value={h.future ? "—" : money(h.balance)} bad={!h.future && h.balance < 0} strong />
           </div>
@@ -175,12 +175,12 @@ export function DriverShare({ month, onMonth, canNext, quota, drivers }) {
 
       <div className="flex h-5 w-full overflow-hidden rounded-full bg-slate-100" role="img" aria-label="Subsidy volume used by each driver">
         {shown.map((d) => (
-          <span key={d.id} title={`${d.name}: ${num(d.litres, 3)} L`} style={{ width: `${(d.litres / base) * 100}%`, background: d.color }} className="h-full border-r border-white last:border-r-0" />
+          <span key={d.id} title={`${d.name}: ${num(d.litres, 3, 3)} L`} style={{ width: `${(d.litres / base) * 100}%`, background: d.color }} className="h-full border-r border-white last:border-r-0" />
         ))}
       </div>
       <div className="mt-1 flex justify-between text-[11px] text-slate-400">
         <span>0%</span>
-        <span>{quota ? `100% = ${num(quota, 3)} L subsidy` : "No subsidy volume set"}</span>
+        <span>{quota ? `100% = ${num(quota, 3, 3)} L subsidy` : "No subsidy volume set"}</span>
       </div>
 
       <ul className="mt-3 space-y-1.5 text-sm">
@@ -188,7 +188,7 @@ export function DriverShare({ month, onMonth, canNext, quota, drivers }) {
           <li key={d.id} className="flex items-center gap-2">
             <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: d.color }} />
             <span className="flex-1 truncate text-slate-800">{d.name}</span>
-            <span className="tabular-nums text-slate-500">{num(d.litres, 3)} L</span>
+            <span className="tabular-nums text-slate-500">{num(d.litres, 3, 3)} L</span>
             {d.rm != null && <span className="w-20 text-right tabular-nums text-slate-500">{money(d.rm)}</span>}
             <span className="w-12 text-right font-semibold tabular-nums text-slate-900">{Math.round(pct(d.litres))}%</span>
           </li>
@@ -197,7 +197,7 @@ export function DriverShare({ month, onMonth, canNext, quota, drivers }) {
           <li className={`flex items-center gap-2 border-t border-slate-100 pt-1.5 ${over > 0 ? "text-red-600" : "text-slate-500"}`}>
             <span className={`inline-block h-2.5 w-2.5 shrink-0 rounded-sm ${over > 0 ? "bg-red-500" : "bg-slate-200"}`} />
             <span className="flex-1">{over > 0 ? "Over the subsidy volume" : "Left this month"}</span>
-            <span className="tabular-nums">{num(over > 0 ? over : left, 3)} L</span>
+            <span className="tabular-nums">{num(over > 0 ? over : left, 3, 3)} L</span>
             {drivers.some((d) => d.rm != null) && <span className="w-20" />}
             <span className="w-12 text-right font-semibold tabular-nums">{Math.round(((over > 0 ? over : left) / quota) * 100)}%</span>
           </li>
@@ -253,7 +253,7 @@ export function UsageBars({ rows }) {
     <div>
       <div className="mb-1 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-600">
         <Key color={USED}>
-          Litres <span className="text-slate-400">(left)</span> · year <b className="tabular-nums text-slate-800">{num(totL, 3)} L</b>
+          Litres <span className="text-slate-400">(left)</span> · year <b className="tabular-nums text-slate-800">{num(totL, 3, 3)} L</b>
         </Key>
         <Key color={RELOAD}>
           RM <span className="text-slate-400">(right)</span> · year <b className="tabular-nums text-slate-800">{money(totR)}</b>
@@ -289,7 +289,7 @@ export function UsageBars({ rows }) {
             style={{ left: `${Math.min(72, Math.max(0, ((cx(hover) - 60) / W) * 100))}%` }}
           >
             <p className="font-semibold text-slate-800">{monthLabel(h.month)}</p>
-            <Line color={USED} label="Litres" value={h.future ? "—" : `${num(h.litres, 3)} L`} />
+            <Line color={USED} label="Litres" value={h.future ? "—" : `${num(h.litres, 3, 3)} L`} />
             <Line color={RELOAD} label="RM" value={h.future ? "—" : money(h.rm)} />
           </div>
         )}

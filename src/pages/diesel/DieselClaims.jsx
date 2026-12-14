@@ -427,7 +427,7 @@ export default function DieselClaims() {
                   <div className="grid grid-cols-3 gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs">
                     <span>
                       <span className="block text-slate-500">Litre</span>
-                      <span className="tabular-nums text-slate-800">{num(cash.litres + sub.litres, 3)} L</span>
+                      <span className="tabular-nums text-slate-800">{num(cash.litres + sub.litres, 3, 3)} L</span>
                     </span>
                     <span>
                       <span className="block text-slate-500">Total fuel</span>
@@ -503,7 +503,7 @@ export default function DieselClaims() {
                       <td className="px-3 py-3 align-middle">
                         {descOf(c, cash, sub, reload)}
                       </td>
-                      <td className="px-3 py-3 text-right tabular-nums align-middle">{num(cash.litres + sub.litres, 3)} L</td>
+                      <td className="px-3 py-3 text-right tabular-nums align-middle">{num(cash.litres + sub.litres, 3, 3)} L</td>
                       <td className="px-3 py-3 text-right tabular-nums align-middle">{money(cash.amount + sub.amount)}</td>
                       <td className="px-3 py-3 text-right font-semibold tabular-nums text-slate-900 align-middle">{money(cash.amount + reload.amount)}</td>
                       <td className="px-3 py-3 align-middle">{slipOf(c)}</td>

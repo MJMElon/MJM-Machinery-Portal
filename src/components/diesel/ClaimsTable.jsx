@@ -182,7 +182,7 @@ export function ClaimsTable({
         <>
         <span className="block font-semibold tabular-nums text-slate-900">{money(payableOf(c))}</span>
         {(topup || c.topup_request_id) && <span className="text-xs font-medium text-sky-700">Top-up</span>}
-        {litres > 0 && <span className="text-xs tabular-nums text-slate-500">{num(litres, 3)} L</span>}
+        {litres > 0 && <span className="text-xs tabular-nums text-slate-500">{num(litres, 3, 3)} L</span>}
         </>
       ),
       receipts: (
@@ -724,7 +724,7 @@ export function ReceiptViewer({ title, lines, urls, start = 0, onClose }) {
         <span className="text-white/75">
           {' '}
           · {day(l.fill_date)} · {kind} · {money(l.amount)}
-          {Number(l.litres) > 0 ? ` · ${num(l.litres, 3)} L` : ''}
+          {Number(l.litres) > 0 ? ` · ${num(l.litres, 3, 3)} L` : ''}
           {l.receipt_no ? ` · No. ${l.receipt_no}` : ''}
         </span>
       </div>
