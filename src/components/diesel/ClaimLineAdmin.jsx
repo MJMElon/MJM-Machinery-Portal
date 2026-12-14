@@ -47,11 +47,7 @@ export function AdminLineActions({ claim, line, check, onEdit, onMatch, onUnmatc
           Use Fuel Records RM
         </button>
       )}
-      {active && paired && (
-        <button type="button" className={`${linkBtn} !text-red-600 !ring-red-200 hover:!bg-red-50`} onClick={onUnmatch} title="Admin: let this row go of its Fuel Records fill-up">
-          Unmatch
-        </button>
-      )}
+      {/* no Unmatch on the claim: unlinking will be done in Fleet Card Manage */}
     </span>
   )
 }

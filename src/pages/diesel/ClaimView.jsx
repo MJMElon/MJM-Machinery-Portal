@@ -550,20 +550,25 @@ export default function ClaimView() {
 // Under a fleet card fill-up receipt: was it cross-checked with the fill-up in Fuel Records
 // (same card, a day either side, RM within 0.10, or the same receipt no.)?
 function FuelRecordCheck({ line, check }) {
+  // Is there a usage record of this fill-up in Fleet Card Manage (Fuel Records)?
+  // Matched record = yes; New record = only the claim has it (nobody keyed it in / not imported)
   if (!check?.usage_id)
     return (
-      <span className="mt-0.5 block text-[11px] font-semibold text-amber-700" title="No fill-up on this fleet card in Fuel Records matches this receipt yet">
-        Not in Fuel Records yet
+      <span className="mt-0.5 block text-[11px] font-semibold text-amber-700" title="No usage record of this fill-up in Fleet Card Manage yet: it comes from this claim only">
+        New record
       </span>
     )
   const diff = Math.abs(Number(check.usage_amount) - Number(line.amount)) >= 0.01
-  return diff ? (
-    <span className="mt-0.5 block text-[11px] font-semibold text-red-600" title="The receipt and Fuel Records do not show the same RM">
-      Fuel Records: {money(check.usage_amount)}
-    </span>
-  ) : (
-    <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700" title="Matches the fill-up in Fuel Records">
-      <IconCheck width={12} height={12} /> Checked
-    </span>
+  return (
+    <>
+      <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700" title="Matched with the usage record in Fleet Card Manage">
+        <IconCheck width={12} height={12} /> Matched record
+      </span>
+      {diff && (
+        <span className="block text-[11px] font-semibold text-red-600" title="The receipt and the usage record do not show the same RM">
+          Usage record: {money(check.usage_amount)}
+        </span>
+      )}
+    </>
   )
 }

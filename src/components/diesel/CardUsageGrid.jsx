@@ -36,6 +36,8 @@ const shift = (month, d) => {
 }
 // the column of a fill-up: the driver's id, or the name the station gave
 export const colKey = (r) => (r.driver_id ? r.driver_id : `name:${(r.driver || 'No driver recorded').toUpperCase()}`)
+// a claim with no usage record keyed in / imported for it: New record
+export const newRecord = (r) => r.origin === 'claim' && !r.on_statement
 export const mismatch = (r) => r.origin === 'claim' && r.on_statement && Math.abs(Number(r.statement_amount) - Number(r.amount)) >= 0.01
 
 export function CardUsageGrid({ company, card, title, drivers, startMonth, canAdd, canDelete, onClose, onChanged }) {
@@ -90,11 +92,12 @@ export function CardUsageGrid({ company, card, title, drivers, startMonth, canAd
         if ((r.origin || 'claim') !== 'claim') return `${what}: ${ORIGIN[r.origin].label}, not claimed yet`
         const no = r.claim_no != null ? `Claim ${String(r.claim_no).padStart(3, '0')}` : 'Fuel claim'
         if (mismatch(r)) return `${what}: ${no}, Fuel Records say RM ${n2(r.statement_amount)}`
-        return `${what}: ${no}${r.on_statement ? ', checked with Fuel Records' : ', not in Fuel Records'}${r.has_receipt ? '' : ', no receipt'}`
+        return `${what}: ${no}${r.on_statement ? ', matched record' : ', New record (no usage record keyed in)'}${r.has_receipt ? '' : ', no receipt'}`
       })
       .join('\n')
   // a claimed box whose receipt differs from Fuel Records: amber, not green
-  const toneOf = (rs) => (rs.some(mismatch) ? 'bg-amber-100' : tone(rs))
+  // a claimed box with no usage record: violet (New record)
+  const toneOf = (rs) => (rs.some(mismatch) ? 'bg-amber-100' : rs.length && rs.every(newRecord) ? 'bg-violet-100' : tone(rs))
   const key = (date, col) => `${date}|${col.key}`
   const valueOf = (date, col, rs, f) => {
     const d = draft[key(date, col)]
@@ -189,13 +192,16 @@ export function CardUsageGrid({ company, card, title, drivers, startMonth, canAd
         </button>
         <span className="ml-3 inline-flex items-center gap-3 text-xs text-slate-600">
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-3 w-5 rounded bg-emerald-100 ring-1 ring-emerald-200" /> Fuel claim
+            <span className="h-3 w-5 rounded bg-emerald-100 ring-1 ring-emerald-200" /> Fuel claim (matched)
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="h-3 w-5 rounded bg-orange-100 ring-1 ring-orange-200" /> Fuel Station Portal / added by hand
           </span>
           <span className="inline-flex items-center gap-1.5" title="The claim receipt's RM is not the same as the fill-up in Fuel Records">
             <span className="h-3 w-5 rounded bg-amber-100 ring-1 ring-amber-300" /> Claim ≠ Fuel Records
+          </span>
+          <span className="inline-flex items-center gap-1.5" title="Claimed, but no usage record was keyed in or imported for it">
+            <span className="h-3 w-5 rounded bg-violet-100 ring-1 ring-violet-300" /> New record (claim only)
           </span>
         </span>
         <span className="flex-1" />
