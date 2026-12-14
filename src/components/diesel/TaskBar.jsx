@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { IconBell, IconChevron } from '../icons.jsx'
 import { useAuth } from '../../auth/AuthContext.jsx'
-import { useWindows } from '../Windows.jsx'
+import { useNavigate } from 'react-router-dom'
 import { DieselClaimsIcon } from '../AppIcons.jsx'
 import { listClaims, listTopups, myFuelTasks } from '../../lib/diesel.js'
 
@@ -18,7 +18,8 @@ const CLAIMS = { key: 'diesel-claims', label: 'Fuel Claims', Icon: DieselClaimsI
 
 export function TaskBar({ company, access }) {
   const { user, isSuperAdmin } = useAuth()
-  const { open } = useWindows()
+  const navigate = useNavigate()
+  const open = (m) => navigate(m.path) // Fuel Manage: pages, no windows
   const [tasks, setTasks] = useState(null)
   const [i, setI] = useState(0)
 

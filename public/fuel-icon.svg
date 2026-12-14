@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Fuel Manage">
+  <rect width="512" height="512" fill="#059669"/>
+  <!-- Fuel pump, kept inside the maskable safe zone (centre ~80%) -->
+  <g fill="none" stroke="#ffffff" stroke-width="28" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="150" y="128" width="150" height="250" rx="22"/>
+    <path d="M132 378 H318"/>
+    <path d="M300 186 H330 a22 22 0 0 1 22 22 V318 a20 20 0 0 0 40 0 V196 l-38 -42"/>
+  </g>
+  <rect x="180" y="162" width="90" height="64" rx="10" fill="#ffffff"/>
+</svg>

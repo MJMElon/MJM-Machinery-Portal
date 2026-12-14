@@ -12,6 +12,16 @@
 // back) and, unless { session: false }, returns a one-time magic-link token
 // hash the browser turns into a session (verifyOtp), like gw-login.
 // Needs migration 20270210120000_mantap_worker_logins.sql.
+//
+// Also a person who opens Mantap as themselves (from MJM Intranet, Plantation
+// Operation or OPIS PRO; not a worker login): { token, company_id } with their
+// Mantap portal session. Plantation Operation answers who they are
+// (mantap-worker-admin 'whoami': companies, locations, the Machinery items
+// ticked for them in User Access).
+//   * They already have their own Machinery login (MJM Intranet): signed in to it,
+//     with their own Machinery rights (as when they open it from the Intranet).
+//   * Otherwise: a phone login like a worker's, kept to the company chosen on the
+//     phone and the Machinery items ticked for them.
 
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
@@ -28,11 +38,24 @@ const reply = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, 'content-type': 'application/json' } })
 
 interface PortWorker { id: number; name: string; email: string; estates: string[]; permissions: Record<string, unknown> }
+interface PortPerson {
+  email: string; name: string; isSuper?: boolean; mobileOnly?: boolean
+  companies?: { id: string; name: string }[]; locations?: Record<string, string[]>
+  mobile_permissions?: Record<string, unknown> | null
+}
+
+/** A stable number (below 0, so never a real Plantation Operation id) for a person's phone login. */
+async function personNo(email: string): Promise<number> {
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('mantap-person:' + email)))
+  let n = 0
+  for (let i = 0; i < 6; i++) n = n * 256 + h[i]
+  return -(n + 1)
+}
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
   if (req.method !== 'POST') return reply({ error: 'method' }, 405)
-  const body = (await req.json().catch(() => ({}))) as { token?: string; session?: boolean }
+  const body = (await req.json().catch(() => ({}))) as { token?: string; session?: boolean; company_id?: string }
   const token = String(body.token ?? '')
   if (!token) return reply({ error: 'no_token' }, 400)
 
@@ -43,10 +66,9 @@ Deno.serve(async (req) => {
     body: JSON.stringify({ action: 'me' }),
   })
   const me = (await res.json().catch(() => ({}))) as { worker?: PortWorker; company_id?: string | null; error?: string }
-  const w = me.worker
-  if (!res.ok || !w || !w.id) return reply({ error: me.error || 'not_worker' }, 401)
-
   const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false, autoRefreshToken: false } })
+  if (!res.ok || !me.worker?.id) return person(db, token, body)
+  const w = me.worker
   const p = w.permissions ?? {}
   const on = (k: string) => p[k] === 'edit' || p[k] === 'view'
   const daily = on('mach_daily'), diesel = on('mach_diesel'), repair = on('mach_repair')
@@ -95,3 +117,73 @@ Deno.serve(async (req) => {
   if (error || !link?.properties?.hashed_token) return reply({ error: 'login_failed' }, 500)
   return reply({ access: true, daily, diesel, repair, token_hash: link.properties.hashed_token })
 })
+
+/** A person who opens Mantap as themselves (not a worker login): see the top of this file. */
+// deno-lint-ignore no-explicit-any
+async function person(db: any, token: string, body: { session?: boolean; company_id?: string }): Promise<Response> {
+  const res = await fetch(`${PORT_URL}/functions/v1/mantap-worker-admin`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', apikey: PORT_KEY, authorization: `Bearer ${token}` },
+    body: JSON.stringify({ action: 'whoami' }),
+  })
+  const p = (await res.json().catch(() => ({}))) as PortPerson & { error?: string }
+  const email = String(p.email ?? '').trim().toLowerCase()
+  if (!res.ok || !email || !email.includes('@') || email.endsWith('@workers.mantap.app')) return reply({ error: p.error || 'not_allowed' }, 401)
+  const link = async (address: string) => {
+    if (body.session === false) return null
+    const { data, error } = await db.auth.admin.generateLink({ type: 'magiclink', email: address })
+    return error ? null : data?.properties?.hashed_token ?? null
+  }
+
+  // Their own Machinery login (made by MJM Intranet), not a phone login: sign in to it
+  const { data: own } = await db.from('machinery_portal_admins').select('user_id').eq('email', email).maybeSingle()
+  if (own?.user_id) {
+    const { data: isWorker } = await db.from('machinery_mantap_workers').select('user_id').eq('user_id', own.user_id).maybeSingle()
+    if (!isWorker) {
+      const token_hash = await link(email)
+      if (body.session !== false && !token_hash) return reply({ error: 'login_failed' }, 500)
+      return reply({ access: true, own: true, daily: true, diesel: true, repair: true, ...(token_hash ? { token_hash } : {}) })
+    }
+  }
+
+  // Otherwise a phone login: the company chosen on the phone (one of theirs), the ticked items
+  const portNo = await personNo(email)
+  const { data: was } = await db.from('machinery_mantap_workers').select('user_id').eq('port_worker_id', portNo).maybeSingle()
+  const off = async (why: string) => {
+    if (was?.user_id) await db.from('machinery_mantap_workers').update({ perms: {}, daily_status: false, company_id: null, updated_at: new Date().toISOString() }).eq('user_id', was.user_id)
+    return reply({ access: false, reason: why })
+  }
+  const mp = p.mobile_permissions
+  const on = (k: string) => !mp || mp[k] === 'edit' || mp[k] === 'view' // not set in User Access: everything
+  const daily = on('mach_daily'), diesel = on('mach_diesel'), repair = on('mach_repair')
+  if (!daily && !diesel && !repair) return off('no_switch')
+  const companyId = String(body.company_id ?? '')
+  if (!companyId || !(p.companies ?? []).some((c) => c.id === companyId)) return off('no_company')
+  const { data: co } = await db.from('machinery_companies').select('id').eq('intranet_id', companyId).maybeSingle()
+  if (!co) return off('no_company')
+
+  const loginEmail = `mantap-p${-portNo}@workers.mantap.app`
+  const fullName = p.name || email
+  let userId = was?.user_id as string | undefined
+  if (!userId) {
+    const created = await db.auth.admin.createUser({ email: loginEmail, email_confirm: true, user_metadata: { full_name: fullName, source: 'mantap-person', person: email } })
+    userId = created.data?.user?.id
+    if (!userId) {
+      const { data } = await db.auth.admin.generateLink({ type: 'magiclink', email: loginEmail })
+      userId = data?.user?.id
+    }
+    if (!userId) return reply({ error: 'login_failed' }, 500)
+  }
+  const perms: Record<string, string[]> = {}
+  if (diesel) perms.fuel_record = ['add']
+  if (repair) perms.work = ['add']
+  const { error: wErr } = await db.from('machinery_mantap_workers').upsert({
+    user_id: userId, port_worker_id: portNo, user_code: email, full_name: fullName, company_id: co.id,
+    locations: (p.locations ?? {})[companyId] ?? [], perms, daily_status: daily, updated_at: new Date().toISOString(),
+  }, { onConflict: 'user_id' })
+  if (wErr) return reply({ error: 'setup', detail: wErr.message }, 500)
+  await db.from('machinery_portal_admins').upsert({ user_id: userId, email: loginEmail, full_name: fullName }, { onConflict: 'user_id' })
+  const token_hash = await link(loginEmail)
+  if (body.session !== false && !token_hash) return reply({ error: 'login_failed' }, 500)
+  return reply({ access: true, daily, diesel, repair, ...(token_hash ? { token_hash } : {}) })
+}

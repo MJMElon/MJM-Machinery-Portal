@@ -133,7 +133,7 @@ export default function UserAccessEdit() {
           From MJM Intranet:{' '}
           {[
             person.intranet_cmms && 'Machinery icon (view Work Manage, Machinery Profile, Suppliers)',
-            person.intranet_fuel && 'Fuel Claims icon (Fuel Claims: View own claims record)',
+            person.intranet_fuel && 'Fuel Claims icon (Fuel Claims: own claims; Reports and Fleet Card Manage: view and print)',
           ]
             .filter(Boolean)
             .join(' · ')}

@@ -5,10 +5,12 @@ import { IconPencil, IconX } from '../../components/icons.jsx'
 import { Empty, ErrorBox, Loading, inputCls } from '../../components/diesel/shared.jsx'
 import { EMBEDDED } from '../../components/Shell.jsx'
 import { listPortalPeople, userLabel } from '../../lib/cmms.js'
+import { fuelCompanyPeople } from '../../lib/diesel.js'
 import { FUEL_PAGES, FUEL_ROLES, approveFor, fuelOff, fuelRole, has, listCompanyPerms, pageLevel, savePerms, topupApproveFor, withFuelRole, withPageLevel } from '../../lib/perms.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
 
-// Fuel Manage → User setting. For every person of the company:
+// Fuel Manage → User setting. For every person MJM Intranet opens Fuel for in this company
+// (Intranet sync → machinery_user_companies; migration 20270214):
 //   Role                 Normal user / Accountant / Procurement
 //   Access               pencil → pop-up: which pages the person sees (Fuel Claims,
 //                        Estate Fuel Record, Fleet Card Manage, Reports: Off / View / …).
@@ -42,13 +44,19 @@ export default function DieselUsers() {
 
   const load = useCallback(async () => {
     try {
-      const [pp, rows] = await Promise.all([listPortalPeople(), listCompanyPerms(company.id)])
+      const [pp, rows, fuelCo] = await Promise.all([listPortalPeople(), listCompanyPerms(company.id), fuelCompanyPeople(company.id)])
       const byUser = Object.fromEntries(rows.map((r) => [r.user_id, r.perms || {}]))
       setSaved(byUser)
       setPerms(byUser)
-      // People of this company: Fuel icon in the Intranet, or any role here, or named as an approver
-      const named = new Set(rows.flatMap((r) => [...approveFor(r.perms), ...topupApproveFor(r.perms)]))
-      setPeople(pp.filter((p) => p.is_super_admin || p.intranet_fuel || Object.keys(byUser[p.user_id] || {}).length || named.has(p.user_id)))
+      if (fuelCo?.scoped) {
+        // Only the people MJM Intranet opens Fuel for in THIS company (not everyone of the Intranet)
+        const here = new Set(fuelCo.users || [])
+        setPeople(pp.filter((p) => here.has(p.user_id)))
+      } else {
+        // Before the Intranet sends company lists: Fuel icon in the Intranet, or any role here, or named as an approver
+        const named = new Set(rows.flatMap((r) => [...approveFor(r.perms), ...topupApproveFor(r.perms)]))
+        setPeople(pp.filter((p) => p.is_super_admin || p.intranet_fuel || Object.keys(byUser[p.user_id] || {}).length || named.has(p.user_id)))
+      }
       setError('')
     } catch (e) {
       setError(e.message)

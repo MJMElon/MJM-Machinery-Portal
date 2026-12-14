@@ -16,6 +16,7 @@ import {
   topupNo,
   notifyClaim,
   isReload,
+  MAX_ROW_FILES,
   receiptDupes,
   receiptKey,
   removeReceipt,
@@ -39,8 +40,9 @@ import { money, num, today } from '../../lib/format.js'
 // person topped up a fleet card with cash and claims that amount back. It has
 // a card instead of a vehicle, no litres, and is always payable.
 // WRONG COMPANY checks (warnings on the row and above the form; Submit asks to confirm):
-//  - a cash receipt for a vehicle that belongs to another company (not my own car, not a general
-//    car shared with this company);
+//  - a cash receipt for a vehicle that belongs to another company: a CASH claim always goes to the
+//    company that owns the vehicle (also my own car and a general car shared with this company);
+//    only a fleet card receipt is claimed under another company (the fleet card's);
 //  - a fleet card receipt when the claimant's fleet card belongs to another company. It goes by
 //    the RECEIPT'S MONTH: the card(s) the claimant has fill-ups on in Fuel Records that month
 //    (a driver moved to a card of another company still claims last month's receipts under the
@@ -68,8 +70,10 @@ const blankLine = (mine) => ({
   remark: '',
   receipt_path: '',
   file: null,
+  more: [], // more receipt files on the row: { key, path } (saved) or { key, file } (new)
   scan: null
 })
+const fileKey = () => Math.random().toString(36).slice(2)
 
 // An input with its unit printed inside the box (right, or left for RM).
 // A fleet card fill-up = KPDN subsidised diesel: its RM/L is the amount ÷ litres, not the pump price.
@@ -128,6 +132,7 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
           description: l.description || (l.remark && /^(diesel|petrol)/i.test(l.remark) ? l.remark : '') || '',
           remark: l.remark && !/^(diesel|petrol)/i.test(l.remark) ? l.remark : '',
           receipt_path: l.receipt_path || '',
+          more: (l.more_receipts || []).map((path) => ({ key: fileKey(), path })),
           key: l.id
         }))
       : [blankLine(mine)]
@@ -236,6 +241,8 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
   async function addFiles(fileList) {
     const files = [...fileList].filter(Boolean)
     if (!files.length) return
+    // a top-up claim has one row, the reload: every receipt dropped goes on it (reloaded in two goes = two files)
+    if (topupRow) return attach(topupRow, files)
     // rows still without a receipt get the files first (the top-up reload row first), then new rows
     const empty = lines.filter((l) => !l.file && !l.receipt_path).sort((a, b) => Number(b === topupRow) - Number(a === topupRow))
     const filled = files.slice(0, empty.length).map((file, i) => ({ ...empty[i], file, scan: readable(file) ? 'scanning' : null }))
@@ -244,33 +251,101 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
     setLines((ls) => [...ls.map((l) => byKey.get(l.key) || l), ...fresh])
     for (const row of [...filled, ...fresh]) if (row.scan === 'scanning') await readRow(row)
   }
-  // A file chosen or dropped on one row's Attachment box: attached to that row and read.
-  async function attach(l, file) {
-    if (!file) return
-    const row = { ...l, file, scan: readable(file) ? 'scanning' : null }
-    update(l.key, { file, scan: row.scan })
-    if (row.scan === 'scanning') await readRow(row)
+  // Files chosen or dropped on one row's Attachment box: the first file of an empty row is its
+  // receipt (read for the figures); a row that has a receipt already takes them as MORE files
+  // (e.g. a top-up reloaded in two or three goes: each receipt's RM is added to the row).
+  async function attach(l, list) {
+    const files = [...(list || [])].filter(Boolean)
+    if (!files.length) return
+    let row = lines.find((x) => x.key === l.key) || l
+    if (!row.file && !row.receipt_path) {
+      const file = files.shift()
+      row = { ...row, file, scan: readable(file) ? 'scanning' : null }
+      update(l.key, { file, scan: row.scan })
+      if (row.scan === 'scanning') await readRow(row)
+    }
+    const room = MAX_ROW_FILES - 1 - (row.more || []).length
+    if (files.length > room) setError(`A row takes up to ${MAX_ROW_FILES} files.`)
+    for (const file of files.slice(0, Math.max(room, 0))) {
+      setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, more: [...(x.more || []), { key: fileKey(), file }] } : x)))
+      if (readable(file)) await readMore(l.key, file)
+    }
+  }
+  const dropMore = (l, key) => update(l.key, { more: (l.more || []).filter((m) => m.key !== key) })
+
+  // One more receipt of a row: a reload row adds its RM and receipt no. to the row's; any other
+  // row only fills what is still empty.
+  async function readMore(key, file) {
+    update(key, { scan: 'scanning' })
+    const small = file.type.startsWith('image/') ? await compressReceipt(file) : file
+    const draft = await scanReceipt(small).catch(() => ({}))
+    setLines((ls) =>
+      ls.map((l) => {
+        if (l.key !== key) return l
+        if (!isReload(l)) return { ...l, ...keepTyped(l, { scan: 'done', ...(draft.station ? { station: draft.station } : {}) }) }
+        const nos = [l.receipt_no, draft.receipt_no].filter(Boolean)
+        return {
+          ...l,
+          scan: 'done',
+          ...(draft.amount ? { amount: fixDp('amount', (Number(l.amount) || 0) + Number(draft.amount)) } : {}),
+          ...(draft.receipt_no && !String(l.receipt_no || '').includes(draft.receipt_no) ? { receipt_no: nos.join(' / ').slice(0, 60) } : {})
+        }
+      })
+    )
   }
 
-  // Read one row's file and fill the draft figures (never overwrites typed values with blanks).
+  // What the person typed on a row is never replaced by what is read from a receipt (top Drag & Drop
+  // or the row's Attachment box): only empty boxes are filled. A box filled by an earlier reading
+  // (row.auto, unchanged since) can be filled again by the next file. The date counts as typed once it
+  // is not today any more, the description once it is not just Diesel / Petrol, the payment once it is
+  // not the default Cash or the row already has typed litres / RM.
+  const GENERIC_DESC = ['Diesel', 'Petrol', 'Fleet card reload', '']
+  function typedOn(row, k) {
+    const v = row[k]
+    if (row.auto && k in row.auto && row.auto[k] === v) return false
+    if (k === 'fill_date') return Boolean(v) && v !== today()
+    if (k === 'description') return !GENERIC_DESC.includes(v || '')
+    if (k === 'payment' || k === 'subsidised') return row.payment !== 'cash' || typedOn(row, 'amount') || typedOn(row, 'litres')
+    if (k === 'unit_price' || k === 'pump_price') return v !== '' && v != null && !(row.auto && k in row.auto)
+    return v !== '' && v != null && v !== false
+  }
+  function keepTyped(row, patch) {
+    const out = {}
+    for (const [k, v] of Object.entries(patch)) if (k === 'scan' || !typedOn(row, k)) out[k] = v
+    const next = { ...row, ...out }
+    // a fleet card row: its RM/L always follows the litres and RM that stay on the row
+    if (!isReload(next) && next.payment === 'fleet_card' && ('litres' in out || 'amount' in out || 'payment' in out))
+      out.unit_price = subsidisedPrice(next.litres, next.amount)
+    const auto = { ...(row.auto || {}) }
+    for (const [k, v] of Object.entries(out)) if (k !== 'scan') auto[k] = v
+    return { ...out, auto }
+  }
+
+  // the reading is applied to the row as it is NOW (the person may have typed while it was read)
+  const fillRead = (key, patch) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...keepTyped(l, patch) } : l)))
+
+  // Read one row's file and fill the draft figures (never replaces what the person typed).
   async function readRow(row) {
     update(row.key, { scan: 'scanning' })
     const small = row.file.type.startsWith('image/') ? await compressReceipt(row.file) : row.file
     const draft = await scanReceipt(small)
     // A reload row keeps its card: only the date, amount, receipt no. and station are read
     if (isReload(row))
-      return update(row.key, {
-        scan: 'done',
-        ...(draft.fill_date ? { fill_date: draft.fill_date } : {}),
-        ...(draft.amount ? { amount: fixDp('amount', draft.amount) } : {}),
-        ...(draft.receipt_no ? { receipt_no: draft.receipt_no } : {}),
-        ...(draft.station ? { station: draft.station } : {})
-      })
+      return fillRead(
+        row.key,
+        ({
+          scan: 'done',
+          ...(draft.fill_date ? { fill_date: draft.fill_date } : {}),
+          ...(draft.amount ? { amount: fixDp('amount', draft.amount) } : {}),
+          ...(draft.receipt_no ? { receipt_no: draft.receipt_no } : {}),
+          ...(draft.station ? { station: draft.station } : {})
+        })
+      )
     const card = (draft.payment || row.payment) === 'fleet_card'
     const litres = draft.litres ? fixDp('litres', draft.litres) : row.litres
     // a fleet card row: no amount guessed from litres × pump price (the card is charged less)
     const amount = draft.amount && !(card && draft.amount_from_price) ? fixDp('amount', draft.amount) : row.amount
-    update(row.key, {
+    fillRead(row.key, ({
       scan: 'done',
       ...(draft.fill_date ? { fill_date: draft.fill_date } : {}),
       ...(draft.litres ? { litres } : {}),
@@ -284,7 +359,7 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
       ...(draft.station ? { station: draft.station } : {}),
       ...(draft.product ? { description: draft.product } : {}),
       ...(draft.payment ? { payment: draft.payment, subsidised: draft.payment === 'fleet_card' } : {})
-    })
+    }))
   }
 
   const total = lines.reduce((s, l) => s + (Number(l.amount) || 0), 0)
@@ -353,11 +428,8 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
     if (isReload(l) || l.payment !== 'cash') return null
     const v = vById[l.vehicle_id]
     if (!v || !(v.other_company || (v.company_id && v.company_id !== company.id))) return null
-    // my own car (I am its driver in Machinery Profile), whichever company it belongs to: the
-    // claim goes to the company of my fleet card / where I work, nothing to check
-    if (drives(v)) return null
-    // a general car of another company that is shared with this company: nothing to check
-    if (v.general_use && v.general_company_ids?.includes(company.id)) return null
+    // also my own car and a shared general car: a CASH claim goes to the company that owns the
+    // vehicle (a fleet card receipt goes to the fleet card's company, checked by cardCheck)
     const owner = fullName(v.company_id, v.company_name)
     return { text: `${v.reg_no || v.name} belongs to ${owner}, not ${hereName}. Go to ${owner} (top bar) and make this claim there.` }
   }
@@ -382,7 +454,16 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
   }
   const vehicleWarn = (l) => vehicleCheck(l)?.text || null
   const cardWarn = (l) => cardCheck(l)?.text || null
-  const warnings = lines.flatMap((l, i) => [vehicleCheck(l), cardCheck(l)].filter(Boolean).map((w) => ({ row: i + 1, ...w })))
+  // a fleet card (subsidised) fill-up costs LESS per litre than the pump price: a higher RM/L means
+  // the RM is wrong (e.g. the pump amount and the subsidised amount added together)
+  const priceCheck = (l) => {
+    if (!subsidisedLine(l)) return null
+    const pump = Number(l.pump_price)
+    const per = Number(l.litres) > 0 && Number(l.amount) > 0 ? Number(l.amount) / Number(l.litres) : 0
+    if (!(pump > 0 && per > pump + 0.005)) return null
+    return { text: `RM ${Number(l.amount).toFixed(2)} is RM${per.toFixed(3)}/L, more than the pump price RM${pump.toFixed(3)}/L. A fleet card is charged the subsidised price: check the RM on the receipt.` }
+  }
+  const warnings = lines.flatMap((l, i) => [vehicleCheck(l), cardCheck(l), priceCheck(l)].filter(Boolean).map((w) => ({ row: i + 1, ...w })))
   // a new claim can move to the company a warning names (when I may claim there)
 
   const valid =
@@ -392,7 +473,7 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
     lines.every((l) => l.fill_date && Number(l.amount) >= 0 && (isReload(l) ? l.card_id && Number(l.amount) > 0 : Number(l.amount) > 0 || Number(l.litres) > 0))
   // A draft may be half filled: any row with something in it (a photo, a date,
   // a figure); a reload row still needs its card. Blank dates save as today.
-  const filled = (l) => Boolean(l.file || l.receipt_path || Number(l.amount) > 0 || Number(l.litres) > 0 || l.receipt_no || l.station || l.vehicle_id)
+  const filled = (l) => Boolean(l.file || l.receipt_path || l.more?.length || Number(l.amount) > 0 || Number(l.litres) > 0 || l.receipt_no || l.station || l.vehicle_id)
   const draftValid = lines.some(filled) && lines.every((l) => !isReload(l) || l.card_id)
 
   // status: 'draft' (Save as draft) or 'pending' (Submit). A pending claim being edited stays pending.
@@ -401,7 +482,7 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
     const asDraft = status === 'draft' && draftable
     if (!(asDraft ? draftValid : valid) || busy) return
     // a receipt that looks like it is for another company: ask before it is submitted
-    if (!asDraft && warnings.length && !window.confirm(`${warnings.map((w) => `Row ${w.row}: ${w.text}`).join('\n')}\n\nSubmit this claim under ${hereName} anyway?`)) return
+    if (!asDraft && warnings.length && !window.confirm(`${warnings.map((w) => `Row ${w.row}: ${w.text}`).join('\n')}\n\nSubmit this claim anyway?`)) return
     setBusy(true)
     setError('')
     const uploaded = []
@@ -414,7 +495,18 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
           uploaded.push(receipt_path)
           if (l.receipt_path) removeReceipt(l.receipt_path)
         }
-        prepared.push({ ...l, company_id: company.id, receipt_path: receipt_path || null, id: l.id || undefined })
+        const more_receipts = []
+        for (const m of l.more || []) {
+          if (m.path) more_receipts.push(m.path)
+          else if (m.file) {
+            const path = await uploadReceipt(company.id, user.id, m.file)
+            uploaded.push(path)
+            more_receipts.push(path)
+          }
+        }
+        // a row's first file taken off while more files stay: the next one becomes the first
+        if (!receipt_path && more_receipts.length) receipt_path = more_receipts.shift()
+        prepared.push({ ...l, company_id: company.id, receipt_path: receipt_path || null, more_receipts, id: l.id || undefined })
       }
       // A draft keeps its empty rows out, and blank figures as blanks.
       if (asDraft) {
@@ -434,6 +526,9 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
       const next = claim && !wasDraft ? undefined : status // only a new claim, a draft or a recorded claim changes status here
       const header = { submitted_on: submittedOn, notes: claim?.notes || '', status: next, from: claim?.status }
       const id = claim ? (await updateClaimWithLines(claim.id, header, prepared), claim.id) : await createClaimWithLines(company.id, user.id, header, prepared)
+      // more files taken off a row: their files go too
+      const kept = new Set(prepared.flatMap((l) => [l.receipt_path, ...(l.more_receipts || [])]))
+      ;(initialLines || []).flatMap((l) => l.more_receipts || []).filter((p) => !kept.has(p)).forEach(removeReceipt)
       if ((!claim || wasDraft) && status === 'pending') notifyClaim(id) // email the approvers about the submitted claim
       onSaved(id)
     } catch (err) {
@@ -481,7 +576,7 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
       )}
       {warnings.length > 0 && (
         <div className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
-          <b>Check the company:</b>
+          <b>Please check:</b>
           <ul className="mt-0.5 list-disc pl-5">
             {warnings.map((w, i) => (
               <li key={i}>
@@ -620,6 +715,7 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
                             <Unit unit="RM/L">
                               <input type="number" inputMode="decimal" min="0" step="any" placeholder="Pump price" value={l.pump_price} onChange={(e) => setNumber(l, 'pump_price', e.target.value)} onBlur={() => blurNumber(l, 'pump_price')} className={`${cell} pr-12 text-right text-slate-500`} title="Pump price printed on the receipt (reference only, not used in any sum)" />
                             </Unit>
+                            {priceCheck(l) && <p className="max-w-[9rem] text-right text-[10px] font-semibold leading-tight text-amber-700">RM/L above the pump price: check the RM</p>}
                           </>
                         ) : (
                           <Unit unit="RM/L">
@@ -710,17 +806,35 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
                           e.preventDefault()
                           e.stopPropagation()
                           setRowDrag(null)
-                          attach(l, e.dataTransfer.files?.[0])
+                          attach(l, e.dataTransfer.files)
                         }}
                         className={`${tall} flex cursor-pointer flex-col items-center justify-center gap-1 border-dashed text-xs hover:border-brand ${rowDrag === l.key ? 'border-brand bg-brand-light' : ''}`}
                         title="Choose a file, or drop it here"
                       >
-                        <input type="file" accept="image/*,application/pdf" className="hidden" onChange={(e) => (attach(l, e.target.files?.[0]), (e.target.value = ''))} />
-                        <span className="rounded-md border border-slate-300 bg-white px-2 py-0.5 font-medium text-slate-700">{rowDrag === l.key ? 'Drop here' : 'Choose or drop'}</span>
+                        <input type="file" accept="image/*,application/pdf" multiple className="hidden" onChange={(e) => (attach(l, [...e.target.files]), (e.target.value = ''))} />
+                        <span className="rounded-md border border-slate-300 bg-white px-2 py-0.5 font-medium text-slate-700">
+                          {rowDrag === l.key ? 'Drop here' : l.file || l.receipt_path ? '+ Add more files' : 'Choose or drop'}
+                        </span>
                         <span className="w-full truncate px-1 text-center text-slate-600" title={l.file ? l.file.name : l.receipt_path ? 'Attached' : ''}>
                           {l.scan === 'scanning' ? 'Reading…' : l.file ? l.file.name : l.receipt_path ? 'Attached' : 'No file'}
+                          {l.more?.length > 0 && l.scan !== 'scanning' ? ` + ${l.more.length} more` : ''}
                         </span>
                       </label>
+                      {/* more receipts on this row (e.g. a top-up reloaded in two goes) */}
+                      {l.more?.length > 0 && (
+                        <ul className="mt-1 space-y-0.5">
+                          {l.more.map((m, j) => (
+                            <li key={m.key} className="flex items-center gap-1 rounded-md bg-slate-50 px-1.5 py-0.5 text-[11px] text-slate-600">
+                              <span className="min-w-0 flex-1 truncate" title={m.file?.name || `File ${j + 2}`}>
+                                {j + 2}. {m.file ? m.file.name : 'Attached'}
+                              </span>
+                              <button type="button" onClick={() => dropMore(l, m.key)} className="shrink-0 rounded px-1 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label={`Remove file ${j + 2}`} title="Remove this file">
+                                ×
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </td>
                     <td className="px-2 py-3 align-top pt-4">
                       <button type="button" onClick={() => remove(l.key)} className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-900 hover:bg-red-50 hover:text-red-600" aria-label="Remove row" title="Remove row">
