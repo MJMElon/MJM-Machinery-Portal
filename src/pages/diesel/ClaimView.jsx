@@ -516,7 +516,21 @@ export default function ClaimView() {
         }
         const close = () => setAdminOn(null)
         if (adminOn.kind === 'edit') return <EditLineModal claim={claim} line={adminOn.line} initial={adminOn.initial} onClose={close} onDone={done} />
-        if (adminOn.kind === 'match') return <MatchLineModal line={adminOn.line} onClose={close} onDone={done} />
+        if (adminOn.kind === 'match')
+          return (
+            <MatchLineModal
+              line={adminOn.line}
+              // the car plate of a fleet card (its vehicle), for the card lists and "moves to card"
+              cardPlate={(cid) => {
+                const v = vById.get(cById.get(cid)?.vehicle_id)
+                return v ? v.reg_no || v.name : ''
+              }}
+              cardNo={(cid) => cById.get(cid)?.card_no || ''}
+              companyName={company.short_name || company.name}
+              onClose={close}
+              onDone={done}
+            />
+          )
         return <UnmatchModal line={adminOn.line} check={checks?.get(adminOn.line.id)} onClose={close} onDone={done} />
       })()}
 

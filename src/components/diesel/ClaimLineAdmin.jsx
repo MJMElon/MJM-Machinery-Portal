@@ -192,7 +192,7 @@ function RecordHead() {
   )
 }
 
-export function MatchLineModal({ line, onClose, onDone }) {
+export function MatchLineModal({ line, cardPlate = () => '', cardNo = () => '', companyName = '', onClose, onDone }) {
   const [list, setList] = useState(undefined)
   const [pick, setPick] = useState(null)
   const [after, setAfter] = useState(null) // { fill_date, litres, amount }
@@ -219,6 +219,7 @@ export function MatchLineModal({ line, onClose, onDone }) {
     }
   }, [line])
   const chosen = (list || []).find((u) => u.usage_id === pick)
+  const cardNoOf = (cid) => cardNo(cid) || (list || []).find((u) => u.card_id === cid)?.card_no || 'current card'
   const choose = (u) => {
     setPick(u.usage_id)
     setAfter({ fill_date: u.fill_date, litres: String(Number(u.litres)), amount: Number(u.amount).toFixed(2) })
@@ -281,6 +282,7 @@ export function MatchLineModal({ line, onClose, onDone }) {
                         </span>
                         <span className="block text-[11px] text-slate-500">
                           {u.card_no}
+                          {cardPlate(u.card_id) ? ` · ${cardPlate(u.card_id)}` : ''}
                           {u.driver ? ` · ${u.driver}` : ''}
                           {!u.same_card && <span className="ml-1 rounded bg-amber-100 px-1 font-semibold text-amber-800">other card</span>}
                         </span>
@@ -350,25 +352,43 @@ export function MatchLineModal({ line, onClose, onDone }) {
                   →
                 </span>
                 {k === 'fill_date' ? (
-                  <input type="date" value={a} onChange={(e) => setAfter((x) => ({ ...x, fill_date: e.target.value }))} className={cellInput} aria-label="Date after" />
+                  // shown like Before (11 Nov 2026); click to pick another date
+                  <label className={`${cellInput} relative flex cursor-pointer items-center justify-end font-semibold`}>
+                    {day(a)}
+                    <input
+                      type="date"
+                      value={a}
+                      onChange={(e) => e.target.value && setAfter((x) => ({ ...x, fill_date: e.target.value }))}
+                      onClick={(e) => e.currentTarget.showPicker?.()}
+                      className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                      aria-label="Date after"
+                    />
+                  </label>
                 ) : (
-                  <input
-                    type="number"
-                    step="0.01"
-                    min={k === 'litres' ? '0.01' : '0'}
-                    inputMode="decimal"
-                    value={a}
-                    onChange={(e) => setAfter((x) => ({ ...x, [k]: e.target.value }))}
-                    className={`${cellInput} font-semibold`}
-                    aria-label={`${name} after`}
-                  />
+                  <span className={`${cellInput} flex items-center gap-1 font-semibold focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/20`}>
+                    {k === 'amount' && <span className="font-normal text-slate-500">RM</span>}
+                    <input
+                      type="number"
+                      step="0.01"
+                      min={k === 'litres' ? '0.01' : '0'}
+                      inputMode="decimal"
+                      value={a}
+                      onChange={(e) => setAfter((x) => ({ ...x, [k]: e.target.value }))}
+                      className="min-w-0 flex-1 bg-transparent text-right outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                      aria-label={`${name} after`}
+                    />
+                    {k === 'litres' && <span className="font-normal text-slate-500">L</span>}
+                  </span>
                 )}
               </div>
             ))}
           </div>
           {!chosen.same_card && (
             <p className="mt-2 text-xs text-amber-700">
-              The row moves to card <b>{chosen.card_no}</b>.
+              The row moves from card <b>{line.card_id ? cardNoOf(line.card_id) : '—'}</b>
+              {line.card_id && cardPlate(line.card_id) ? ` (${cardPlate(line.card_id)})` : ''} to card <b>{chosen.card_no}</b>
+              {cardPlate(chosen.card_id) ? <> · car plate <b>{cardPlate(chosen.card_id)}</b></> : ''}
+              {companyName ? <> · company <b>{companyName}</b></> : ''}.
             </p>
           )}
           <div className="mt-3">
