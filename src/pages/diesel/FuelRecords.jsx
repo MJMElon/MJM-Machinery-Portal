@@ -6,6 +6,7 @@ import { IconDownload, IconImage, IconPencil, IconPlus, IconTrash } from '../../
 import { Empty, ErrorBox, F, Loading, MonthSelect, Stats, inputCls, monthsOf } from '../../components/diesel/shared.jsx'
 import { deleteFuelRecord, listFuelRecords, listVehicles, recordPhotos, removeRecordPhoto, saveFuelRecord, vehicleLabel } from '../../lib/diesel.js'
 import { PhotoGallery, PhotoStrip } from '../../components/diesel/PhotoGallery.jsx'
+import FuelRecordGrid from '../../components/diesel/FuelRecordGrid.jsx'
 import { listLocations } from '../../lib/companies.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import { day, downloadCsv, num, sum, thisMonth, today } from '../../lib/format.js'
@@ -27,6 +28,7 @@ export default function FuelRecords() {
   const [editing, setEditing] = useState(null)
   const [viewing, setViewing] = useState(null) // { photos, title, start } open in the photo window // null | {} (new) | record
   const [busyId, setBusyId] = useState(null)
+  const [view, setView] = useState('grid') // 'grid' = the month, machines × days 1–31; 'list' = one line per record
 
   const load = useCallback(async () => {
     try {
@@ -71,6 +73,15 @@ export default function FuelRecords() {
       return { id, name, count: list.length, litres: sum(list, 'litres') }
     })
     .filter((x) => x.count > 0)
+
+  // The grid: every machine (location / search applied) down the left; a machine no longer active
+  // only when it has fuel in the month.
+  const gridMonth = month || thisMonth()
+  const gridMachines = machines.filter((mc) => {
+    if (hasLocations && loc && (locationName.has(mc.location_id) ? mc.location_id : 'none') !== loc) return false
+    if (t && ![mc.name, mc.reg_no, mc.machine_type].some((v) => String(v || '').toLowerCase().includes(t))) return false
+    return mc.is_active !== false || records.some((r) => r.machine_id === mc.id && r.record_date.startsWith(gridMonth))
+  })
 
   const canAdd = access.can('fuel_record', 'add')
   // Site workers (Add only, no View) get the phone form straight away.
@@ -158,7 +169,27 @@ export default function FuelRecords() {
 
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-5 py-3">
-          <MonthSelect months={months} value={month} onChange={setMonth} allLabel="All months" />
+          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5" role="tablist" aria-label="View">
+            {[
+              ['grid', 'Monthly table'],
+              ['list', 'List']
+            ].map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                role="tab"
+                aria-selected={view === k}
+                onClick={() => {
+                  setView(k)
+                  if (k === 'grid' && !month) setMonth(thisMonth())
+                }}
+                className={`h-9 rounded-md px-3 text-sm font-semibold ${view === k ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <MonthSelect months={months} value={view === 'grid' ? gridMonth : month} onChange={setMonth} allLabel={view === 'grid' ? undefined : 'All months'} />
           {hasLocations && (
             <div className="sm:w-56">
               <Select value={loc} onChange={(e) => setLoc(e.target.value)} className="h-10" aria-label="Location">
@@ -176,6 +207,31 @@ export default function FuelRecords() {
         </div>
         {loading ? (
           <Loading />
+        ) : view === 'grid' ? (
+          gridMachines.length === 0 ? (
+            <Empty>{machines.length ? 'No machine matches.' : 'No machines yet.'}</Empty>
+          ) : (
+            <div className="p-3">
+              <FuelRecordGrid
+                month={gridMonth}
+                machines={gridMachines}
+                records={records}
+                onOpen={
+                  canEdit
+                    ? (rs) => {
+                        // one record: open it; more on the same day: the list of that machine and month
+                        if (rs.length === 1) return setEditing(rs[0])
+                        const mc = machineById.get(rs[0].machine_id)
+                        setMonth(gridMonth)
+                        setQ(mc?.reg_no || mc?.name || '')
+                        setView('list')
+                      }
+                    : undefined
+                }
+              />
+              <p className="mt-2 text-xs text-slate-500">Litres filled each day, from the records keyed in (Mantap or here). Hover a box to see who issued it{canEdit ? '; click it to open the record' : ''}.</p>
+            </div>
+          )
         ) : rows.length === 0 ? (
           <Empty>{records.length ? 'No records match.' : canAdd ? 'No records yet. Press “New record” to add the first one.' : 'No records yet.'}</Empty>
         ) : (
