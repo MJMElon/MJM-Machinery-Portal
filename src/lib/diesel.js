@@ -473,7 +473,7 @@ async function replaceLines(claimId, lines) {
     line_kind: isReload(l) ? 'reload' : 'fill',
     card_id: isReload(l) ? l.card_id || null : null,
     vehicle_id: isReload(l) ? null : l.vehicle_id || null,
-    litres: isReload(l) || l.litres === '' || l.litres == null ? null : round(l.litres, 2),
+    litres: isReload(l) || l.litres === '' || l.litres == null ? null : round(l.litres, 3),
     // Fleet card (KPDN subsidised) fill: RM/L = amount ÷ litres (the database works it out the same way);
     // the printed pump price is kept apart, for reference only.
     unit_price: isReload(l)
@@ -1083,7 +1083,7 @@ export async function saveFuelEstimate(companyId, driverKey, litres) {
   const q =
     n == null || !(n >= 0)
       ? supabase.from(ESTIMATES).delete().eq('company_id', companyId).eq('driver_key', driverKey)
-      : supabase.from(ESTIMATES).upsert({ company_id: companyId, driver_key: driverKey, litres: round(n, 2) }, { onConflict: 'company_id,driver_key' })
+      : supabase.from(ESTIMATES).upsert({ company_id: companyId, driver_key: driverKey, litres: round(n, 3) }, { onConflict: 'company_id,driver_key' })
   const { error } = await q
   if (error) throw friendly(error)
 }

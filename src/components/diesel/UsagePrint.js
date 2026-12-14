@@ -44,7 +44,7 @@ export function usageTableHtml({ title, lines = [], nameHeader, rows, year }) {
     <tfoot>${foot}</tfoot>
   </table>`
 
-  const footL = `<tr class="sum"><td></td><td class="l">Total</td>${colL.map((v) => `<td>${fmt(v, 2)}</td>`).join('')}<td>${fmt(allL, 2)}</td></tr>`
+  const footL = `<tr class="sum"><td></td><td class="l">Total</td>${colL.map((v) => `<td>${fmt(v, 3)}</td>`).join('')}<td>${fmt(allL, 3)}</td></tr>`
   const footRM =
     `<tr class="sum"><td></td><td class="l">Total</td>${colRM.map((v) => `<td>${fmt(v, 2)}</td>`).join('')}<td>${fmt(allRM, 2)}</td></tr>` +
     `<tr class="avg"><td></td><td class="l">Average price (RM / L)</td>${MONTHS.map((_, i) => `<td>${fmt(avg(colRM[i], colL[i]), 3)}</td>`).join('')}<td>${fmt(avg(allRM, allL), 3)}</td></tr>`
@@ -79,7 +79,7 @@ tr { break-inside: avoid; }
   <div class="head"><h1>${esc(title)} · ${year}</h1>${lines.filter(Boolean).map((l) => `<p>${esc(l)}</p>`).join('')}</div>
   ${table('Fuel usage (litres)', 'litres', 2, footL)}
   ${table('Fuel expenses (RM)', 'amount', 2, footRM)}
-  <div class="avgbox">Average fuel price per litre, ${year}: <b>RM ${fmt(avg(allRM, allL), 3)}</b> <span style="color:#6b7280">(${fmt(allRM, 2)} RM ÷ ${fmt(allL, 2)} L)</span></div>
+  <div class="avgbox">Average fuel price per litre, ${year}: <b>RM ${fmt(avg(allRM, allL), 3)}</b> <span style="color:#6b7280">(${fmt(allRM, 2)} RM ÷ ${fmt(allL, 3)} L)</span></div>
 </td></tr></tbody></table>
 </body></html>`
 }
@@ -110,10 +110,10 @@ export function usageDetailHtml({ title, lines = [], hq, groups, receipts = [] }
     <tr class="grp"><td colspan="${cols}">${esc(g.title)} <span>· ${g.rows.length} receipt${g.rows.length === 1 ? '' : 's'}</span></td></tr>
     ${g.rows
       .map(
-        (r) => `<tr><td>${esc(r.type || '')}</td><td>${esc(dd(r.date))}</td><td>${esc(r.who)}</td><td>${esc(r.vehicle)}${r.general ? ' <i>(general)</i>' : ''}</td>${hq ? `<td>${esc(r.claimNo || '–')}</td>` : ''}<td class="r">${fmt(r.litres, 2)}</td><td class="r">${fmt(r.amount, 2)}</td><td class="rm">${esc(r.remark || '')}</td></tr>`
+        (r) => `<tr><td>${esc(r.type || '')}</td><td>${esc(dd(r.date))}</td><td>${esc(r.who)}</td><td>${esc(r.vehicle)}${r.general ? ' <i>(general)</i>' : ''}</td>${hq ? `<td>${esc(r.claimNo || '–')}</td>` : ''}<td class="r">${fmt(r.litres, 3)}</td><td class="r">${fmt(r.amount, 2)}</td><td class="rm">${esc(r.remark || '')}</td></tr>`
       )
       .join('')}
-    <tr class="sub"><td colspan="${span}" class="r">Subtotal</td><td class="r">${fmt(sum(g.rows, 'litres'), 2)}</td><td class="r">${fmt(sum(g.rows, 'amount'), 2)}</td><td></td></tr>`
+    <tr class="sub"><td colspan="${span}" class="r">Subtotal</td><td class="r">${fmt(sum(g.rows, 'litres'), 3)}</td><td class="r">${fmt(sum(g.rows, 'amount'), 2)}</td><td></td></tr>`
     )
     .join('')
   return `<!doctype html>
@@ -155,7 +155,7 @@ tr { break-inside: avoid; }
     <colgroup><col style="width:10%" />${Array.from({ length: cols - 1 }, () => `<col style="width:${even}" />`).join('')}</colgroup>
     <thead><tr><th>Type</th><th>Date</th><th>${hq ? 'Driver' : 'Machine'}</th><th>${hq ? 'Vehicle' : 'Location'}</th>${hq ? '<th>Claim no.</th>' : ''}<th class="r">Litres</th><th class="r">Amount (RM)</th><th>Remark</th></tr></thead>
     <tbody>${body || `<tr><td colspan="${cols}">No fuel usage for this selection.</td></tr>`}</tbody>
-    <tfoot><tr><td colspan="${span}" class="r">Total · ${all.length} receipt${all.length === 1 ? '' : 's'}</td><td class="r">${fmt(sum(all, 'litres'), 2)}</td><td class="r">${fmt(sum(all, 'amount'), 2)}</td><td></td></tr></tfoot>
+    <tfoot><tr><td colspan="${span}" class="r">Total · ${all.length} receipt${all.length === 1 ? '' : 's'}</td><td class="r">${fmt(sum(all, 'litres'), 3)}</td><td class="r">${fmt(sum(all, 'amount'), 2)}</td><td></td></tr></tfoot>
   </table>
   ${receipts
     .map(
@@ -164,7 +164,7 @@ tr { break-inside: avoid; }
     ${r.url ? `<img src="${esc(r.url)}" alt="Receipt ${i + 1}" />` : r.images?.length ? r.images.map((src, k) => `<img src="${src}" alt="Receipt ${i + 1} page ${k + 1}"${k ? ' style="break-before:page;margin-top:6mm"' : ''} />`).join('') : r.pdf ? `<div class="nophoto">This PDF receipt could not be read: open it from the claim to see it.</div>` : ''}
     <div class="cap">
       Claimed by <b>${esc(r.who)}</b> on <b>${esc(dd(r.claimedOn))}</b>${r.claimNo ? ` · Claim ${esc(r.claimNo)}` : ''}
-      <p>Filled ${esc(dd(r.date))} · ${esc(r.vehicle)} · ${fmt(r.litres, 2)} L · RM ${fmt(r.amount, 2)} · ${esc(r.card)}</p>
+      <p>Filled ${esc(dd(r.date))} · ${esc(r.vehicle)} · ${fmt(r.litres, 3)} L · RM ${fmt(r.amount, 2)} · ${esc(r.card)}</p>
     </div>
   </div>`
     )
@@ -200,8 +200,8 @@ function usageVehicleHtml({ title, lines, groups, receipts }) {
     const list = [...m.entries()].sort(([a], [b]) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b))).map(([, t]) => t)
     return `<table class="t vb"><colgroup><col /><col style="width:14%" /><col style="width:16%" /><col style="width:20%" /></colgroup>
     <thead><tr class="sec"><th colspan="4">${esc(title || '')} · total by company</th></tr></thead><tbody>${list
-      .map((t) => `<tr><td>${t.name.startsWith('Not billed') ? esc(t.name) : `<b>${esc(t.name)}</b>`}</td><td class="r">${t.n}</td><td class="r">${fmt(t.litres, 2)} L</td><td class="r b">RM ${fmt(t.amount, 2)}</td></tr>`)
-      .join('')}<tr class="sub"><td>Vehicle total</td><td class="r">${rows.length}</td><td class="r">${fmt(sum(rows, 'litres'), 2)} L</td><td class="r">RM ${fmt(sum(rows, 'amount'), 2)}</td></tr></tbody></table>`
+      .map((t) => `<tr><td>${t.name.startsWith('Not billed') ? esc(t.name) : `<b>${esc(t.name)}</b>`}</td><td class="r">${t.n}</td><td class="r">${fmt(t.litres, 3)} L</td><td class="r b">RM ${fmt(t.amount, 2)}</td></tr>`)
+      .join('')}<tr class="sub"><td>Vehicle total</td><td class="r">${rows.length}</td><td class="r">${fmt(sum(rows, 'litres'), 3)} L</td><td class="r">RM ${fmt(sum(rows, 'amount'), 2)}</td></tr></tbody></table>`
   }
   const body = groups
     .map(
@@ -211,10 +211,10 @@ function usageVehicleHtml({ title, lines, groups, receipts }) {
     <tbody>${g.rows
       .map(
         (r) =>
-          `<tr><td>${esc(dd(r.date))}</td><td>${esc(r.receipt || '–')}</td><td class="r">${fmt(r.litres, 2)}</td><td class="r">${perL(r.litres, r.amount)}</td><td class="r b">${fmt(r.amount, 2)}</td><td>${r.from ? `<i>${esc(r.from)}</i><br />` : ''}${r.billTo ? `<b>Bill to ${esc(r.billTo)}</b><br />` : ''}${r.remark ? esc(r.remark) : ''}</td></tr>`
+          `<tr><td>${esc(dd(r.date))}</td><td>${esc(r.receipt || '–')}</td><td class="r">${fmt(r.litres, 3)}</td><td class="r">${perL(r.litres, r.amount)}</td><td class="r b">${fmt(r.amount, 2)}</td><td>${r.from ? `<i>${esc(r.from)}</i><br />` : ''}${r.billTo ? `<b>Bill to ${esc(r.billTo)}</b><br />` : ''}${r.remark ? esc(r.remark) : ''}</td></tr>`
       )
       .join('')}
-    <tr class="sub"><td colspan="2" class="r">Subtotal</td><td class="r">${fmt(sum(g.rows, 'litres'), 2)}</td><td class="r">${perL(sum(g.rows, 'litres'), sum(g.rows, 'amount'))}</td><td class="r">${fmt(sum(g.rows, 'amount'), 2)}</td><td></td></tr></tbody>
+    <tr class="sub"><td colspan="2" class="r">Subtotal</td><td class="r">${fmt(sum(g.rows, 'litres'), 3)}</td><td class="r">${perL(sum(g.rows, 'litres'), sum(g.rows, 'amount'))}</td><td class="r">${fmt(sum(g.rows, 'amount'), 2)}</td><td></td></tr></tbody>
   </table>${groups[gi + 1]?.vehicle?.key !== g.vehicle?.key ? vehicleBillTo(g.vehicle?.key, g.vehicle?.title) : ''}`
     )
     .join('')
@@ -262,7 +262,7 @@ tr { break-inside: avoid; }
 <table class="page"><thead><tr><td></td></tr></thead><tfoot><tr><td></td></tr></tfoot><tbody><tr><td>
   <div class="head"><h1>${esc(title)}</h1>${lines.filter(Boolean).map((l) => `<p>${esc(l)}</p>`).join('')}</div>
   ${body || '<p>No fuel usage for this selection.</p>'}
-  <div class="tot">Total · ${all.length} receipt${all.length === 1 ? '' : 's'}<span>${fmt(sum(all, 'litres'), 2)} L</span><span>RM ${fmt(sum(all, 'amount'), 2)}</span></div>
+  <div class="tot">Total · ${all.length} receipt${all.length === 1 ? '' : 's'}<span>${fmt(sum(all, 'litres'), 3)} L</span><span>RM ${fmt(sum(all, 'amount'), 2)}</span></div>
   ${(() => {
     // Bill to other companies: per company and month (month-end billing)
     const m = new Map()
@@ -282,15 +282,15 @@ tr { break-inside: avoid; }
       .map((c) => {
         const ms = [...c.months.values()].sort((a, b) => a.ym.localeCompare(b.ym))
         return (
-          ms.map((mo, i) => `<tr><td>${i === 0 ? `<b>${esc(c.name)}</b>` : ''}</td><td>${esc(mn(mo.ym))}</td><td class="r">${mo.n}</td><td class="r">${fmt(mo.litres, 2)}</td><td class="r b">${fmt(mo.amount, 2)}</td></tr>`).join('') +
-          (ms.length > 1 ? `<tr class="sub"><td colspan="2" class="r">${esc(c.name)} total</td><td class="r">${c.n}</td><td class="r">${fmt(c.litres, 2)}</td><td class="r">${fmt(c.amount, 2)}</td></tr>` : '')
+          ms.map((mo, i) => `<tr><td>${i === 0 ? `<b>${esc(c.name)}</b>` : ''}</td><td>${esc(mn(mo.ym))}</td><td class="r">${mo.n}</td><td class="r">${fmt(mo.litres, 3)}</td><td class="r b">${fmt(mo.amount, 2)}</td></tr>`).join('') +
+          (ms.length > 1 ? `<tr class="sub"><td colspan="2" class="r">${esc(c.name)} total</td><td class="r">${c.n}</td><td class="r">${fmt(c.litres, 3)}</td><td class="r">${fmt(c.amount, 2)}</td></tr>` : '')
         )
       })
       .join('')
     const g = list.reduce((t, c) => ({ n: t.n + c.n, litres: t.litres + c.litres, amount: t.amount + c.amount }), { n: 0, litres: 0, amount: 0 })
     return `<h2>Bill to other companies · by month</h2><table class="t"><colgroup><col /><col style="width:20%" /><col style="width:11%" /><col style="width:13%" /><col style="width:18%" /></colgroup>
     <thead><tr class="h"><th>Company</th><th>Month</th><th class="r">Receipts</th><th class="r">Litre</th><th class="r">Total amount (RM)</th></tr></thead>
-    <tbody>${rows}<tr class="sub"><td colspan="2" class="r">All companies</td><td class="r">${g.n}</td><td class="r">${fmt(g.litres, 2)}</td><td class="r">${fmt(g.amount, 2)}</td></tr></tbody></table>`
+    <tbody>${rows}<tr class="sub"><td colspan="2" class="r">All companies</td><td class="r">${g.n}</td><td class="r">${fmt(g.litres, 3)}</td><td class="r">${fmt(g.amount, 2)}</td></tr></tbody></table>`
   })()}
   ${receipts
     .map(
@@ -299,7 +299,7 @@ tr { break-inside: avoid; }
     ${r.url ? `<img src="${esc(r.url)}" alt="Receipt ${i + 1}" />` : r.images?.length ? r.images.map((src, k) => `<img src="${src}" alt="Receipt ${i + 1} page ${k + 1}"${k ? ' style="break-before:page;margin-top:6mm"' : ''} />`).join('') : r.pdf ? `<div class="nophoto">This PDF receipt could not be read: open it from the claim to see it.</div>` : ''}
     <div class="cap">
       Claimed by <b>${esc(r.who)}</b> on <b>${esc(dd(r.claimedOn))}</b>${r.claimNo ? ` · Claim ${esc(r.claimNo)}` : ''}
-      <p>Filled ${esc(dd(r.date))} · ${esc(r.vehicle)} · ${fmt(r.litres, 2)} L · RM ${fmt(r.amount, 2)} · ${esc(r.card)}</p>
+      <p>Filled ${esc(dd(r.date))} · ${esc(r.vehicle)} · ${fmt(r.litres, 3)} L · RM ${fmt(r.amount, 2)} · ${esc(r.card)}</p>
     </div>
   </div>`
     )

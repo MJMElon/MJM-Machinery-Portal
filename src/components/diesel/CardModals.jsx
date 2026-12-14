@@ -229,7 +229,7 @@ export function UsageModal({ company, cards, vehicles, people, onClose, onSaved 
             <input type="number" min="0" step="1" value={f.odometer_km} onChange={set('odometer_km')} className={inputCls} />
           </F>
           <F label="Litres">
-            <input type="number" min="0.01" step="0.01" required value={f.litres} onChange={set('litres')} className={inputCls} />
+            <input type="number" min="0.001" step="0.001" required value={f.litres} onChange={set('litres')} className={inputCls} />
           </F>
           <F label="Amount (RM)">
             <input type="number" min="0" step="0.01" required value={f.amount} onChange={set('amount')} className={inputCls} />

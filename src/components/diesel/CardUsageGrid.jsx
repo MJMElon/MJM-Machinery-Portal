@@ -21,14 +21,15 @@ export const ORIGIN = {
   portal: { tag: 'P', label: 'Fuel Station Portal', cls: 'bg-sky-100 text-sky-800' },
   manual: { tag: 'M', label: 'Added by hand', cls: 'bg-slate-200 text-slate-700' }
 }
-// day boxes (narrow): up to 2 decimals without trailing zeros (86, 90.3, 76.33)
-const n1 = (v) => String(Math.round(Number(v || 0) * 100) / 100)
+// day boxes (narrow): up to 2 decimals (RM) or 3 (litres) without trailing zeros (86, 90.3, 76.335)
+const n1 = (v, dp = 2) => String(Math.round(Number(v || 0) * 10 ** dp) / 10 ** dp)
 // day totals in a narrow box: 1 decimal, none from 100 up (the exact figure is in the tooltip)
 const nShort = (v) => {
   const x = Number(v || 0)
   return String(Math.abs(x) >= 100 ? Math.round(x) : Math.round(x * 10) / 10)
 }
 const n2 = (v) => Number(v || 0).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const n3 = (v) => Number(v || 0).toLocaleString('en-MY', { minimumFractionDigits: 3, maximumFractionDigits: 3 })
 const shift = (month, d) => {
   const [y, m] = month.split('-').map(Number)
   const t = new Date(y, m - 1 + d, 1)
@@ -88,7 +89,7 @@ export function CardUsageGrid({ company, card, title, drivers, startMonth, canAd
   const says = (rs) =>
     rs
       .map((r) => {
-        const what = `${n2(r.litres)} L · RM ${n2(r.amount)}`
+        const what = `${n3(r.litres)} L · RM ${n2(r.amount)}`
         if ((r.origin || 'claim') !== 'claim') return `${what}: ${ORIGIN[r.origin].label}, not claimed yet`
         const no = r.claim_no != null ? `Claim ${String(r.claim_no).padStart(3, '0')}` : 'Fuel claim'
         if (mismatch(r)) return `${what}: ${no}, Fuel Records say RM ${n2(r.statement_amount)}`
@@ -304,11 +305,11 @@ export function CardUsageGrid({ company, card, title, drivers, startMonth, canAd
                             title={rs.length ? `${says(rs)}${lock ? '\nClick to add beside it' : ''}` : undefined}
                             className={`border border-slate-300 px-0 py-0.5 text-center tabular-nums ${toneOf(rs)} ${f === 'l' ? 'font-semibold text-slate-900' : 'text-slate-600'} ${lock ? 'cursor-pointer' : ''}`}
                           >
-                            {rs.length ? (f === 'l' ? n1(sumL(rs)) : n1(sumRM(rs))) : ''}
+                            {rs.length ? (f === 'l' ? n1(sumL(rs), 3) : n1(sumRM(rs))) : ''}
                           </td>
                         )
                       })}
-                      <td className="whitespace-nowrap border border-slate-300 bg-slate-50 px-1 py-0.5 text-center text-[10.5px] font-semibold tabular-nums text-slate-800">{f === 'l' ? n2(sumL(mine)) : n2(sumRM(mine))}</td>
+                      <td className="whitespace-nowrap border border-slate-300 bg-slate-50 px-1 py-0.5 text-center text-[10.5px] font-semibold tabular-nums text-slate-800">{f === 'l' ? n3(sumL(mine)) : n2(sumRM(mine))}</td>
                     </tr>
                   )
                 })
@@ -327,12 +328,12 @@ export function CardUsageGrid({ company, card, title, drivers, startMonth, canAd
                     const rs = list.filter((r) => r.date === dateOf(d))
                     const v = f === 'l' ? sumL(rs) : sumRM(rs)
                     return (
-                      <td key={d} title={rs.length ? n2(v) : undefined} className="overflow-hidden whitespace-nowrap border border-slate-300 px-0 py-0.5 text-center text-[9.5px] tabular-nums tracking-tighter">
+                      <td key={d} title={rs.length ? (f === 'l' ? n3(v) : n2(v)) : undefined} className="overflow-hidden whitespace-nowrap border border-slate-300 px-0 py-0.5 text-center text-[9.5px] tabular-nums tracking-tighter">
                         {rs.length ? nShort(v) : ''}
                       </td>
                     )
                   })}
-                  <td className="whitespace-nowrap border border-slate-300 px-1 py-0.5 text-center text-[10.5px] font-bold tabular-nums text-slate-900">{f === 'l' ? n2(sumL(list)) : n2(sumRM(list))}</td>
+                  <td className="whitespace-nowrap border border-slate-300 px-1 py-0.5 text-center text-[10.5px] font-bold tabular-nums text-slate-900">{f === 'l' ? n3(sumL(list)) : n2(sumRM(list))}</td>
                 </tr>
               ))}
             </tfoot>
@@ -403,7 +404,7 @@ function CellEditor({ company, card, date, col, rows, canDelete, onClose, onChan
       addUsage(company.id, {
         card_id: card.id,
         fill_date: when,
-        litres: Math.round(Number(litres) * 100) / 100,
+        litres: Math.round(Number(litres) * 1000) / 1000,
         amount: Math.round(Number(amount) * 100) / 100,
         source: 'manual',
         vehicle_id: card.vehicle_id || null,
@@ -426,7 +427,7 @@ function CellEditor({ company, card, date, col, rows, canDelete, onClose, onChan
                 {r.origin === 'claim' && r.claim_no != null && <span className="text-xs text-slate-500">Claim {String(r.claim_no).padStart(3, '0')}</span>}
                 {mismatch(r) && <span className="text-xs font-semibold text-amber-700">Station portal: RM {n2(r.statement_amount)}</span>}
                 <span className="ml-auto tabular-nums text-slate-800">
-                  <b>{n2(r.litres)} L</b> · RM {n2(r.amount)}
+                  <b>{n3(r.litres)} L</b> · RM {n2(r.amount)}
                 </span>
                 {r.origin === 'manual' && canDelete && r.usage_id ? (
                   <button type="button" disabled={busy} onClick={() => run(() => deleteCardRecord('usage', r.usage_id))} className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label="Remove" title="Remove">
@@ -447,7 +448,7 @@ function CellEditor({ company, card, date, col, rows, canDelete, onClose, onChan
         </label>
         <label className="block">
           <span className="mb-1 block text-xs font-semibold text-slate-600">Litre</span>
-          <input type="number" min="0.01" step="0.01" required autoFocus inputMode="decimal" value={litres} onChange={(e) => setLitres(e.target.value)} placeholder="0.00" className={`${box} text-right`} />
+          <input type="number" min="0.001" step="0.001" required autoFocus inputMode="decimal" value={litres} onChange={(e) => setLitres(e.target.value)} placeholder="0.000" className={`${box} text-right`} />
         </label>
         <label className="block">
           <span className="mb-1 block text-xs font-semibold text-slate-600">RM</span>

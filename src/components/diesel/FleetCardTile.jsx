@@ -54,7 +54,7 @@ export function FleetCardTile({ card, vehicle, usedL, balance, checklist, to, co
               <div className="mt-1 rounded-md bg-black/20 px-1.5 py-1 text-[10px] leading-tight backdrop-blur-sm">
                 <div className="flex flex-wrap items-center justify-between gap-x-1.5 tabular-nums">
                   <span className="whitespace-nowrap">
-                    <b>{num(usedL, 2)}</b>
+                    <b>{num(usedL, 3)}</b>
                     {quota != null ? ` / ${num(quota, 0)} L` : ' L'}
                   </span>
                   {balance != null && <b className={`ml-auto shrink-0 ${balance < 0 ? 'text-red-200' : ''}`}>{money(balance)}</b>}

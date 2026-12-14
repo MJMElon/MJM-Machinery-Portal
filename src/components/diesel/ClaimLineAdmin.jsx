@@ -13,6 +13,7 @@ const box = 'h-10 w-full rounded-xl border border-slate-300 px-3 text-sm tabular
 const label = 'mb-1 block text-xs font-semibold text-slate-600'
 const linkBtn = 'rounded px-1.5 py-0.5 text-[11px] font-semibold text-brand-dark ring-1 ring-brand/30 hover:bg-brand/10 disabled:opacity-40'
 const r2 = (v) => Math.round(Number(v) * 100) / 100
+const r3 = (v) => Math.round(Number(v) * 1000) / 1000
 
 function Reason({ value, onChange, required = true, hint }) {
   return (
@@ -59,7 +60,7 @@ const FIELDS = [
   ['receipt_no', 'Receipt no.', (v) => v || '—'],
   ['remark', 'Remark', (v) => v || '—']
 ]
-const same = (k, a, b) => (k === 'litres' || k === 'amount' ? r2(a) === r2(b) : (a || '') === (b || ''))
+const same = (k, a, b) => (k === 'litres' ? r3(a) === r3(b) : k === 'amount' ? r2(a) === r2(b) : (a || '') === (b || ''))
 
 // Correct a row: date, litres, RM, receipt no., remark + reason; a second step confirms the changes.
 export function EditLineModal({ claim, line, initial, onClose, onDone }) {
@@ -84,7 +85,7 @@ export function EditLineModal({ claim, line, initial, onClose, onDone }) {
     setBusy(true)
     setError('')
     try {
-      await adminUpdateClaimLine(line.id, { ...f, litres: r2(f.litres), amount: r2(f.amount) }, reason.trim())
+      await adminUpdateClaimLine(line.id, { ...f, litres: r3(f.litres), amount: r2(f.amount) }, reason.trim())
       onDone()
     } catch (e) {
       setError(e.message)
@@ -120,7 +121,7 @@ export function EditLineModal({ claim, line, initial, onClose, onDone }) {
             </label>
             <label className="block">
               <span className={label}>Litres</span>
-              <input type="number" min="0.01" step="0.01" required inputMode="decimal" value={f.litres} onChange={set('litres')} className={`${box} text-right`} />
+              <input type="number" min="0.001" step="0.001" required inputMode="decimal" value={f.litres} onChange={set('litres')} className={`${box} text-right`} />
             </label>
             <label className="block">
               <span className={label}>RM</span>
@@ -227,7 +228,7 @@ export function MatchLineModal({ line, cardPlate = () => '', cardNo = () => '', 
         ['amount', 'Final amount', line.amount, after.amount, (v) => money(v)]
       ]
     : []
-  const differs = (k, b, a) => (k === 'fill_date' ? b !== a : r2(b) !== r2(a))
+  const differs = (k, b, a) => (k === 'fill_date' ? b !== a : k === 'litres' ? r3(b) !== r3(a) : r2(b) !== r2(a))
   const valid = after && after.fill_date && Number(after.litres) > 0 && after.amount !== '' && Number(after.amount) >= 0
 
   async function save() {
@@ -240,7 +241,7 @@ export function MatchLineModal({ line, cardPlate = () => '', cardNo = () => '', 
       if (rows.some(([k, , b, a]) => differs(k, b, a)))
         await adminUpdateClaimLine(
           line.id,
-          { fill_date: after.fill_date, litres: r2(after.litres), amount: r2(after.amount), receipt_no: line.receipt_no, remark: line.remark },
+          { fill_date: after.fill_date, litres: r3(after.litres), amount: r2(after.amount), receipt_no: line.receipt_no, remark: line.remark },
           why
         )
       onDone()
@@ -284,7 +285,7 @@ export function MatchLineModal({ line, cardPlate = () => '', cardNo = () => '', 
                         </span>
                       </span>
                     </span>
-                    <span className={`text-right tabular-nums ${Math.abs(Number(u.litres) - Number(line.litres)) <= 0.05 ? 'font-semibold text-emerald-700' : 'text-slate-800'}`}>{num(u.litres, 2)} L</span>
+                    <span className={`text-right tabular-nums ${Math.abs(Number(u.litres) - Number(line.litres)) <= 0.05 ? 'font-semibold text-emerald-700' : 'text-slate-800'}`}>{num(u.litres, 3)} L</span>
                     <span className="text-right font-semibold tabular-nums text-slate-900">{money(u.amount)}</span>
                   </label>
                 ))}
@@ -303,7 +304,7 @@ export function MatchLineModal({ line, cardPlate = () => '', cardNo = () => '', 
                 <span className="block whitespace-nowrap font-medium tabular-nums text-slate-800">{day(line.fill_date)}</span>
                 {line.receipt_no && <span className="block break-all text-[11px] text-slate-500">{line.receipt_no}</span>}
               </span>
-              <span className="text-right tabular-nums text-slate-800">{num(line.litres, 2)} L</span>
+              <span className="text-right tabular-nums text-slate-800">{num(line.litres, 3)} L</span>
               <span className={`text-right font-semibold tabular-nums ${chosen && differs('amount', line.amount, chosen.amount) ? 'text-red-600' : 'text-slate-900'}`}>{money(line.amount)}</span>
             </div>
             <div className="border-t border-slate-100 px-3 py-2">
@@ -365,8 +366,8 @@ export function MatchLineModal({ line, cardPlate = () => '', cardNo = () => '', 
                     {k === 'amount' && <span className="font-normal text-slate-500">RM</span>}
                     <input
                       type="number"
-                      step="0.01"
-                      min={k === 'litres' ? '0.01' : '0'}
+                      step={k === 'litres' ? '0.001' : '0.01'}
+                      min={k === 'litres' ? '0.001' : '0'}
                       inputMode="decimal"
                       value={a}
                       onChange={(e) => setAfter((x) => ({ ...x, [k]: e.target.value }))}
@@ -431,7 +432,7 @@ export function UnmatchModal({ line, check, onClose, onDone }) {
     <Modal open onClose={onClose} title="Unmatch from Fuel Records (Admin)">
       <Err>{error}</Err>
       <p className="mb-3 text-sm text-slate-700">
-        Let this receipt ({day(line.fill_date)}, {money(line.amount)}) go of its Fuel Records fill-up ({num(check?.usage_litres, 2)} L, {money(check?.usage_amount)})? Both show as not matched until matched again.
+        Let this receipt ({day(line.fill_date)}, {money(line.amount)}) go of its Fuel Records fill-up ({num(check?.usage_litres, 3)} L, {money(check?.usage_amount)})? Both show as not matched until matched again.
       </p>
       <Reason value={reason} onChange={setReason} hint="e.g. matched with the wrong fill-up" />
       <div className="mt-3 flex justify-end gap-2">
@@ -553,7 +554,7 @@ export function FixUnmatchedModal({ card, title, month, onClose, onDone }) {
                   <td className="px-2 py-2 tabular-nums">#{String(r.claim_no).padStart(3, '0')}</td>
                   <td className="px-2 py-2">{r.claimant || '—'}</td>
                   <td className="whitespace-nowrap px-2 py-2 tabular-nums">{day(r.fill_date)}</td>
-                  <td className="px-2 py-2 text-right tabular-nums">{num(r.litres, 2)}</td>
+                  <td className="px-2 py-2 text-right tabular-nums">{num(r.litres, 3)}</td>
                   <td className={`px-2 py-2 text-right tabular-nums ${r.usage && Math.abs(r.usage.amount - r.amount) >= 0.01 ? 'text-red-600 line-through' : ''}`}>{money(r.amount)}</td>
                   {r.usage ? (
                     <>
@@ -562,7 +563,7 @@ export function FixUnmatchedModal({ card, title, month, onClose, onDone }) {
                         {r.usage.fill_time ? <span className="text-xs text-slate-400"> {r.usage.fill_time}</span> : null}
                         <span className="block text-xs text-slate-500">{r.usage.driver || ''}</span>
                       </td>
-                      <td className="px-2 py-2 text-right tabular-nums">{num(r.usage.litres, 2)}</td>
+                      <td className="px-2 py-2 text-right tabular-nums">{num(r.usage.litres, 3)}</td>
                       <td className="px-2 py-2 text-right font-semibold tabular-nums text-emerald-700">{money(r.usage.amount)}</td>
                     </>
                   ) : (

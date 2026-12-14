@@ -125,8 +125,8 @@ function buildFills(bundles, people) {
 
 export default function DieselUsage() {
   const { company, access } = useOutletContext()
-  const { companies } = useCompany()
-  const billName = (id) => (companies || []).find((c) => c.id === id)?.name || 'Another company'
+  const { companies, allCompanies } = useCompany()
+  const billName = (id) => (allCompanies || companies || []).find((c) => c.id === id)?.name || 'Another company'
   // This company's data (ownX); the Fleet Card Vehicle tab swaps in every company's (see `all`).
   const [ownFills, setFills] = useState([]) // as saved; `fills` below puts each one on the right vehicle
   const [issued, setIssued] = useState([]) // fuel usage records, shaped like fills (estate tab)
@@ -327,7 +327,7 @@ export default function DieselUsage() {
   const limits = src ? src.limits : ownLimits
   const rawFills = src ? src.fills : ownFills
   const multi = Boolean(src) && src.companies.length > 1 // consolidated over several companies
-  const coShort = (id) => companyLabel((companies || []).find((c) => c.id === id)) || ''
+  const coShort = (id) => companyLabel((allCompanies || companies || []).find((c) => c.id === id)) || ''
   // the company's name beside something of another company (consolidated tab only)
   const coTag = (id) => (multi && id && id !== company.id ? coShort(id) : '')
 
@@ -1092,7 +1092,7 @@ export default function DieselUsage() {
                             {d.name}
                           </span>
                           {d.email && !cardTab && <span className="block break-all text-[11px] text-slate-400" data-noprint>{d.email}</span>}
-                          {d.limitNow != null && <span className="block text-[11px] text-slate-500">Limit {num(d.limitNow, 2)} L / month</span>}
+                          {d.limitNow != null && <span className="block text-[11px] text-slate-500">Limit {num(d.limitNow, 3)} L / month</span>}
                         </td>
                         <td className={`px-3 py-2 ${CELL}`}>
                           {d.cars.length === 0 ? (

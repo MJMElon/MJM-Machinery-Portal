@@ -215,7 +215,7 @@ export default function ClaimReview() {
   const printRequest = (c) => printTopupRequest(company, c.topup_request_id).catch((e) => setError(e.message))
   // Print a cash claim (the claim form with its receipts), right here over the list.
   // The vehicles and fleet cards the printout names are loaded the first time.
-  const { companies } = useCompany()
+  const { allCompanies: companies } = useCompany()
   const [printData, setPrintData] = useState(null) // { company id, vehicles, cards }
   async function printCash(c) {
     setBusy(true)

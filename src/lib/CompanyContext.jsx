@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
-import { groupByBusiness, listBusinesses, listCompanies } from './companies.js'
+import { groupByBusiness, listBusinesses, listCompanies, listCompanyNames } from './companies.js'
 
 // The company the user is working in (chosen in the top bar). Every module on
 // the main page works on this company. Companies are grouped by business, the
@@ -67,15 +67,17 @@ function matchWanted(companies, wanted) {
 export function CompanyProvider({ children }) {
   const [companies, setCompanies] = useState([])
   const [businesses, setBusinesses] = useState([])
+  const [names, setNames] = useState([]) // id + name of EVERY company (for 'Bill to …' etc.)
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
   const [currentId, setCurrentId] = useState(() => read())
 
   const reload = useCallback(async () => {
     try {
-      const [cos, biz] = await Promise.all([listCompanies(), listBusinesses()])
+      const [cos, biz, all] = await Promise.all([listCompanies(), listBusinesses(), listCompanyNames()])
       setCompanies(cos)
       setBusinesses(biz)
+      setNames(all)
       setError('')
       // Opened from the Intranet with a company: switch to it (once).
       if (WANTED && !WANTED.done) {
@@ -98,6 +100,12 @@ export function CompanyProvider({ children }) {
   }, [reload])
 
   // Inactive companies are kept for history but not offered in the switcher.
+  // Companies this person may open, plus the names of the others (a receipt billed to a company
+  // they have no access to still shows its name).
+  const allCompanies = useMemo(() => {
+    const seen = new Set(companies.map((c) => c.id))
+    return [...companies, ...names.filter((c) => !seen.has(c.id))]
+  }, [companies, names])
   const active = useMemo(() => companies.filter((c) => c.is_active !== false), [companies])
   const groups = useMemo(() => groupByBusiness(businesses, active), [businesses, active])
   const current = companies.find((c) => c.id === currentId) || active[0] || null
@@ -120,7 +128,7 @@ export function CompanyProvider({ children }) {
 
   return (
     <CompanyContext.Provider
-      value={{ companies, businesses, groups, current, businessesOf, select, reload, loaded, error }}
+      value={{ companies, allCompanies, businesses, groups, current, businessesOf, select, reload, loaded, error }}
     >
       {children}
     </CompanyContext.Provider>

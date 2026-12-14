@@ -86,7 +86,7 @@ function Meter({ quota, used, month }) {
   return (
     <div className="flex flex-col items-center">
       <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{monthLabel(month)} quota</p>
-      <svg viewBox="0 0 200 140" className="w-full max-w-[240px]" role="img" aria-label={pct == null ? `${num(used, 2)} litres used` : `${Math.round(pct)}% of the quota used`}>
+      <svg viewBox="0 0 200 140" className="w-full max-w-[240px]" role="img" aria-label={pct == null ? `${num(used, 3)} litres used` : `${Math.round(pct)}% of the quota used`}>
         <path d={arc(0, 100)} fill="none" stroke="#e2e8f0" strokeWidth="16" strokeLinecap="round" />
         {/* zones: green to 70 %, amber to 90 %, red after */}
         <path d={arc(70, 90)} fill="none" stroke="#fde68a" strokeWidth="4" opacity="0.9" />
@@ -106,19 +106,19 @@ function Meter({ quota, used, month }) {
         <text x="180" y="114" textAnchor="middle" fontSize="9" fill="#94a3b8">{quota != null ? `${num(quota, 0)} L` : ''}</text>
       </svg>
       <p className="mt-1 text-sm text-slate-700">
-        Used <b className="tabular-nums">{num(used, 2)} L</b>
+        Used <b className="tabular-nums">{num(used, 3)} L</b>
         {quota != null && (
           <>
-            {' '}of <b className="tabular-nums">{num(quota, 2)} L</b>
+            {' '}of <b className="tabular-nums">{num(quota, 3)} L</b>
           </>
         )}
       </p>
       {quota == null ? (
         <p className="text-xs text-slate-400">No subsidy quota set for this card</p>
       ) : left >= 0 ? (
-        <p className="text-xs font-semibold text-emerald-700">{num(left, 2)} L left this month</p>
+        <p className="text-xs font-semibold text-emerald-700">{num(left, 3)} L left this month</p>
       ) : (
-        <p className="text-xs font-semibold text-red-600">{num(-left, 2)} L over the quota</p>
+        <p className="text-xs font-semibold text-red-600">{num(-left, 3)} L over the quota</p>
       )}
     </div>
   )
@@ -151,7 +151,7 @@ function Recent({ rows, title = true }) {
               <tr key={i}>
                 <td className="whitespace-nowrap py-1.5 pr-2 text-slate-600">{day(r.fill_date)}</td>
                 <td className="py-1.5 pr-2 text-slate-800">{r.driver || '—'}</td>
-                <td className="py-1.5 text-right font-semibold tabular-nums">{num(r.litres, 2)} L</td>
+                <td className="py-1.5 text-right font-semibold tabular-nums">{num(r.litres, 3)} L</td>
               </tr>
             ))
           )}

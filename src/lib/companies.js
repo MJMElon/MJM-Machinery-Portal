@@ -38,6 +38,14 @@ export const companyLabel = (c) => (c ? c.short_name || c.name : '')
 // ---- companies ---------------------------------------------------------------
 
 /** Companies with `business_ids` (from the link table; [] before that migration). */
+// id, name and short name of every company, also those this person may not open (so a receipt
+// billed to such a company still shows its name). Empty when the database has no such function yet.
+export async function listCompanyNames() {
+  const { data, error } = await supabase.rpc('machinery_company_names')
+  if (error) return []
+  return data || []
+}
+
 export async function listCompanies() {
   const { data, error } = await supabase.from(COMPANY_TABLE).select(COLUMNS).order('name')
   if (error) throw error

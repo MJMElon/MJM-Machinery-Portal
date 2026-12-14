@@ -139,13 +139,13 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
   )
   // Bill to: the companies this person may open in Fuel Manage (one per receipt), not the claim's own
   // company (empty = charged to it); a row saved before with its own company keeps it listed
-  const { companies } = useCompany()
+  const { companies, allCompanies } = useCompany()
   const billCos = useMemo(
     () => (companies || []).filter((c) => c.is_active !== false && c.diesel_enabled).sort((a, b) => (a.short_name || a.name).localeCompare(b.short_name || b.name)),
     [companies]
   )
   const coName = (id) => {
-    const c = (companies || []).find((x) => x.id === id)
+    const c = (allCompanies || companies || []).find((x) => x.id === id)
     return c ? c.short_name || c.name : 'Company'
   }
   const [textOpen, setTextOpen] = useState({}) // row key → remark box opened by the note button
@@ -422,7 +422,7 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
     )
   }, [company.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const hereName = company.name
-  const fullName = (id, fallback) => (companies || []).find((c) => c.id === id)?.name || fallback || 'another company'
+  const fullName = (id, fallback) => (allCompanies || companies || []).find((c) => c.id === id)?.name || fallback || 'another company'
   // a cash receipt: the vehicle must be of this company
   const vehicleCheck = (l) => {
     if (isReload(l) || l.payment !== 'cash') return null
@@ -618,7 +618,7 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
               <input value={money(payable)} disabled className={`${inputCls} font-bold text-brand-dark`} />
             </F>
             <F label="Total litres">
-              <input value={`${num(litres, 2)} L`} disabled className={inputCls} />
+              <input value={`${num(litres, 3)} L`} disabled className={inputCls} />
             </F>
           </div>
           {/* Drag & drop */}
@@ -852,7 +852,7 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
                     <IconPlus width={16} height={16} /> Add row
                   </button>
                 </td>
-                <td className="px-2 py-2.5 text-right">{num(litres, 2)} L</td>
+                <td className="px-2 py-2.5 text-right">{num(litres, 3)} L</td>
                 <td className="px-2 py-2.5 text-right">{money(total)}</td>
                 <td className="px-2 py-2.5 text-right text-brand-dark">{money(payable)}</td>
                 <td colSpan={4} />

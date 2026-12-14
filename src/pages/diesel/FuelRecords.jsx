@@ -79,7 +79,7 @@ export default function FuelRecords() {
   const canDelete = access.can('fuel_record', 'delete')
 
   async function remove(r) {
-    if (!window.confirm(`Delete the record of ${day(r.record_date)} · ${vehicleLabel(machineById.get(r.machine_id))} · ${num(r.litres, 2)} L?`)) return
+    if (!window.confirm(`Delete the record of ${day(r.record_date)} · ${vehicleLabel(machineById.get(r.machine_id))} · ${num(r.litres, 3)} L?`)) return
     setBusyId(r.id)
     try {
       await deleteFuelRecord(r.id)
@@ -129,7 +129,7 @@ export default function FuelRecords() {
       <Stats
         items={[
           ['Records', num(rows.length, 0)],
-          ['Litres issued', `${num(sum(rows, 'litres'), 2)} L`],
+          ['Litres issued', `${num(sum(rows, 'litres'), 3)} L`],
           ['Machines fuelled', num(new Set(rows.map((r) => r.machine_id)).size, 0)],
           ['Average per record', rows.length ? `${num(sum(rows, 'litres') / rows.length, 1)} L` : '—']
         ]}
@@ -148,7 +148,7 @@ export default function FuelRecords() {
               >
                 <span className="block font-medium text-slate-800">{x.name}</span>
                 <span className="text-slate-500">
-                  {num(x.litres, 2)} L · {x.count} record{x.count === 1 ? '' : 's'}
+                  {num(x.litres, 3)} L · {x.count} record{x.count === 1 ? '' : 's'}
                 </span>
               </button>
             ))}
@@ -216,7 +216,7 @@ export default function FuelRecords() {
                               <IconImage width={18} height={18} />
                             </button>
                           )}
-                          {num(r.litres, 2)}
+                          {num(r.litres, 3)}
                         </span>
                       </td>
                       <td className="px-3 py-3 text-slate-700">{r.issued_by || '—'}</td>
@@ -246,7 +246,7 @@ export default function FuelRecords() {
                   <td className="px-5 py-2.5" colSpan={hasLocations ? 3 : 2}>
                     Total
                   </td>
-                  <td className="px-3 py-2.5 text-right tabular-nums">{num(sum(rows, 'litres'), 2)}</td>
+                  <td className="px-3 py-2.5 text-right tabular-nums">{num(sum(rows, 'litres'), 3)}</td>
                   <td colSpan={canEdit || canDelete ? 3 : 2} />
                 </tr>
               </tfoot>
@@ -353,7 +353,7 @@ function RecordModal({ company, record, machines, locations, startLocation, onCl
             </select>
           </F>
           <F label="Litres" span hint={overTank ? `More than the tank (${num(machine.tank_capacity_l, 0)} L). Check the figure.` : null}>
-            <input type="number" inputMode="decimal" required min="0.01" step="0.01" value={f.litres} onChange={set('litres')} className={inputCls} />
+            <input type="number" inputMode="decimal" required min="0.001" step="0.001" value={f.litres} onChange={set('litres')} className={inputCls} />
           </F>
           <F label="Issued by" span>
             <input value={f.issued_by} onChange={set('issued_by')} maxLength={120} className={inputCls} placeholder="Who pumped the fuel" />

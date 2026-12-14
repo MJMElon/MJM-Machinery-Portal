@@ -114,7 +114,7 @@ export function claimFormHtml({ company, claim, lines, vehicles, cards = [], cla
         <td class="wrap">${esc(l.receipt_no || '—')}</td>
         <td>${esc(ref(l))}</td>
         <td>${describe(l)}${l.bill_to_company_id && billTo(l.bill_to_company_id) ? `<span class="remark">Bill to: ${esc(billTo(l.bill_to_company_id))}</span>` : ''}${l.remark ? `<span class="remark">Remark: ${esc(l.remark)}</span>` : ''}</td>
-        <td class="r">${l.litres != null ? Number(l.litres).toFixed(2) : '—'}</td>
+        <td class="r">${l.litres != null ? Number(l.litres).toFixed(3) : '—'}</td>
         <td class="r">${linePrice(l) || '—'}${isSubsidisedFill(l) ? '<span class="remark">subsidised</span>' : ''}</td>
         <td class="r">${Number(l.amount || 0).toFixed(2)}${fleet(l) ? '<span class="remark">Fleet card</span>' : ''}</td>
       </tr>`

@@ -237,7 +237,7 @@ export function FleetCardInUse({ company, access, card, vehicles, people, ledger
                 )}
               </div>
               <div>
-                <Field label="Subsidy / month">{quota != null ? `${num(quota, 2)} L` : ''}</Field>
+                <Field label="Subsidy / month">{quota != null ? `${num(quota, 3)} L` : ''}</Field>
                 <Field label="Web login ID">{card.login_id}</Field>
                 <Field label="Login password">
                   <PasswordField cardId={card.id} has={hasPw} canSee={access.procurement} />
@@ -269,7 +269,7 @@ export function FleetCardInUse({ company, access, card, vehicles, people, ledger
                   </datalist>
                 </Input>
                 <Input label="Subsidy / month (L)">
-                  <input type="number" min="0" step="0.01" value={form.subsidy_litres} onChange={set('subsidy_litres')} className={box} />
+                  <input type="number" min="0" step="0.001" value={form.subsidy_litres} onChange={set('subsidy_litres')} className={box} />
                 </Input>
                 <Input label="Vehicle" wide>
                   <div className="grid gap-2 sm:grid-cols-2">

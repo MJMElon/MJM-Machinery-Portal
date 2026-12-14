@@ -119,7 +119,7 @@ export default function ClaimView() {
   // fill-ups need no approval (nothing to pay back), but approvers and super admins check them
   // against Fuel Records (the "Checked" line under Payment method).
   const shownLines = lines
-  const { companies } = useCompany()
+  const { allCompanies: companies } = useCompany()
   const billName = (id) => {
     const c = (companies || []).find((x) => x.id === id)
     return c ? c.short_name || c.name : 'another company'
@@ -376,7 +376,7 @@ export default function ClaimView() {
                       <td className="px-3 py-3 text-slate-700">{[l.description, l.station].filter(Boolean).join(' · ') || '—'}</td>
                       {/* Fuel: litres, then RM per litre */}
                       <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">
-                        <span className="block text-slate-800">{l.litres != null ? `${num(l.litres, 2)} L` : '—'}</span>
+                        <span className="block text-slate-800">{l.litres != null ? `${num(l.litres, 3)} L` : '—'}</span>
                         {linePrice(l) && (
                           <span className="block text-xs text-slate-500" title={isSubsidisedFill(l) ? 'Subsidised RM/L = Amount ÷ Litres' : 'Unit price'}>
                             {linePrice(l)} RM/L
@@ -448,7 +448,7 @@ export default function ClaimView() {
                   <tr className="border-t border-slate-200 bg-slate-50/60 text-sm font-semibold text-slate-800">
                     <td className="py-2.5 pl-5 pr-2" colSpan={3} />
                     <td className="px-3 py-2.5 text-right">Total :</td>
-                    <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{num(litres, 2)} L</td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{num(litres, 3)} L</td>
                     <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{money(total)}</td>
                     <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-brand-dark">{money(payable)}</td>
                     <td colSpan={3} />
