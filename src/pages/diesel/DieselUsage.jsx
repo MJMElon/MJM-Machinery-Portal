@@ -167,6 +167,7 @@ export default function DieselUsage() {
   // The report follows the filters straight away; Search reloads the data.
   const draft = { cardF, driverF, vehicleF, typeF, machineF, locF, coF, from, to }
   const [printing, setPrinting] = useState(false)
+  const [printStep, setPrintStep] = useState('') // 'Receipts 3/12…' while a printout is prepared
   // Chart view (monthly bars per vehicle) or Table view (every receipt, grouped by fleet card); remembered in this browser
   const [view, setViewState] = useState(() => {
     try {
@@ -764,13 +765,14 @@ export default function DieselUsage() {
       setDashPrinting(false)
     }
   }
-  async function print() {
+  async function print(withReceipts = true) {
     setPrinting(true)
+    setPrintStep('')
     try {
       if (view === 'table') {
         // The summary table, then every claimed receipt by date, one per page.
         const claimed =
-          hq
+          hq && withReceipts
             ? detailGroups
                 .flatMap((g) => g.rows)
                 .filter((r) => r.claimed)
@@ -779,8 +781,21 @@ export default function DieselUsage() {
         const urls = await receiptUrls(claimed.map((r) => r.photo)).catch(() => ({}))
         // PDF receipts are printed too: their pages as pictures
         const pdfs = [...new Set(claimed.map((r) => r.photo).filter((p) => p && /\.pdf$/i.test(p)))]
+        // several at a time (one by one was slow with many PDF receipts), with the count on the button
         const pdfImages = {}
-        for (const p of pdfs) pdfImages[p] = await receiptPdfImages(p)
+        let done = 0
+        setPrintStep(pdfs.length ? `Receipts 0/${pdfs.length}…` : '')
+        const queue = [...pdfs]
+        await Promise.all(
+          Array.from({ length: Math.min(4, queue.length) }, async () => {
+            while (queue.length) {
+              const p = queue.shift()
+              pdfImages[p] = await receiptPdfImages(p)
+              setPrintStep(`Receipts ${++done}/${pdfs.length}…`)
+            }
+          })
+        )
+        setPrintStep('Opening…')
         await printUsageDetail({
           title: 'Reports',
           hq,
@@ -857,9 +872,17 @@ export default function DieselUsage() {
             </div>
             {/* the dashboard (HQ chart view) has its own Print button */}
             {!hqChart && (
-              <Button variant="secondary" onClick={print} disabled={loading || printing}>
-                <IconPrint width={18} height={18} /> {printing ? 'Preparing…' : 'Print'}
-              </Button>
+              <>
+                <Button variant="secondary" onClick={() => print(true)} disabled={loading || printing} title={view === 'table' && hq ? 'The table, then every claimed receipt (one per page)' : undefined}>
+                  <IconPrint width={18} height={18} /> {printing ? printStep || 'Preparing…' : 'Print'}
+                </Button>
+                {/* quick: the table without the receipt pages */}
+                {view === 'table' && hq && (
+                  <Button variant="secondary" onClick={() => print(false)} disabled={loading || printing} title="Only the table, without the receipt pages: much faster">
+                    <IconPrint width={18} height={18} /> Print table only
+                  </Button>
+                )}
+              </>
             )}
           </div>
         }
