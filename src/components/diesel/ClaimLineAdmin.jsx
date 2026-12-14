@@ -284,7 +284,7 @@ export function MatchLineModal({ line, cardPlate = () => '', cardNo = () => '', 
                           {u.card_no}
                           {cardPlate(u.card_id) ? ` · ${cardPlate(u.card_id)}` : ''}
                           {u.driver ? ` · ${u.driver}` : ''}
-                          {!u.same_card && <span className="ml-1 rounded bg-amber-100 px-1 font-semibold text-amber-800">other card</span>}
+                          {line.card_id && !u.same_card && <span className="ml-1 rounded bg-amber-100 px-1 font-semibold text-amber-800">other card</span>}
                         </span>
                       </span>
                     </span>
@@ -385,8 +385,16 @@ export function MatchLineModal({ line, cardPlate = () => '', cardNo = () => '', 
           </div>
           {!chosen.same_card && (
             <p className="mt-2 text-xs text-amber-700">
-              The row moves from card <b>{line.card_id ? cardNoOf(line.card_id) : '—'}</b>
-              {line.card_id && cardPlate(line.card_id) ? ` (${cardPlate(line.card_id)})` : ''} to card <b>{chosen.card_no}</b>
+              {line.card_id ? (
+                <>
+                  The row moves from card <b>{cardNoOf(line.card_id)}</b>
+                  {cardPlate(line.card_id) ? ` (${cardPlate(line.card_id)})` : ''} to card
+                </>
+              ) : (
+                // the claimant saved the row without a fleet card: it is put on this card (nothing moves)
+                <>The row has no fleet card yet; it is put on card</>
+              )}{' '}
+              <b>{chosen.card_no}</b>
               {cardPlate(chosen.card_id) ? <> · car plate <b>{cardPlate(chosen.card_id)}</b></> : ''}
               {companyName ? <> · company <b>{companyName}</b></> : ''}.
             </p>
