@@ -340,12 +340,11 @@ export default function ClaimView() {
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50/80 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                     <th className="w-12 py-2.5 pl-5 pr-2">#</th>
-                    <th className="w-40 px-3 py-2.5">Ref no.</th>
-                    <th className="w-44 px-3 py-2.5">Receipt</th>
-                    <th className="px-3 py-2.5">Description</th>
-                    <th className="w-28 px-3 py-2.5 text-right">Fuel</th>
-                    <th className="w-32 px-3 py-2.5 text-right">Total fuel expenses</th>
-                    <th className="w-32 px-3 py-2.5 text-right">Claim payable amount</th>
+                    <th className="w-32 px-3 py-2.5">Receipt date</th>
+                    <th className="px-3 py-2.5">Receipt no. · Ref no. · Description</th>
+                    <th className="w-28 px-3 py-2.5 text-right">Litre</th>
+                    <th className="w-32 px-3 py-2.5 text-right">Amount</th>
+                    <th className="w-32 px-3 py-2.5 text-right">Claimable amount</th>
                     <th className="w-36 px-3 py-2.5">Payment method</th>
                     <th className="w-44 px-3 py-2.5">Remark</th>
                     <th className="w-32 py-2.5 pl-3 pr-5 text-center">Attachment</th>
@@ -355,40 +354,35 @@ export default function ClaimView() {
                   {shownLines.map((l, i) => (
                     <tr key={l.id} className="align-middle hover:bg-slate-50/60">
                       <td className="py-3 pl-5 pr-2 text-slate-500">{i + 1}</td>
-                      {/* Ref no.: the vehicle, or the fleet card of a reload */}
+                      <td className="whitespace-nowrap px-3 py-3 font-semibold tabular-nums text-slate-800">{day(l.fill_date)}</td>
+                      {/* one column, three lines: receipt no., ref no. (vehicle / fleet card of a reload), description */}
                       <td className="px-3 py-3">
-                        {isReload(l) ? (
-                          <>
-                            <span className="block font-medium text-sky-700">Fleet card reload</span>
-                            <span className="block text-xs text-slate-500">{cById.get(l.card_id)?.card_no || 'Card'}</span>
-                          </>
-                        ) : l.vehicle_id ? (
-                          <span className="font-medium text-slate-800">{vehicleLabel(vById.get(l.vehicle_id))}</span>
-                        ) : (
-                          <span className="text-slate-400">No vehicle</span>
-                        )}
+                        <span className="block break-all font-medium text-slate-800">{l.receipt_no || <span className="font-normal text-slate-400">No receipt no.</span>}</span>
+                        <span className="block text-slate-700">
+                          {isReload(l) ? (
+                            <span className="text-sky-700">Reload · {cById.get(l.card_id)?.card_no || 'Card'}</span>
+                          ) : l.vehicle_id ? (
+                            vehicleLabel(vById.get(l.vehicle_id))
+                          ) : (
+                            <span className="text-slate-400">No vehicle</span>
+                          )}
+                        </span>
+                        <span className="block text-xs text-slate-500">{[isReload(l) ? 'Fleet card reload' : l.description, l.station].filter(Boolean).join(' · ') || '—'}</span>
                       </td>
-                      {/* Receipt: its date, and the receipt no. in full */}
-                      <td className="px-3 py-3">
-                        <span className="block whitespace-nowrap font-semibold tabular-nums text-slate-800">{day(l.fill_date)}</span>
-                        {l.receipt_no && <span className="block break-all text-xs leading-snug text-slate-500">{l.receipt_no}</span>}
-                      </td>
-                      <td className="px-3 py-3 text-slate-700">{[l.description, l.station].filter(Boolean).join(' · ') || '—'}</td>
-                      {/* Fuel: litres, then RM per litre */}
+                      <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-slate-800">{l.litres != null ? `${num(l.litres, 3)} L` : '—'}</td>
+                      {/* Amount: the receipt's total, then RM per litre under it */}
                       <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">
-                        <span className="block text-slate-800">{l.litres != null ? `${num(l.litres, 3)} L` : '—'}</span>
+                        <span className="block text-slate-800">{money(l.amount)}</span>
                         {linePrice(l) && (
                           <span className="block text-xs text-slate-500" title={isSubsidisedFill(l) ? 'Subsidised RM/L = Amount ÷ Litres' : 'Unit price'}>
                             {linePrice(l)} RM/L
                           </span>
                         )}
-                        {isSubsidisedFill(l) && l.pump_price != null && <span className="block text-[10px] text-slate-400">pump {Number(l.pump_price).toFixed(3)}</span>}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{money(l.amount)}</td>
                       <td className="whitespace-nowrap px-3 py-3 text-right font-semibold tabular-nums text-slate-900">{money(l.payment === 'cash' ? l.amount : 0)}</td>
                       <td className="px-3 py-3">
                         <span className="block text-slate-800">{l.payment === 'fleet_card' ? 'Fleet card' : 'Cash'}</span>
-                        {!isReload(l) && <span className={`block text-xs font-medium ${l.payment === 'fleet_card' ? 'text-emerald-700' : 'text-amber-700'}`}>{l.payment === 'fleet_card' ? 'KPDN subsidy' : 'Non-subsidised'}</span>}
+                        {isSubsidisedFill(l) && <span className="block text-xs font-medium text-emerald-700">KPDN subsidy</span>}
                         {checks && l.payment === 'fleet_card' && !isReload(l) && <FuelRecordCheck line={l} check={checks.get(l.id)} />}
                         {/* Fuel Manage admin / super admin: correct the row / match it with Fuel Records by hand (any claim, any status) */}
                         {fixer && checks && l.payment === 'fleet_card' && !isReload(l) && (
@@ -446,7 +440,7 @@ export default function ClaimView() {
                 </tbody>
                 <tfoot>
                   <tr className="border-t border-slate-200 bg-slate-50/60 text-sm font-semibold text-slate-800">
-                    <td className="py-2.5 pl-5 pr-2" colSpan={3} />
+                    <td className="py-2.5 pl-5 pr-2" colSpan={2} />
                     <td className="px-3 py-2.5 text-right">Total :</td>
                     <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{num(litres, 3)} L</td>
                     <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{money(total)}</td>

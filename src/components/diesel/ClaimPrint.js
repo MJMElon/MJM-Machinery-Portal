@@ -13,7 +13,7 @@ import { printHtml } from '../../lib/printFrame.js'
 //
 // Every receipt goes on the form, cash and fleet card (KPDN). Ref No. is the
 // vehicle no., or the fleet card no. for a reload. Fleet-card receipts are
-// marked "Fleet card" and are not paid back: TOTAL PAYABLE is the cash only,
+// "Fleet card" in Payment Method (KPDN subsidy), Claimable 0.00, and are not paid back: TOTAL PAYABLE is the cash only,
 // exactly what the claimant receives.
 //
 // The page margins are zero (that is what stops the browser printing its own
@@ -53,7 +53,8 @@ table { border-collapse: collapse; font-size: 11px; }
 .lines tbody tr:nth-child(even) td { background: #f6f8f7; }
 .lines .c { text-align: center; }
 .lines .r { text-align: right; font-variant-numeric: tabular-nums; }
-.lines .wrap { word-break: break-all; }
+.lines .wrap { display: block; word-break: break-all; }
+.lines .ref { display: block; color: #111827; }
 .lines .veh { color: #374151; }
 .lines .remark { display: block; color: #6b7280; }
 .sum { width: 100%; margin-top: 8px; }
@@ -102,7 +103,7 @@ export function claimFormHtml({ company, claim, lines, vehicles, cards = [], cla
     if (l.line_kind === 'reload') return `Fleet card reload${l.station ? esc(' (' + l.station + ')') : ''}`
     const what = [l.description, l.station].filter(Boolean).join(' - ')
     const card = fleet(l) && l.card_id && cById.get(l.card_id)?.card_no
-    return `${esc(what || '—')}${fleet(l) ? `<span class="remark">Paid by fleet card${card ? ' ' + esc(card) : ''} (not paid back)</span>` : ''}`
+    return `${esc(what || '—')}${fleet(l) && card ? ` · card ${esc(card)}` : ''}`
   }
 
   const rows = lines
@@ -110,13 +111,12 @@ export function claimFormHtml({ company, claim, lines, vehicles, cards = [], cla
       (l, i) => `
       <tr>
         <td class="c">${i + 1}</td>
-        <td>${esc(day(l.fill_date))}</td>
-        <td class="wrap">${esc(l.receipt_no || '—')}</td>
-        <td>${esc(ref(l))}</td>
-        <td>${describe(l)}${l.bill_to_company_id && billTo(l.bill_to_company_id) ? `<span class="remark">Bill to: ${esc(billTo(l.bill_to_company_id))}</span>` : ''}${l.remark ? `<span class="remark">Remark: ${esc(l.remark)}</span>` : ''}</td>
+        <td style="white-space:nowrap">${esc(day(l.fill_date))}</td>
+        <td><span class="wrap"><b>${esc(l.receipt_no || '—')}</b></span><span class="ref">${esc(ref(l))}</span><span class="remark">${describe(l)}</span>${l.bill_to_company_id && billTo(l.bill_to_company_id) ? `<span class="remark">Bill to: ${esc(billTo(l.bill_to_company_id))}</span>` : ''}${l.remark ? `<span class="remark">Remark: ${esc(l.remark)}</span>` : ''}</td>
         <td class="r">${l.litres != null ? Number(l.litres).toFixed(3) : '—'}</td>
-        <td class="r">${linePrice(l) || '—'}${isSubsidisedFill(l) ? '<span class="remark">subsidised</span>' : ''}</td>
-        <td class="r">${Number(l.amount || 0).toFixed(2)}${fleet(l) ? '<span class="remark">Fleet card</span>' : ''}</td>
+        <td class="r">${Number(l.amount || 0).toFixed(2)}${linePrice(l) ? `<span class="remark">${linePrice(l)} RM/L</span>` : ''}</td>
+        <td class="r">${fleet(l) ? '0.00' : Number(l.amount || 0).toFixed(2)}</td>
+        <td>${fleet(l) ? 'Fleet card' : 'Cash'}${isSubsidisedFill(l) ? '<span class="remark">KPDN subsidy</span>' : ''}</td>
       </tr>`
     )
     .join('')
@@ -158,17 +158,17 @@ export function claimFormHtml({ company, claim, lines, vehicles, cards = [], cla
   </table>
   <table class="lines">
     <colgroup>
-      <col style="width:5%" /><col style="width:11%" /><col style="width:12%" /><col style="width:16%" /><col />
-      <col style="width:8%" /><col style="width:11%" /><col style="width:12%" />
+      <col style="width:5%" /><col style="width:11%" /><col />
+      <col style="width:9%" /><col style="width:13%" /><col style="width:12%" /><col style="width:12%" />
     </colgroup>
     <thead>
       <tr>
-        <th>No.</th><th>Receipt Date</th><th>Receipt No.</th><th>Ref No.</th><th>Description</th>
-        <th>Litre</th><th>Unit Price (RM)</th><th>Amount (RM)</th>
+        <th>No.</th><th>Receipt Date</th><th>Receipt No. / Ref No. / Description</th>
+        <th>Litre</th><th>Amount (RM)</th><th>Claimable (RM)</th><th>Payment Method</th>
       </tr>
     </thead>
     <tbody>
-      ${rows || '<tr><td colspan="8" class="c">No receipt on this claim.</td></tr>'}
+      ${rows || '<tr><td colspan="7" class="c">No receipt on this claim.</td></tr>'}
     </tbody>
   </table>
   <table class="sum"><tr><td>
