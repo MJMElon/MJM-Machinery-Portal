@@ -23,6 +23,7 @@
 // SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY are provided by Supabase.
 
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { serveWithOrigins } from '../_shared/cors.ts'
 
 const env = (k: string) => (Deno.env.get(k) ?? '').trim()
 const CORS = {
@@ -61,7 +62,7 @@ ${o.note ? `<p style="margin:0 0 16px;padding:10px 12px;background:#fef2f2;borde
 </div></body></html>`
 }
 
-Deno.serve(async (req) => {
+serveWithOrigins(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
   if (req.method !== 'POST') return reply({ error: 'POST only' }, 405)
   const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false, autoRefreshToken: false } })

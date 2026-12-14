@@ -4,6 +4,7 @@
 // runs automatically on every sign-in from the Intranet (gw-login).
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { syncMasterData } from '../_shared/intranet.ts'
+import { serveWithOrigins } from '../_shared/cors.ts'
 
 const CORS = {
   // Only our own site may call this from a browser (override with the ALLOWED_ORIGIN secret)
@@ -15,7 +16,7 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, 'content-type': 'application/json' } })
 const env = (k: string) => (Deno.env.get(k) ?? '').trim()
 
-Deno.serve(async (req) => {
+serveWithOrigins(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
   if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405)
   const auth = req.headers.get('authorization') ?? ''

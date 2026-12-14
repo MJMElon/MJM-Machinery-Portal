@@ -14,10 +14,11 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { CORS, handle, officialText, type CaseInfo } from './handler.ts'
+import { serveWithOrigins } from '../_shared/cors.ts'
 
 const env = (k: string) => (Deno.env.get(k) ?? '').trim()
 
-Deno.serve(async (req) => {
+serveWithOrigins(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
   const url = env('SUPABASE_URL')
   const service = env('SUPABASE_SERVICE_ROLE_KEY')

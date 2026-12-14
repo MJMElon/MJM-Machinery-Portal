@@ -15,6 +15,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { CORS, handle, type GatewayUser } from './handler.ts'
 import { syncMasterData } from '../_shared/intranet.ts'
+import { serveWithOrigins } from '../_shared/cors.ts'
 
 const env = (k: string) => (Deno.env.get(k) ?? '').trim()
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined
@@ -46,7 +47,7 @@ function keysFor(code: string | null): string[] {
   return keys
 }
 
-Deno.serve(async (req) => {
+serveWithOrigins(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
   if (!env('GW_API_KEY')) {
     return new Response(JSON.stringify({ error: 'not_configured', detail: 'Set the GW_API_KEY secret (Supabase → Edge Functions → Secrets).' }), {

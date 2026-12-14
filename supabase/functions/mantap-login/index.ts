@@ -24,6 +24,7 @@
 //     phone and the Machinery items ticked for them.
 
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { serveWithOrigins } from '../_shared/cors.ts'
 
 const env = (k: string) => (Deno.env.get(k) ?? '').trim()
 const PORT_URL = env('PORT_SUPABASE_URL') || 'https://pxzvayptwpvuvlenmdwp.supabase.co'
@@ -52,7 +53,7 @@ async function personNo(email: string): Promise<number> {
   return -(n + 1)
 }
 
-Deno.serve(async (req) => {
+serveWithOrigins(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
   if (req.method !== 'POST') return reply({ error: 'method' }, 405)
   const body = (await req.json().catch(() => ({}))) as { token?: string; session?: boolean; company_id?: string }
