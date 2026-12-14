@@ -8,6 +8,7 @@ import { printClaim } from '../../components/diesel/ClaimPrint.js'
 import { printTopupRequest } from '../../components/diesel/TopupPrint.js'
 import {
   claimLineChecks,
+  claimLineAudit,
   deleteClaim,
   getClaim,
   getClaimLines,
@@ -45,6 +46,7 @@ import { MarkPaidModal, PaymentDocsButton } from '../../components/diesel/Paymen
 import { ClaimTimeline, claimSteps } from '../../components/diesel/ClaimTimeline.jsx'
 import { RejectModal } from '../../components/diesel/RejectModal.jsx'
 import { useNotice } from '../../components/Notice.jsx'
+import { AdminLineActions, ClaimLineAudit, EditLineModal, MatchLineModal, UnmatchModal } from '../../components/diesel/ClaimLineAdmin.jsx'
 
 // One fuel claim: title (claim no., created date, status), the receipt rows
 // and the totals. Top right: the claimant gets Print / Submit / Edit / Delete;
@@ -75,6 +77,9 @@ export default function ClaimView() {
   const [timeline, setTimeline] = useState(null) // the claim's steps with names and times (null before migration 20270120)
   const [checks, setChecks] = useState(null) // fleet card receipts → their Fuel Records fill-up (null before migration 20270123)
   const printedOnLoad = useRef(false)
+  // Super Admin on a fleet card row: { kind: 'edit' | 'match' | 'unmatch', line, initial? }
+  const [adminOn, setAdminOn] = useState(null)
+  const [audit, setAudit] = useState([])
 
   const load = useCallback(async () => {
     try {
@@ -83,6 +88,7 @@ export default function ClaimView() {
       setDocs(c.status === 'paid' || c.topup_request_id ? (await listPaymentDocs([c.id]).catch(() => ({})))[c.id] || [] : [])
       setTimeline(await claimTimeline(c.id))
       setChecks(await claimLineChecks(c.id))
+      setAudit(isSuperAdmin ? await claimLineAudit(c.id) : [])
       setClaim(c)
       setLines(ls)
       setVehicles(v)
@@ -97,7 +103,7 @@ export default function ClaimView() {
     } finally {
       setLoading(false)
     }
-  }, [id, company.id])
+  }, [id, company.id, isSuperAdmin])
 
   useEffect(() => {
     load()
@@ -382,6 +388,20 @@ export default function ClaimView() {
                         <span className="block text-slate-800">{l.payment === 'fleet_card' ? 'Fleet card' : 'Cash'}</span>
                         {!isReload(l) && <span className={`block text-xs font-medium ${l.payment === 'fleet_card' ? 'text-emerald-700' : 'text-amber-700'}`}>{l.payment === 'fleet_card' ? 'KPDN subsidy' : 'Non-subsidised'}</span>}
                         {checks && l.payment === 'fleet_card' && !isReload(l) && <FuelRecordCheck line={l} check={checks.get(l.id)} />}
+                        {/* Super Admin: correct the row / match it with Fuel Records by hand (any claim, any status) */}
+                        {isSuperAdmin && checks && l.payment === 'fleet_card' && !isReload(l) && (
+                          <AdminLineActions
+                            claim={claim}
+                            line={l}
+                            check={checks.get(l.id)}
+                            onEdit={() => setAdminOn({ kind: 'edit', line: l })}
+                            onMatch={() => setAdminOn({ kind: 'match', line: l })}
+                            onUnmatch={() => setAdminOn({ kind: 'unmatch', line: l })}
+                            onUseRecordRm={() =>
+                              setAdminOn({ kind: 'edit', line: l, initial: { amount: String(checks.get(l.id).usage_amount), reason: 'RM changed to the Fuel Records RM' } })
+                            }
+                          />
+                        )}
                       </td>
                       <td className="px-3 py-3 text-slate-600">
                         {l.bill_to_company_id && (
@@ -434,6 +454,14 @@ export default function ClaimView() {
                 </tfoot>
               </table>
             </div>
+            {isSuperAdmin && (
+              <ClaimLineAudit
+                rows={audit}
+                lineNo={(lid) => shownLines.findIndex((x) => x.id === lid) + 1 || '?'}
+                nameOf={(uid) => (uid === user.id ? user.fullName || user.email : person.get(uid) ? personLabel(person.get(uid)) : '')}
+                cardNo={(cid) => cById.get(cid)?.card_no || 'another card'}
+              />
+            )}
             {(payable === 0 || claim.resubmitted) && (
               <div className="space-y-1 px-4 py-3 text-sm text-slate-600">
                 {payable === 0 && <Badge>Nothing to pay back — fleet card only</Badge>}
@@ -477,6 +505,18 @@ export default function ClaimView() {
           }}
         />
       )}
+
+      {adminOn && (() => {
+        const done = async () => {
+          setAdminOn(null)
+          await load()
+          notify('Claim row updated', 'Kept in the change history under the claim.', 'green')
+        }
+        const close = () => setAdminOn(null)
+        if (adminOn.kind === 'edit') return <EditLineModal claim={claim} line={adminOn.line} initial={adminOn.initial} onClose={close} onDone={done} />
+        if (adminOn.kind === 'match') return <MatchLineModal line={adminOn.line} onClose={close} onDone={done} />
+        return <UnmatchModal line={adminOn.line} check={checks?.get(adminOn.line.id)} onClose={close} onDone={done} />
+      })()}
 
       {rejecting && (
         <RejectModal
