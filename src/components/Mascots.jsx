@@ -41,6 +41,15 @@ const Wheel = ({ cx, cy, r }) => (
   </g>
 )
 
+// The machines drive left to right, so their front must be on the right. A
+// drawing made facing left is mirrored; its wheels then turn the other way
+// round in the drawing, which is the right way round on screen.
+const Facing = ({ w, children }) => (
+  <g className="mascot-flip" transform={`translate(${w} 0) scale(-1 1)`}>
+    {children}
+  </g>
+)
+
 // Tracks: a rounded band with two rollers.
 const Tracks = ({ x, y, w, h = 12 }) => (
   <g>
@@ -69,6 +78,7 @@ function Excavator() {
 function Lorry() {
   return (
     <svg width="104" height="44" viewBox="0 0 104 44" fill="none">
+      <Facing w={104}>
       {/* tipper body and cab */}
       <path d="M30 12h66l-4 20H30z" fill="#64748b" />
       <rect x={30} y={30} width={66} height={4} fill="#334155" />
@@ -78,6 +88,7 @@ function Lorry() {
       <Wheel cx={18} cy={37} r={6} />
       <Wheel cx={60} cy={37} r={6} />
       <Wheel cx={76} cy={37} r={6} />
+      </Facing>
     </svg>
   )
 }
@@ -98,6 +109,7 @@ function Tractor() {
 function Bulldozer() {
   return (
     <svg width="92" height="44" viewBox="0 0 92 44" fill="none">
+      <Facing w={92}>
       <Tracks x={20} y={30} w={48} h={13} />
       <rect x={24} y={20} width={40} height={10} rx={2} fill="#ca8a04" />
       <path d="M38 20v-10h16v10z" fill="#eab308" />
@@ -106,6 +118,7 @@ function Bulldozer() {
       {/* push arms and blade */}
       <path d="M26 25H12M26 31H12" stroke="#a16207" strokeWidth="3" strokeLinecap="round" />
       <path d="M8 14q-7 10-2 28h8q-4-16 0-28z" fill="#475569" />
+      </Facing>
     </svg>
   )
 }
