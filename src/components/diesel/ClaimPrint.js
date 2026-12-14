@@ -54,8 +54,9 @@ table { border-collapse: collapse; font-size: 11px; }
 .lines .c { text-align: center; }
 .lines .r { text-align: right; font-variant-numeric: tabular-nums; }
 .lines .wrap { display: block; word-break: break-all; }
-.lines .d { display: block; }
-.lines .d i { font-style: normal; color: #6b7280; }
+.lines .dt { border-collapse: collapse; }
+.lines .dt td { padding: 0 4px 0 0; border: 0; background: none !important; vertical-align: top; }
+.lines .dt td.k { color: #6b7280; white-space: nowrap; }
 .lines .veh { color: #374151; }
 .lines .remark { display: block; color: #6b7280; }
 .sum { width: 100%; margin-top: 8px; }
@@ -98,10 +99,10 @@ export function claimFormHtml({ company, claim, lines, vehicles, cards = [], cla
 
   // Ref No.: the vehicle no., or the fleet card no. for a reload
   const ref = (l) =>
-    l.line_kind === 'reload' ? cById.get(l.card_id)?.card_no || 'Fleet card' : l.vehicle_id ? vehicleLabel(vById.get(l.vehicle_id)) : '—'
+    l.line_kind === 'reload' ? `Reload fleet card · ${cById.get(l.card_id)?.card_no || '—'}` : l.vehicle_id ? vehicleLabel(vById.get(l.vehicle_id)) : '—'
   // "Diesel - Petronas Senai": what was bought and where
   const describe = (l) => {
-    if (l.line_kind === 'reload') return `Fleet card reload${l.station ? esc(' (' + l.station + ')') : ''}`
+    if (l.line_kind === 'reload') return `Reload fleet card${l.station ? esc(' (' + l.station + ')') : ''}`
     const what = [l.description, l.station].filter(Boolean).join(' - ')
     const card = fleet(l) && l.card_id && cById.get(l.card_id)?.card_no
     return `${esc(what || '—')}${fleet(l) && card ? ` · card ${esc(card)}` : ''}`
@@ -113,7 +114,7 @@ export function claimFormHtml({ company, claim, lines, vehicles, cards = [], cla
       <tr>
         <td class="c">${i + 1}</td>
         <td style="white-space:nowrap">${esc(day(l.fill_date))}</td>
-        <td><span class="d wrap"><i>Receipt no.:</i> ${esc(l.receipt_no || '—')}</span><span class="d"><i>Ref no.:</i> ${esc(ref(l))}</span><span class="d"><i>Description:</i> ${describe(l)}</span>${l.bill_to_company_id && billTo(l.bill_to_company_id) ? `<span class="remark">Bill to: ${esc(billTo(l.bill_to_company_id))}</span>` : ''}${l.remark ? `<span class="remark">Remark: ${esc(l.remark)}</span>` : ''}</td>
+        <td><table class="dt"><tr><td class="k">Receipt no.</td><td class="k">:</td><td class="wrap">${esc(l.receipt_no || '—')}</td></tr><tr><td class="k">Ref no.</td><td class="k">:</td><td>${esc(ref(l))}</td></tr><tr><td class="k">Description</td><td class="k">:</td><td>${describe(l)}</td></tr></table>${l.bill_to_company_id && billTo(l.bill_to_company_id) ? `<span class="remark">Bill to: ${esc(billTo(l.bill_to_company_id))}</span>` : ''}${l.remark ? `<span class="remark">Remark: ${esc(l.remark)}</span>` : ''}</td>
         <td class="r">${l.litres != null ? Number(l.litres).toFixed(3) : '—'}</td>
         <td class="r">${Number(l.amount || 0).toFixed(2)}${linePrice(l) ? `<span class="remark">${linePrice(l)} RM/L</span>` : ''}</td>
         <td class="r">${fleet(l) ? '0.00' : Number(l.amount || 0).toFixed(2)}</td>

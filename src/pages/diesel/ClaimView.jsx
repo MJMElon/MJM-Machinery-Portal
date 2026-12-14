@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom'
 import PageHeader from '../../components/PageHeader.jsx'
 import { Badge, Button, Card, Modal } from '../../components/ui.jsx'
-import { IconBuilding, IconCheck, IconPencil, IconPrint, IconTrash, IconX } from '../../components/icons.jsx'
+import { IconBuilding, IconCheck, IconChevron, IconPencil, IconPrint, IconTrash, IconX } from '../../components/icons.jsx'
 import { ErrorBox, Loading, StatusBadge, inputCls } from '../../components/diesel/shared.jsx'
 import { printClaim } from '../../components/diesel/ClaimPrint.js'
 import { printTopupRequest } from '../../components/diesel/TopupPrint.js'
@@ -225,11 +225,12 @@ export default function ClaimView() {
           </Button>
         ))}
     </>
-  ) : claim.status === 'paid' && canPay ? (
-    <Button variant="secondary" disabled={busy} onClick={() => window.confirm('Undo paid? The claim goes back to Approved.') && review('approved')}>
-      Undo paid
-    </Button>
   ) : null
+  // the "more" list right of Cancel claim (Undo paid, …)
+  const moreItems = [
+    claim?.status === 'paid' && canPay && { label: 'Undo paid', run: () => window.confirm('Undo paid? The claim goes back to Approved.') && review('approved') }
+  ].filter(Boolean)
+  const moreButton = moreItems.length > 0 && <MoreMenu items={moreItems} disabled={busy} />
 
   const cancelButton = canCancel && (
     <Button variant="secondary" className="text-red-600" disabled={busy} onClick={() => setCancelling(true)}>
@@ -266,10 +267,11 @@ export default function ClaimView() {
           right={
             claim &&
             (!own ? (
-              (reviewButtons || cancelButton) && (
+              (reviewButtons || cancelButton || moreButton) && (
                 <div className="flex flex-wrap gap-2">
                   {reviewButtons}
                   {cancelButton}
+                  {moreButton}
                 </div>
               )
             ) : (
@@ -313,7 +315,7 @@ export default function ClaimView() {
                   </Button>
                 )}
                 {cancelButton}
-
+                {moreButton}
               </div>
             ))
           }
@@ -351,16 +353,17 @@ export default function ClaimView() {
                       <td className="whitespace-nowrap px-3 py-3 font-semibold tabular-nums text-slate-800">{day(l.fill_date)}</td>
                       {/* Detail: receipt no., ref no. (vehicle / fleet card of a reload) and description, each with its title */}
                       <td className="px-3 py-3 text-sm leading-relaxed text-slate-700">
-                        <span className="block break-all">
-                          <span className="text-slate-500">Receipt no.:</span> {l.receipt_no || '—'}
-                        </span>
-                        <span className="block">
-                          <span className="text-slate-500">Ref no.:</span>{' '}
-                          {isReload(l) ? `Reload · ${cById.get(l.card_id)?.card_no || 'Card'}` : l.vehicle_id ? vehicleLabel(vById.get(l.vehicle_id)) : '—'}
-                        </span>
-                        <span className="block">
-                          <span className="text-slate-500">Description:</span> {[isReload(l) ? 'Fleet card reload' : l.description, l.station].filter(Boolean).join(' · ') || '—'}
-                        </span>
+                        <div className="grid grid-cols-[auto_auto_1fr] gap-x-1.5">
+                          <span className="text-slate-500">Receipt no.</span>
+                          <span className="text-slate-500">:</span>
+                          <span className="break-all">{l.receipt_no || '—'}</span>
+                          <span className="text-slate-500">Ref no.</span>
+                          <span className="text-slate-500">:</span>
+                          <span>{isReload(l) ? `Reload fleet card · ${cById.get(l.card_id)?.card_no || 'Card'}` : l.vehicle_id ? vehicleLabel(vById.get(l.vehicle_id)) : '—'}</span>
+                          <span className="text-slate-500">Description</span>
+                          <span className="text-slate-500">:</span>
+                          <span>{[isReload(l) ? 'Reload fleet card' : l.description, l.station].filter(Boolean).join(' · ') || '—'}</span>
+                        </div>
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-slate-800">{l.litres != null ? `${num(l.litres, 3, 3)} L` : '—'}</td>
                       {/* Amount: the receipt's total, then RM per litre under it */}
@@ -376,6 +379,15 @@ export default function ClaimView() {
                       <td className="px-3 py-3">
                         <span className="block text-slate-800">{l.payment === 'fleet_card' ? 'Fleet card' : 'Cash'}</span>
                         {isSubsidisedFill(l) && <span className="block text-xs font-medium text-emerald-700">KPDN subsidy</span>}
+                      </td>
+                      <td className="px-3 py-3 text-slate-600">
+                        {l.bill_to_company_id && (
+                          <span className="mb-0.5 inline-flex max-w-full items-center gap-1 rounded-md bg-slate-800 px-1.5 py-0.5 text-[11px] font-semibold text-white">
+                            <IconBuilding width={12} height={12} className="shrink-0" />
+                            <span className="truncate">Bill to {billName(l.bill_to_company_id)}</span>
+                          </span>
+                        )}
+                        <span className="block">{l.remark || (l.bill_to_company_id || (checks && isSubsidisedFill(l)) ? '' : '—')}</span>
                         {checks && l.payment === 'fleet_card' && !isReload(l) && <FuelRecordCheck line={l} check={checks.get(l.id)} />}
                         {/* Fuel Manage admin / super admin: correct the row / match it with Fuel Records by hand (any claim, any status) */}
                         {fixer && checks && l.payment === 'fleet_card' && !isReload(l) && (
@@ -391,15 +403,6 @@ export default function ClaimView() {
                             }
                           />
                         )}
-                      </td>
-                      <td className="px-3 py-3 text-slate-600">
-                        {l.bill_to_company_id && (
-                          <span className="mb-0.5 inline-flex max-w-full items-center gap-1 rounded-md bg-slate-800 px-1.5 py-0.5 text-[11px] font-semibold text-white">
-                            <IconBuilding width={12} height={12} className="shrink-0" />
-                            <span className="truncate">Bill to {billName(l.bill_to_company_id)}</span>
-                          </span>
-                        )}
-                        <span className="block">{l.remark || (l.bill_to_company_id ? '' : '—')}</span>
                       </td>
                       <td className="py-2 pl-3 pr-5 text-center">
                         {/* one docs icon: a click opens the files (a top-up's reload row: payment slip, then receipts) */}
@@ -534,5 +537,46 @@ function FuelRecordCheck({ line, check }) {
         </span>
       )}
     </>
+  )
+}
+
+/** A small button that drops a list of less-used actions (e.g. Undo paid). */
+function MoreMenu({ items, disabled }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef(null)
+  useEffect(() => {
+    if (!open) return
+    const away = (e) => ref.current && !ref.current.contains(e.target) && setOpen(false)
+    const esc = (e) => e.key === 'Escape' && setOpen(false)
+    document.addEventListener('pointerdown', away)
+    document.addEventListener('keydown', esc)
+    return () => {
+      document.removeEventListener('pointerdown', away)
+      document.removeEventListener('keydown', esc)
+    }
+  }, [open])
+  return (
+    <div ref={ref} className="relative">
+      <Button variant="secondary" disabled={disabled} onClick={() => setOpen((o) => !o)} aria-label="More actions" aria-expanded={open} title="More">
+        More <IconChevron width={16} height={16} className={`transition-transform ${open ? '-rotate-90' : 'rotate-90'}`} />
+      </Button>
+      {open && (
+        <div className="absolute right-0 top-full z-40 mt-1 min-w-[10rem] rounded-xl border border-slate-200 bg-white p-1 shadow-xl">
+          {items.map((it) => (
+            <button
+              key={it.label}
+              type="button"
+              onClick={() => {
+                setOpen(false)
+                it.run()
+              }}
+              className="block w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 hover:bg-slate-100"
+            >
+              {it.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   )
 }
