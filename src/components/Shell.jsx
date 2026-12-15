@@ -72,6 +72,7 @@ function pageTitle(path) {
   if (path.startsWith('/diesel/cards')) return 'Fleet Card Manage'
   if (path.startsWith('/diesel/report')) return 'Reports'
   if (path.startsWith('/diesel/users')) return 'User setting'
+  if (path.startsWith('/diesel/settings')) return 'System setting'
   if (path.startsWith('/diesel')) return 'Fuel Manage'
   if (path.startsWith('/settings/users')) return 'CMMS 2 user access'
   if (path.startsWith('/settings')) return 'Settings'

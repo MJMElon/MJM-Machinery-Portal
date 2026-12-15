@@ -35,6 +35,7 @@ const FleetCardManage = lazyPage(() => import('./pages/diesel/FleetCardManage.js
 const DieselSubsidy = lazyPage(() => import('./pages/diesel/DieselSubsidy.jsx'))
 const FleetCardPage = lazyPage(() => import('./pages/diesel/FleetCardPage.jsx'))
 const DieselUsers = lazyPage(() => import('./pages/diesel/DieselUsers.jsx'))
+const DieselSettings = lazyPage(() => import('./pages/diesel/DieselSettings.jsx'))
 
 export default function App() {
   const { ready, user } = useAuth()
@@ -91,6 +92,7 @@ export default function App() {
             <Route path="all" element={<Navigate to="/diesel/claims" replace />} />
             <Route path="vehicles" element={<Navigate to="/cmms/machines" replace />} />
             <Route path="users" element={<DieselUsers />} />
+            <Route path="settings" element={<DieselSettings />} />
           </Route>
           {/* Old links (Machinery System / Maintenance Request / Incoming Photos) */}
           <Route path="/machinery" element={<Navigate to="/cmms" replace />} />

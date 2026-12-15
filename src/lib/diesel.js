@@ -607,6 +607,45 @@ export async function paymentDocUrl(path) {
 }
 
 // ---- fuel usage records (fuel issued to machines from the company tank) --------
+// ---- diesel tanks (Fuel Manage → System setting; migration 20270219) ----
+// A company's tanks, each with the locations it gives diesel to. A diesel
+// usage record says which tank it was issued from (tank_id).
+const TANKS = 'machinery_diesel_tanks'
+const TANKS_SQL = { '42P01': 'Diesel tanks are not set up yet. Run supabase/migrations/20270219120000_diesel_tanks.sql in Supabase.', PGRST205: 'Diesel tanks are not set up yet. Run supabase/migrations/20270219120000_diesel_tanks.sql in Supabase.' }
+
+/** Every tank of a company (active and not), in their order; [] before the migration. */
+export async function listTanks(companyId) {
+  const { data, error } = await supabase.from(TANKS).select('*').eq('company_id', companyId).order('sort_order').order('name')
+  if (error) {
+    if (['42P01', 'PGRST205'].includes(error.code)) return []
+    throw friendly(error)
+  }
+  return data || []
+}
+
+export async function saveTank(companyId, { id, ...fields }) {
+  const row = {
+    name: String(fields.name || '').trim(),
+    capacity_l: fields.capacity_l === '' || fields.capacity_l == null ? null : Number(fields.capacity_l),
+    location_ids: fields.location_ids || [],
+    notes: String(fields.notes || '').trim() || null,
+    is_active: fields.is_active !== false,
+    sort_order: Number(fields.sort_order) || 0
+  }
+  if (!row.name) throw new Error('Give the tank a name.')
+  const q = id ? supabase.from(TANKS).update(row).eq('id', id) : supabase.from(TANKS).insert({ company_id: companyId, ...row })
+  const { error } = await q
+  if (error) throw friendly(error, { ...TANKS_SQL, 23505: 'There is already a tank with this name.' })
+}
+
+export async function deleteTank(id) {
+  const { error } = await supabase.from(TANKS).delete().eq('id', id)
+  if (error) throw friendly(error, TANKS_SQL)
+}
+
+/** The active tanks that give diesel to a location (all active tanks when no location is given). */
+export const tanksFor = (tanks, locationId) => tanks.filter((t) => t.is_active !== false && (!locationId || (t.location_ids || []).includes(locationId)))
+
 const FUEL_RECORDS = 'machinery_fuel_records'
 const RECORDS_SQL = { '42P01': 'Database not up to date. Run the SQL migration …fuel_usage_records.sql in Supabase.', PGRST205: 'Database not up to date. Run the SQL migration …fuel_usage_records.sql in Supabase.' }
 

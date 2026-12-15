@@ -5,7 +5,7 @@ import { IconBack, IconCard, IconFuel, IconLock, IconReceipt, IconUsers } from '
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { useDieselAccess } from '../../lib/diesel.js'
 import { FROM_INTRANET, useAuth } from '../../auth/AuthContext.jsx'
-import { DieselClaimsIcon, DieselUsageIcon, FleetCardIcon, FuelRecordIcon, FuelUsersIcon } from '../../components/AppIcons.jsx'
+import { DieselClaimsIcon, DieselUsageIcon, FleetCardIcon, FuelRecordIcon, FuelSettingsIcon, FuelUsersIcon } from '../../components/AppIcons.jsx'
 import { EMBEDDED } from '../../components/Shell.jsx'
 
 // Fuel Manage: four modules. The landing page shows them as square icons;
@@ -29,7 +29,8 @@ export const DIESEL_MODULES = [
     hint: 'Monthly fuel usage by HQ vehicle and estate machine'
   },
   { to: '/diesel/cards', label: 'Fleet Card Manage', Icon: IconCard, need: (a) => a.can('cards', 'view') || a.can('topup', 'approve') || a.can('topup', 'process'), hint: 'Fleet cards, reloads, balances, top-up requests and KPDN subsidy vehicles' },
-  { to: '/diesel/users', label: 'User\nsetting', Icon: IconUsers, need: (a) => a.fuelAdmin, hint: 'Role, approvers of fuel claims and top-up requests, and fuel limit of each person' }
+  { to: '/diesel/users', label: 'User\nsetting', Icon: IconUsers, need: (a) => a.fuelAdmin, hint: 'Role, approvers of fuel claims and top-up requests, and fuel limit of each person' },
+  { to: '/diesel/settings', label: 'System\nsetting', Icon: IconFuel, need: (a) => a.fuelAdmin, hint: 'Diesel tanks and the locations each one gives diesel to' }
 ]
 
 const ART = {
@@ -37,7 +38,8 @@ const ART = {
   '/diesel/records': FuelRecordIcon,
   '/diesel/usage': DieselUsageIcon,
   '/diesel/cards': FleetCardIcon,
-  '/diesel/users': FuelUsersIcon
+  '/diesel/users': FuelUsersIcon,
+  '/diesel/settings': FuelSettingsIcon
 }
 /** A Fuel Manage module as a module window ({ key, label, Icon, path }). */
 export const fuelWindow = (m) => ({ key: m.to.replace('/', '').replace('/', '-'), label: m.label, Icon: ART[m.to] || m.Icon, path: m.to })

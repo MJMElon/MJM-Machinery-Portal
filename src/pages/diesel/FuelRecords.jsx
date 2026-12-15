@@ -4,7 +4,7 @@ import PageHeader from '../../components/PageHeader.jsx'
 import { Button, Card, Modal, Select, TextInput } from '../../components/ui.jsx'
 import { IconDownload, IconImage, IconPencil, IconPlus, IconTrash } from '../../components/icons.jsx'
 import { Empty, ErrorBox, F, Loading, MonthSelect, Stats, inputCls, monthsOf } from '../../components/diesel/shared.jsx'
-import { deleteFuelRecord, listFuelRecords, listVehicles, recordPhotos, removeRecordPhoto, saveFuelRecord, vehicleLabel } from '../../lib/diesel.js'
+import { deleteFuelRecord, listFuelRecords, listTanks, listVehicles, recordPhotos, removeRecordPhoto, saveFuelRecord, tanksFor, vehicleLabel } from '../../lib/diesel.js'
 import { PhotoGallery, PhotoStrip } from '../../components/diesel/PhotoGallery.jsx'
 import FuelRecordGrid from '../../components/diesel/FuelRecordGrid.jsx'
 import { listLocations } from '../../lib/companies.js'
@@ -20,6 +20,8 @@ export default function FuelRecords() {
   const [records, setRecords] = useState([])
   const [machines, setMachines] = useState([])
   const [locations, setLocations] = useState([])
+  const [tanks, setTanks] = useState([]) // diesel tanks (Fuel Manage → System setting)
+  const [tank, setTank] = useState('') // '' = all, 'none' = records without a tank, else a tank id
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [month, setMonth] = useState(thisMonth())
@@ -32,10 +34,11 @@ export default function FuelRecords() {
 
   const load = useCallback(async () => {
     try {
-      const [r, m, l] = await Promise.all([listFuelRecords(company.id), listVehicles(company.id), listLocations(company.id).catch(() => [])])
+      const [r, m, l, tk] = await Promise.all([listFuelRecords(company.id), listVehicles(company.id), listLocations(company.id).catch(() => []), listTanks(company.id).catch(() => [])])
       setRecords(r)
       setMachines(m)
       setLocations(l)
+      setTanks(tk)
       setError('')
     } catch (e) {
       setError(e.message || 'Could not load the records.')
@@ -52,6 +55,9 @@ export default function FuelRecords() {
   const machineById = useMemo(() => new Map(machines.map((m) => [m.id, m])), [machines])
   const locationName = useMemo(() => new Map(locations.map((l) => [l.id, l.name])), [locations])
   const hasLocations = locations.length > 0
+  const tankName = useMemo(() => new Map(tanks.map((x) => [x.id, x.name])), [tanks])
+  const hasTanks = tanks.length > 0
+  const tankOf = (r) => (tankName.has(r.tank_id) ? r.tank_id : 'none')
   const locOf = (r) => {
     const id = machineById.get(r.machine_id)?.location_id
     return locationName.has(id) ? id : 'none'
@@ -62,6 +68,7 @@ export default function FuelRecords() {
   const t = q.trim().toLowerCase()
   const rows = inMonth.filter((r) => {
     if (hasLocations && loc && locOf(r) !== loc) return false
+    if (hasTanks && tank && tankOf(r) !== tank) return false
     if (!t) return true
     const m = machineById.get(r.machine_id)
     return [m?.name, m?.reg_no, m?.machine_type, r.issued_by, r.remark].some((v) => String(v || '').toLowerCase().includes(t))
@@ -73,6 +80,15 @@ export default function FuelRecords() {
       return { id, name, count: list.length, litres: sum(list, 'litres') }
     })
     .filter((x) => x.count > 0)
+  // Litres of the month out of each tank (the location filter applied, not the search).
+  const byTank = !hasTanks
+    ? []
+    : [...tanks.map((x) => [x.id, x.name]), ['none', 'No tank']]
+        .map(([id, name]) => {
+          const list = inMonth.filter((r) => tankOf(r) === id && (!hasLocations || !loc || locOf(r) === loc))
+          return { id, name, count: list.length, litres: sum(list, 'litres') }
+        })
+        .filter((x) => x.count > 0)
 
   // The grid: every machine (location / search applied) down the left; a machine no longer active
   // only when it has fuel in the month.
@@ -111,6 +127,7 @@ export default function FuelRecords() {
         { header: 'Machine', value: (r) => vehicleLabel(machineById.get(r.machine_id)) },
         { header: 'Type', value: (r) => machineById.get(r.machine_id)?.machine_type || '' },
         ...(hasLocations ? [{ header: 'Location', value: (r) => locationName.get(machineById.get(r.machine_id)?.location_id) || '' }] : []),
+        ...(hasTanks ? [{ header: 'Tank', value: (r) => tankName.get(r.tank_id) || '' }] : []),
         { header: 'Litres', value: (r) => r.litres },
         { header: 'Issued by', value: (r) => r.issued_by || '' },
         { header: 'Remark', value: (r) => r.remark || '' }
@@ -167,6 +184,30 @@ export default function FuelRecords() {
         </Card>
       )}
 
+      {byTank.length > 0 && (
+        <Card className="p-4">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Litres by diesel tank{month ? '' : ' (all months)'}</p>
+          <div className="flex flex-wrap gap-2">
+            {byTank.map((x) => (
+              <button
+                key={x.id}
+                type="button"
+                onClick={() => {
+                  setTank(tank === x.id ? '' : x.id)
+                  setView('list')
+                }}
+                className={`rounded-xl border px-3 py-2 text-left text-sm ${tank === x.id ? 'border-brand bg-brand-light/50' : 'border-slate-200 hover:border-brand'}`}
+              >
+                <span className="block font-medium text-slate-800">{x.name}</span>
+                <span className="text-slate-500">
+                  {num(x.litres, 3, 3)} L · {x.count} record{x.count === 1 ? '' : 's'}
+                </span>
+              </button>
+            ))}
+          </div>
+        </Card>
+      )}
+
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-5 py-3">
           <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5" role="tablist" aria-label="View">
@@ -200,6 +241,19 @@ export default function FuelRecords() {
                   </option>
                 ))}
                 <option value="none">No location</option>
+              </Select>
+            </div>
+          )}
+          {hasTanks && view === 'list' && (
+            <div className="sm:w-48">
+              <Select value={tank} onChange={(e) => setTank(e.target.value)} className="h-10" aria-label="Diesel tank">
+                <option value="">All tanks</option>
+                {tanks.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.name}
+                  </option>
+                ))}
+                <option value="none">No tank</option>
               </Select>
             </div>
           )}
@@ -242,6 +296,7 @@ export default function FuelRecords() {
                   <th className="px-5 py-2.5">Date</th>
                   <th className="px-3 py-2.5">Machine</th>
                   {hasLocations && <th className="px-3 py-2.5">Location</th>}
+                  {hasTanks && <th className="px-3 py-2.5">Tank</th>}
                   <th className="px-3 py-2.5 text-right">Litres</th>
                   <th className="px-3 py-2.5">Issued by</th>
                   <th className="px-3 py-2.5">Remark</th>
@@ -259,6 +314,7 @@ export default function FuelRecords() {
                         {m?.machine_type && <span className="block text-xs text-slate-500">{m.machine_type}</span>}
                       </td>
                       {hasLocations && <td className="px-3 py-3 text-slate-700">{locationName.get(m?.location_id) || '—'}</td>}
+                      {hasTanks && <td className="px-3 py-3 text-slate-700">{tankName.get(r.tank_id) || '—'}</td>}
                       <td className="px-3 py-3 text-right font-medium tabular-nums text-slate-800">
                         <span className="inline-flex items-center justify-end gap-1.5">
                           {/* Photos from Worker CMMS (QR label, Before, After): one icon opens them all */}
@@ -299,7 +355,7 @@ export default function FuelRecords() {
               </tbody>
               <tfoot>
                 <tr className="border-t border-slate-200 bg-slate-50/80 font-semibold text-slate-800">
-                  <td className="px-5 py-2.5" colSpan={hasLocations ? 3 : 2}>
+                  <td className="px-5 py-2.5" colSpan={2 + (hasLocations ? 1 : 0) + (hasTanks ? 1 : 0)}>
                     Total
                   </td>
                   <td className="px-3 py-2.5 text-right tabular-nums">{num(sum(rows, 'litres'), 3, 3)}</td>
@@ -317,6 +373,7 @@ export default function FuelRecords() {
           record={editing}
           machines={machines}
           locations={locations}
+          tanks={tanks}
           startLocation={loc && loc !== 'none' ? loc : ''}
           onClose={() => setEditing(null)}
           onSaved={load}
@@ -329,7 +386,7 @@ export default function FuelRecords() {
 }
 
 // Add / edit one record. With locations, a Location box narrows the machine list.
-function RecordModal({ company, record, machines, locations, startLocation, onClose, onSaved, onViewPhotos }) {
+function RecordModal({ company, record, machines, locations, tanks, startLocation, onClose, onSaved, onViewPhotos }) {
   const { user } = useAuth()
   const isNew = !record.id
   const [f, setF] = useState({
@@ -337,7 +394,8 @@ function RecordModal({ company, record, machines, locations, startLocation, onCl
     machine_id: record.machine_id || '',
     litres: record.litres ?? '',
     issued_by: record.issued_by ?? (isNew ? user?.fullName || '' : ''),
-    remark: record.remark || ''
+    remark: record.remark || '',
+    tank_id: record.tank_id || ''
   })
   const [loc, setLoc] = useState(isNew ? startLocation : '')
   const [busy, setBusy] = useState(false)
@@ -350,6 +408,14 @@ function RecordModal({ company, record, machines, locations, startLocation, onCl
   )
   const machine = machines.find((m) => m.id === f.machine_id)
   const overTank = machine?.tank_capacity_l && Number(f.litres) > Number(machine.tank_capacity_l)
+  // Diesel tanks of the machine's location (all tanks when it has none), plus the record's own tank
+  const tankChoices = tanks.filter((x) => x.id === f.tank_id || tanksFor(tanks, machine?.location_id).includes(x))
+  // A new record of a machine whose location has one tank: that tank
+  useEffect(() => {
+    if (!isNew || !machine) return
+    const here = tanksFor(tanks, machine.location_id)
+    setF((x) => (here.some((t) => t.id === x.tank_id) ? x : { ...x, tank_id: here.length === 1 ? here[0].id : '' }))
+  }, [machine?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function save(e) {
     e.preventDefault()
@@ -364,7 +430,9 @@ function RecordModal({ company, record, machines, locations, startLocation, onCl
         machine_id: f.machine_id,
         litres: Number(f.litres),
         issued_by: f.issued_by.trim() || null,
-        remark: f.remark.trim() || null
+        remark: f.remark.trim() || null,
+        // only once tanks are set up (before the migration the column is not there)
+        ...(tanks.length || record.tank_id ? { tank_id: f.tank_id || null } : {})
       })
       await onSaved()
       onClose()
@@ -408,6 +476,18 @@ function RecordModal({ company, record, machines, locations, startLocation, onCl
               ))}
             </select>
           </F>
+          {tanks.length > 0 && (
+            <F label="Diesel tank" span hint={machine && tankChoices.length === 0 ? 'No tank gives diesel to this machine’s location (Fuel Manage → System setting).' : null}>
+              <select value={f.tank_id} onChange={set('tank_id')} className={inputCls}>
+                <option value="">—</option>
+                {tankChoices.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.name}
+                  </option>
+                ))}
+              </select>
+            </F>
+          )}
           <F label="Litres" span hint={overTank ? `More than the tank (${num(machine.tank_capacity_l, 0)} L). Check the figure.` : null}>
             <input type="number" inputMode="decimal" required min="0.001" step="0.001" value={f.litres} onChange={set('litres')} className={inputCls} />
           </F>

@@ -191,6 +191,19 @@ export function FuelUsersIcon({ className }) {
   )
 }
 
+// Fuel Manage → System setting: a diesel tank (a drum lying on its stand).
+export function FuelSettingsIcon({ className }) {
+  return (
+    <span className={className}>
+      <Tile id="ic-fset" label="System setting">
+        <rect x="10" y="18" width="44" height="24" rx="12" />
+        <path d="M24 18v24M40 18v24" />
+        <path d="M18 42v8M46 42v8M14 50h36" />
+      </Tile>
+    </span>
+  )
+}
+
 // Machinery Renewal: calendar with a refresh arrow.
 export function RenewalIcon({ className }) {
   return (
