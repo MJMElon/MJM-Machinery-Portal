@@ -93,10 +93,16 @@ export default function FuelRecords() {
   // The grid: every machine (location / search applied) down the left; a machine no longer active
   // only when it has fuel in the month.
   const gridMonth = month || thisMonth()
+  // The grid's records: with a tank chosen, only that tank's
+  const gridRecords = hasTanks && tank ? records.filter((r) => tankOf(r) === tank) : records
+  const chosenTank = tanks.find((x) => x.id === tank)
   const gridMachines = machines.filter((mc) => {
     if (hasLocations && loc && (locationName.has(mc.location_id) ? mc.location_id : 'none') !== loc) return false
     if (t && ![mc.name, mc.reg_no, mc.machine_type].some((v) => String(v || '').toLowerCase().includes(t))) return false
-    return mc.is_active !== false || records.some((r) => r.machine_id === mc.id && r.record_date.startsWith(gridMonth))
+    const fuelled = gridRecords.some((r) => r.machine_id === mc.id && r.record_date.startsWith(gridMonth))
+    // A tank chosen: the machines fuelled from it this month, and the active machines of the locations it serves
+    if (hasTanks && tank) return fuelled || (chosenTank && mc.is_active !== false && (chosenTank.location_ids || []).includes(mc.location_id))
+    return mc.is_active !== false || fuelled
   })
 
   const canAdd = access.can('fuel_record', 'add')
@@ -192,10 +198,7 @@ export default function FuelRecords() {
               <button
                 key={x.id}
                 type="button"
-                onClick={() => {
-                  setTank(tank === x.id ? '' : x.id)
-                  setView('list')
-                }}
+                onClick={() => setTank(tank === x.id ? '' : x.id)}
                 className={`rounded-xl border px-3 py-2 text-left text-sm ${tank === x.id ? 'border-brand bg-brand-light/50' : 'border-slate-200 hover:border-brand'}`}
               >
                 <span className="block font-medium text-slate-800">{x.name}</span>
@@ -244,7 +247,7 @@ export default function FuelRecords() {
               </Select>
             </div>
           )}
-          {hasTanks && view === 'list' && (
+          {tanks.length > 1 && (
             <div className="sm:w-48">
               <Select value={tank} onChange={(e) => setTank(e.target.value)} className="h-10" aria-label="Diesel tank">
                 <option value="">All tanks</option>
@@ -269,7 +272,7 @@ export default function FuelRecords() {
               <FuelRecordGrid
                 month={gridMonth}
                 machines={gridMachines}
-                records={records}
+                records={gridRecords}
                 onOpen={
                   canEdit
                     ? (rs) => {
