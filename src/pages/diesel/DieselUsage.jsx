@@ -20,6 +20,7 @@ import {
   listFuelLimits,
   listFuelRecords,
   listPeople,
+  listTanks,
   listClaimVehicles,
   personLabel,
   receiptUrls, receiptPdfImages,
@@ -132,6 +133,7 @@ export default function DieselUsage() {
   const [ownFills, setFills] = useState([]) // as saved; `fills` below puts each one on the right vehicle
   const [issued, setIssued] = useState([]) // fuel usage records, shaped like fills (estate tab)
   const [locations, setLocations] = useState([])
+  const [tanks, setTanks] = useState([]) // diesel tanks (Fuel Manage → System setting)
   const [prices, setPrices] = useState([]) // diesel price per litre by date, newest first
   const [pricing, setPricing] = useState(false)
   const [ownVehicles, setVehicles] = useState([])
@@ -163,10 +165,11 @@ export default function DieselUsage() {
   const [typeF, setTypeF] = useState([])
   const [machineF, setMachineF] = useState([])
   const [locF, setLocF] = useState([])
+  const [tankF, setTankF] = useState([]) // diesel tanks ticked ('none' = records without a tank)
   const [from, setFrom] = useState(`${today().slice(0, 7)}-01`)
   const [to, setTo] = useState(today())
   // The report follows the filters straight away; Search reloads the data.
-  const draft = { cardF, driverF, vehicleF, typeF, machineF, locF, coF, from, to }
+  const draft = { cardF, driverF, vehicleF, typeF, machineF, locF, tankF, coF, from, to }
   const [printing, setPrinting] = useState(false)
   const [printStep, setPrintStep] = useState('') // 'Receipts 3/12…' while a printout is prepared
   // Chart view (monthly bars per vehicle) or Table view (every receipt, grouped by fleet card); remembered in this browser
@@ -210,7 +213,7 @@ export default function DieselUsage() {
   const [stamp, setStamp] = useState(0) // +1 each time this company's data is loaded
   const load = useCallback(async () => {
     try {
-      const [v, claims, lines, cardData, p, records, locs, priceList, limitRows] = await Promise.all([
+      const [v, claims, lines, cardData, p, records, locs, priceList, limitRows, tankList] = await Promise.all([
         listClaimVehicles(company.id),
         listClaims(company.id),
         listClaimLines(company.id).catch(() => []),
@@ -219,13 +222,15 @@ export default function DieselUsage() {
         listFuelRecords(company.id).catch(() => []),
         listLocations(company.id).catch(() => []),
         listDieselPrices(company.id).catch(() => []),
-        listFuelLimits(company.id).catch(() => [])
+        listFuelLimits(company.id).catch(() => []),
+        listTanks(company.id).catch(() => [])
       ])
+      setTanks(tankList)
       setLimits(limitRows)
       setPrices(priceList)
       // RM of a record = litres x the diesel price on its date (0 while no price covers that date).
       setIssued(
-        records.map((r) => ({ id: r.id, vehicle_id: r.machine_id, fill_date: r.record_date, litres: r.litres, remark: r.remark, amount: Number(r.litres) * (dieselPriceOn(priceList, r.record_date) || 0) }))
+        records.map((r) => ({ id: r.id, vehicle_id: r.machine_id, tank_id: r.tank_id || null, fill_date: r.record_date, litres: r.litres, remark: r.remark, amount: Number(r.litres) * (dieselPriceOn(priceList, r.record_date) || 0) }))
       )
       setLocations(locs)
       setVehicles(v)
@@ -510,6 +515,8 @@ export default function DieselUsage() {
   const typeOpts = [...new Set(estateMachines.map((v) => v.machine_type || 'No type'))].sort().map((t) => ({ value: t, label: t }))
   const locOpts = [...locations.map((l) => ({ value: l.id, label: l.name })), { value: 'none', label: 'No location' }]
   const locKey = (v) => (locations.some((l) => l.id === v.location_id) ? v.location_id : 'none')
+  const tankOpts = [...tanks.map((x) => ({ value: x.id, label: x.name })), { value: 'none', label: 'No tank' }]
+  const tankKey = (f) => (tanks.some((x) => x.id === f.tank_id) ? f.tank_id : 'none')
   const machineOpts = estateMachines
     .filter((v) => (!typeF.length || typeF.includes(v.machine_type || 'No type')) && (!locF.length || locF.includes(locKey(v))))
     .map((v) => ({ value: v.id, label: vehicleLabel(v) }))
@@ -530,7 +537,8 @@ export default function DieselUsage() {
     vehicle: (label = 'Vehicle') => <MultiPick head searchable searchPlaceholder="Search vehicle…" label={label} allLabel={cardTab ? 'All vehicles' : 'All HQ vehicles'} options={vehicleOpts} value={vehicleF} onChange={setVehicleF} />,
     type: (label = 'Type') => <MultiPick head label={label} allLabel="All types" options={typeOpts} value={typeF} onChange={pickType} />,
     machine: (label = 'Machine') => <MultiPick head label={label} allLabel="All machines" options={machineOpts} value={machineF} onChange={setMachineF} />,
-    loc: (label = 'Location') => (locations.length ? <MultiPick head label={label} allLabel="All locations" options={locOpts} value={locF} onChange={pickLoc} /> : label)
+    loc: (label = 'Location') => (locations.length ? <MultiPick head label={label} allLabel="All locations" options={locOpts} value={locF} onChange={pickLoc} /> : label),
+    tank: (label = 'Diesel tank') => (tanks.length ? <MultiPick head label={label} allLabel="All tanks" options={tankOpts} value={tankF} onChange={setTankF} /> : label)
   }
 
   // A filter title in the dashboard table: on paper the plain word (a filter button is not
@@ -557,7 +565,7 @@ export default function DieselUsage() {
     (!A.driverF.length || A.driverF.includes(f.driver || 'none')) &&
     (!A.cardF.length || (f.source === 'cash' ? A.cardF.includes('cash') : A.cardF.includes(cardOf(f)?.id)))
   // HQ: receipts. Estate: fuel usage records.
-  const rows = hq ? fills.filter((f) => inRange(f.fill_date) && passHq(f)) : issued.filter((f) => inRange(f.fill_date) && (!A.machineF.length || A.machineF.includes(f.vehicle_id)))
+  const rows = hq ? fills.filter((f) => inRange(f.fill_date) && passHq(f)) : issued.filter((f) => inRange(f.fill_date) && (!A.machineF.length || A.machineF.includes(f.vehicle_id)) && (!A.tankF.length || A.tankF.includes(tankKey(f))))
   const hasVehicle = new Set(rows.map((r) => r.vehicle_id))
   // Why receipts may be missing (HQ tab): in the dates but on a vehicle not ticked HQ, or outside the dates
   const hidden =
@@ -594,6 +602,17 @@ export default function DieselUsage() {
             (!A.locF.length || A.locF.includes(locKey(v))) &&
             (!A.machineF.length || A.machineF.includes(v.id))
         )
+  // Estate: litres and RM out of each diesel tank (the machines listed, the dates and filters applied)
+  const listedIds = new Set(listed.map((v) => v.id))
+  const byTank =
+    hq || !tanks.length
+      ? []
+      : tankOpts
+          .map((o) => {
+            const list = rows.filter((f) => listedIds.has(f.vehicle_id) && tankKey(f) === o.value)
+            return { ...o, count: list.length, litres: list.reduce((n, f) => n + Number(f.litres || 0), 0), amount: list.reduce((n, f) => n + Number(f.amount || 0), 0) }
+          })
+          .filter((x) => x.count > 0)
   // Charts show the 12 months of the year the date range ends in.
   const year = Number((A.to || today()).slice(0, 4))
   // HQ, Individual driver: one row per driver, with the cars they fuelled. Everyone with a
@@ -659,7 +678,7 @@ export default function DieselUsage() {
           `Driver: ${names(A.driverF, driverOpts, 'all')} · Vehicle: ${names(A.vehicleF, vehicleOpts, 'all')}`
         ]
       : [
-          `Machine type: ${names(A.typeF, typeOpts, 'all')} · Machine: ${names(A.machineF, machineOpts, 'all')}${locations.length ? ` · Location: ${names(A.locF, locOpts, 'all')}` : ''}`,
+          `Machine type: ${names(A.typeF, typeOpts, 'all')} · Machine: ${names(A.machineF, machineOpts, 'all')}${locations.length ? ` · Location: ${names(A.locF, locOpts, 'all')}` : ''}${tanks.length ? ` · Diesel tank: ${names(A.tankF, tankOpts, 'all')}` : ''}`,
           `Diesel issued, from Estate Fuel Record · RM = litres x diesel price${prices[0] ? ` (now ${perL(prices[0].price)})` : ' (no price set)'}`
         ]
 
@@ -969,8 +988,32 @@ export default function DieselUsage() {
                 </span>
               )}
               {view !== 'table' && !hq && locations.length > 0 && <span className="ml-2">{F.loc()}</span>}
+              {!hq && tanks.length > 0 && <span className="ml-2">{F.tank()}</span>}
               {hq && !allLoading && !cardOpts.some((o) => o.value !== 'cash') && <span className="text-[11px] text-amber-700">No fleet card with a card number in {company.name}.</span>}
             </div>
+
+            {/* Estate: litres out of each diesel tank (click one to show only that tank) */}
+            {byTank.length > 0 && (
+              <div className="flex flex-wrap items-stretch gap-2 border-b border-slate-200 px-4 py-2.5">
+                <span className="self-center text-xs font-semibold uppercase tracking-wide text-slate-500">By diesel tank</span>
+                {byTank.map((x) => {
+                  const on = tankF.length === 1 && tankF[0] === x.value
+                  return (
+                    <button
+                      key={x.value}
+                      type="button"
+                      onClick={() => setTankF(on ? [] : [x.value])}
+                      className={`rounded-xl border px-3 py-1.5 text-left text-sm ${on ? 'border-brand bg-brand-light/50' : 'border-slate-200 hover:border-brand'}`}
+                    >
+                      <span className="block font-semibold text-slate-800">{x.label}</span>
+                      <span className="text-xs text-slate-500">
+                        {num(x.litres, 3, 3)} L{x.amount ? ` · ${money(x.amount)}` : ''} · {x.count} record{x.count === 1 ? '' : 's'}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
 
             {/* Fleet Card Vehicle: what the tab holds, and which companies are in it */}
             {cardTab && (
