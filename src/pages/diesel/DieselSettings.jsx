@@ -237,7 +237,7 @@ function TankForm({ tank, locations, onClose, onSave }) {
         </F>
         <label className="flex items-center gap-2 text-sm text-slate-700">
           <input type="checkbox" className="h-4 w-4" checked={f.is_active} onChange={(e) => set('is_active', e.target.checked)} />
-          In use (untick for a tank no longer used: workers no longer see it, old records keep it)
+          In use
         </label>
         <ErrorBox>{error}</ErrorBox>
         <div className="flex justify-end gap-2 pt-1">
