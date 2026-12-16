@@ -245,8 +245,8 @@ function TankForm({ tank, locations, onClose, onSave }) {
   )
 }
 
-/** Litres on the chart: whole litres. */
-const roundL = (v) => (v == null ? null : Math.round(v))
+/** Litres on the chart: whole litres, rounded up (a hair over a whole number from floating point stays that number). */
+const roundL = (v) => (v == null ? null : Math.ceil(v - 1e-6))
 
 /**
  * Tank size and tank chart (dip height → litres). Litres are worked out from
@@ -308,10 +308,10 @@ function TankChart({ f, setF }) {
           {full != null ? (
             <>
               <span className="text-slate-700">
-                Full: <b className="tabular-nums">{num(full, 0)} L</b>
+                Full: <b className="tabular-nums">{num(roundL(full), 0)} L</b>
               </span>
-              {Math.round(Number(f.capacity_l)) !== Math.round(full) && (
-                <button type="button" className="self-start text-xs font-medium text-brand hover:underline" onClick={() => setF((x) => ({ ...x, capacity_l: Math.round(full) }))}>
+              {Number(f.capacity_l) !== roundL(full) && (
+                <button type="button" className="self-start text-xs font-medium text-brand hover:underline" onClick={() => setF((x) => ({ ...x, capacity_l: roundL(full) }))}>
                   Use as the capacity
                 </button>
               )}
