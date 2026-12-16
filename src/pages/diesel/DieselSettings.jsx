@@ -192,7 +192,7 @@ function TankForm({ tank, locations, onClose, onSave }) {
     setSaving(true)
     setError('')
     try {
-      await onSave({ ...f, chart: f.chart.map(({ h, v }) => ({ h, v })) })
+      await onSave({ ...f, chart: withinTank(f.chart, f).map(({ h, v }) => ({ h, v })) })
     } catch (err) {
       setError(err.message)
       setSaving(false)
@@ -245,6 +245,16 @@ function TankForm({ tank, locations, onClose, onSave }) {
   )
 }
 
+/**
+ * The rows of a chart that are inside the tank: not higher than its diameter,
+ * and not more litres than its capacity (when one is given).
+ */
+function withinTank(chart, f) {
+  const D = Number(f.diameter_cm)
+  const cap = Number(f.capacity_l)
+  return chart.filter((r) => !(D > 0 && r.h !== '' && Number(r.h) > D) && !(cap > 0 && r.v !== '' && r.v != null && Number(r.v) > cap))
+}
+
 /** Litres on the chart: whole litres, rounded up (a hair over a whole number from floating point stays that number). */
 const roundL = (v) => (v == null ? null : Math.ceil(v - 1e-6))
 
@@ -263,7 +273,8 @@ function TankChart({ f, setF }) {
   function setSize(k, v) {
     setF((x) => {
       const n = { ...x, [k]: v }
-      return { ...n, chart: n.chart.map((r) => (r.auto ? { ...r, v: calc(r.h, n.length_cm, n.diameter_cm) ?? '' } : r)) }
+      const D = Number(n.diameter_cm)
+      return { ...n, chart: n.chart.filter((r) => !(D > 0 && r.h !== '' && Number(r.h) > D)).map((r) => (r.auto ? { ...r, v: calc(r.h, n.length_cm, n.diameter_cm) ?? '' } : r)) }
     })
   }
   const setRow = (i, patch) => setF((x) => ({ ...x, chart: x.chart.map((r, j) => (j === i ? { ...r, ...patch } : r)) }))
@@ -272,8 +283,17 @@ function TankChart({ f, setF }) {
   function addRow() {
     setF((x) => {
       const hs = x.chart.map((r) => Number(r.h)).filter(Number.isFinite)
-      const h = hs.length ? Math.max(...hs) + (Number(step) > 0 ? Number(step) : 1) : Number(step) > 0 ? Number(step) : 1
-      return { ...x, chart: [...x.chart, { h, v: calc(h) ?? '', auto: true }] }
+      const s = Number(step) > 0 ? Number(step) : 1
+      let h = Math.round(((hs.length ? Math.max(...hs) : 0) + s) * 100) / 100
+      const D = Number(x.diameter_cm)
+      // Not past the top of the tank: the last row is the full tank.
+      if (D > 0 && h > D) {
+        if (hs.length && Math.max(...hs) >= D) return x
+        h = D
+      }
+      const row = { h, v: calc(h) ?? '', auto: true }
+      if (withinTank([row], x).length === 0) return x
+      return { ...x, chart: [...x.chart, row] }
     })
   }
   function fill() {
@@ -286,7 +306,9 @@ function TankChart({ f, setF }) {
       const h = Math.round(k * s * 100) / 100
       rows.push({ h, v: calc(h), auto: true })
     }
-    setF((x) => ({ ...x, chart: rows }))
+    // Up to the top: a last row at the full height when the steps stop short of it.
+    if (rows.length < 2000 && (!rows.length || rows[rows.length - 1].h < D)) rows.push({ h: D, v: calc(D), auto: true })
+    setF((x) => ({ ...x, chart: withinTank(rows, x) }))
   }
   const recalc = () => setF((x) => ({ ...x, chart: x.chart.map((r) => ({ ...r, v: calc(r.h) ?? '', auto: true })) }))
   const sortRows = () => setF((x) => ({ ...x, chart: [...x.chart].sort((a, b) => (Number(a.h) || 0) - (Number(b.h) || 0)) }))
@@ -294,9 +316,7 @@ function TankChart({ f, setF }) {
   return (
     <div className="rounded-xl border border-slate-200 p-3">
       <p className="text-sm font-semibold text-slate-800">Tank chart</p>
-      <p className="mb-2 text-xs text-slate-500">
-        For a lying round tank: litres at each dip height, V = L · ( r² · cos⁻¹((r − h) / r) − (r − h) · √(2rh − h²) ), r = diameter ÷ 2.
-      </p>
+      <Formula />
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         <F label="Length L (cm)">
           <input className={inputCls} type="number" inputMode="decimal" min="0" step="any" value={f.length_cm} onChange={(e) => setSize('length_cm', e.target.value)} />
@@ -412,7 +432,45 @@ function TankChart({ f, setF }) {
           </table>
         </div>
       )}
+      {Number(f.capacity_l) > 0 && <p className="mt-1 text-xs text-slate-500">The chart ends at the capacity, {num(f.capacity_l, 0)} L: rows above it are left out when saved.</p>}
       {f.chart.some((r) => !r.auto) && <p className="mt-1 text-xs text-slate-500">Litres on a yellow field were typed by hand; ↺ puts back the formula's litres.</p>}
+    </div>
+  )
+}
+
+/** The tank chart formula, written out as in maths: V = L[r² cos⁻¹((r − h) ⁄ r) − (r − h)√(2rh − h²)]. */
+function Formula() {
+  return (
+    <div className="my-2 flex flex-wrap items-center justify-center gap-x-[3px] py-1 font-serif text-xl italic text-slate-800" aria-label="V = L times [ r squared times inverse cosine of (r minus h) over r, minus (r minus h) times the square root of (2 r h minus h squared) ]">
+      <span>V</span>
+      <span className="not-italic">=</span>
+      <span>L</span>
+      <span className="not-italic">[</span>
+      <span>
+        r<sup className="not-italic">2</sup>
+      </span>
+      <span className="not-italic">
+        cos<sup>−1</sup>(
+      </span>
+      <span className="inline-flex flex-col items-center px-0.5 align-middle leading-tight">
+        <span className="border-b border-slate-800 px-1">
+          r <span className="not-italic">−</span> h
+        </span>
+        <span>r</span>
+      </span>
+      <span className="not-italic">)</span>
+      <span className="not-italic">−</span>
+      <span>
+        <span className="not-italic">(</span>r <span className="not-italic">−</span> h<span className="not-italic">)</span>
+      </span>
+      <span className="inline-flex items-stretch">
+        <span className="not-italic">√</span>
+        <span className="border-t border-slate-800 px-0.5">
+          2rh <span className="not-italic">−</span> h<sup className="not-italic">2</sup>
+        </span>
+      </span>
+      <span className="not-italic">]</span>
+      <span className="ml-3 font-sans text-sm not-italic text-slate-500">r = diameter ÷ 2</span>
     </div>
   )
 }
