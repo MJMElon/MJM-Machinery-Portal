@@ -10,6 +10,7 @@ import { day } from '../../lib/format.js'
 // same file (or overlapping days) can be imported again safely.
 
 const n2 = (v) => (v == null ? '—' : Number(v).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
+const n3 = (v) => (v == null ? '—' : Number(v).toLocaleString('en-MY', { minimumFractionDigits: 3, maximumFractionDigits: 3 })) // litres
 const when = (ts) =>
   ts ? new Date(ts).toLocaleString('en-MY', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }) : ''
 
@@ -100,7 +101,7 @@ export function StatementImportModal({ company, onClose, onDone }) {
                       </td>
                       <td className="whitespace-nowrap px-2 py-1">{r.card_no || '—'}</td>
                       <td className="px-2 py-1">{r.station}</td>
-                      <td className="px-2 py-1 text-right tabular-nums">{n2(r.litres)}</td>
+                      <td className="px-2 py-1 text-right tabular-nums">{n3(r.litres)}</td>
                       <td className="px-2 py-1 text-right tabular-nums">{n2(r.amount)}</td>
                       <td className="px-2 py-1 text-red-600">{r._problem}</td>
                     </tr>

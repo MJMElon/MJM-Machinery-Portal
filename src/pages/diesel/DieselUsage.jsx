@@ -1264,6 +1264,7 @@ export default function DieselUsage() {
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 function MonthsModal({ title, rows, month, coOf, coName, first, onClose }) {
   const n2 = (v) => (v ? Number(v).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—')
+  const n3 = (v) => (v ? Number(v).toLocaleString('en-MY', { minimumFractionDigits: 3, maximumFractionDigits: 3 }) : '—') // litres
   // companies with fuel in the year: this company first, then by name
   const cos = [...new Set(rows.map(coOf))].sort((a, b) => (a === first ? 0 : 1) - (b === first ? 0 : 1) || coName(a).localeCompare(coName(b)))
   const cell = () => ({ litres: 0, amount: 0 })
@@ -1318,13 +1319,13 @@ function MonthsModal({ title, rows, month, coOf, coName, first, onClose }) {
                     <td className="px-3 py-1.5 text-slate-800">{MONTH_NAMES[i]}</td>
                     {cos.map((c) => (
                       <Fragment key={c}>
-                        <td className={`border-l border-slate-100 ${num2}`}>{n2(m.get(c).litres)}</td>
+                        <td className={`border-l border-slate-100 ${num2}`}>{n3(m.get(c).litres)}</td>
                         <td className={num2}>{n2(m.get(c).amount)}</td>
                       </Fragment>
                     ))}
                     {cos.length > 1 && (
                       <>
-                        <td className={`border-l border-slate-200 ${num2}`}>{n2(t.litres)}</td>
+                        <td className={`border-l border-slate-200 ${num2}`}>{n3(t.litres)}</td>
                         <td className={num2}>{n2(t.amount)}</td>
                       </>
                     )}
@@ -1337,13 +1338,13 @@ function MonthsModal({ title, rows, month, coOf, coName, first, onClose }) {
                 <td className="px-3 py-2 text-xs uppercase tracking-wide text-slate-600">Total</td>
                 {cos.map((c) => (
                   <Fragment key={c}>
-                    <td className={`border-l border-slate-200 ${num2}`}>{n2(colTotal(c).litres)}</td>
+                    <td className={`border-l border-slate-200 ${num2}`}>{n3(colTotal(c).litres)}</td>
                     <td className={num2}>{n2(colTotal(c).amount)}</td>
                   </Fragment>
                 ))}
                 {cos.length > 1 && (
                   <>
-                    <td className={`border-l border-slate-200 ${num2}`}>{n2(all.litres)}</td>
+                    <td className={`border-l border-slate-200 ${num2}`}>{n3(all.litres)}</td>
                     <td className={num2}>{n2(all.amount)}</td>
                   </>
                 )}
@@ -1362,6 +1363,7 @@ function DetailTable({ groups, total, hq, F }) {
   // Type (fleet card / cash, or machine type) first and narrow; every other column the same width.
   const cols = hq ? 8 : 7
   const n2 = (v) => Number(v || 0).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  const n3 = (v) => Number(v || 0).toLocaleString('en-MY', { minimumFractionDigits: 3, maximumFractionDigits: 3 }) // litres
   const even = `${(90 / (cols - 1)).toFixed(3)}%`
   const span = hq ? 5 : 4
   return (
@@ -1423,7 +1425,7 @@ function DetailTable({ groups, total, hq, F }) {
                     {r.general && <span className="ml-1.5 rounded-full bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700">general</span>}
                   </td>
                   {hq && <td className="px-3 py-2 text-slate-500">{r.claimNo || '—'}</td>}
-                  <td className="px-3 py-2 text-right tabular-nums">{n2(r.litres)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{n3(r.litres)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{n2(r.amount)}</td>
                   <td className="break-words px-3 py-2 text-slate-600">{r.remark || ''}</td>
                 </tr>
@@ -1432,7 +1434,7 @@ function DetailTable({ groups, total, hq, F }) {
                 <td colSpan={span} className="px-4 py-2 text-right text-xs uppercase tracking-wide text-slate-500">
                   Subtotal
                 </td>
-                <td className="px-3 py-2 text-right tabular-nums">{n2(l)}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{n3(l)}</td>
                 <td className="px-3 py-2 text-right tabular-nums">{n2(a)}</td>
                 <td />
               </tr>
@@ -1445,7 +1447,7 @@ function DetailTable({ groups, total, hq, F }) {
               <td colSpan={span} className="px-4 py-2.5 text-right text-xs uppercase tracking-wide text-slate-600">
                 Total · {total.n} {total.n === 1 ? 'receipt' : 'receipts'}
               </td>
-              <td className="px-3 py-2.5 text-right tabular-nums">{n2(total.litres)}</td>
+              <td className="px-3 py-2.5 text-right tabular-nums">{n3(total.litres)}</td>
               <td className="px-3 py-2.5 text-right tabular-nums">{n2(total.amount)}</td>
               <td />
             </tr>
@@ -1461,6 +1463,7 @@ function DetailTable({ groups, total, hq, F }) {
 // Columns: Receipt date, Receipt no., Litre, RM/L, Total amount, Remark.
 function VehicleTable({ groups, total }) {
   const n2 = (v) => Number(v || 0).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  const n3 = (v) => Number(v || 0).toLocaleString('en-MY', { minimumFractionDigits: 3, maximumFractionDigits: 3 }) // litres
   const perL = (r) => (r.litres > 0 ? (r.amount / r.litres).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 3 }) : '—')
   const sum = (rows, k) => rows.reduce((s, r) => s + r[k], 0)
   const head = (
@@ -1513,7 +1516,7 @@ function VehicleTable({ groups, total }) {
                   <tr key={r.id} className="border-t border-slate-100 align-top">
                     <td className="whitespace-nowrap px-4 py-2 text-slate-700">{day(r.date)}</td>
                     <td className="break-words px-3 py-2 text-slate-600">{r.receipt || '—'}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{n2(r.litres)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{n3(r.litres)}</td>
                     <td className="px-3 py-2 text-right tabular-nums text-slate-600">{perL(r)}</td>
                     <td className="px-3 py-2 text-right font-semibold tabular-nums">{n2(r.amount)}</td>
                     <td className="break-words px-3 py-2">
@@ -1528,7 +1531,7 @@ function VehicleTable({ groups, total }) {
                   <td colSpan={2} className="px-4 py-2 text-right text-xs uppercase tracking-wide text-slate-500">
                     Subtotal
                   </td>
-                  <td className="px-3 py-2 text-right tabular-nums">{n2(sum(g.rows, 'litres'))}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{n3(sum(g.rows, 'litres'))}</td>
                   <td className="px-3 py-2 text-right tabular-nums text-slate-500">{sum(g.rows, 'litres') > 0 ? perL({ litres: sum(g.rows, 'litres'), amount: sum(g.rows, 'amount') }) : '—'}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{n2(sum(g.rows, 'amount'))}</td>
                   <td />
@@ -1544,7 +1547,7 @@ function VehicleTable({ groups, total }) {
         <span className="text-xs uppercase tracking-wide text-slate-600">
           Total · {total.n} {total.n === 1 ? 'receipt' : 'receipts'}
         </span>
-        <span className="tabular-nums">{n2(total.litres)} L</span>
+        <span className="tabular-nums">{n3(total.litres)} L</span>
         <span className="tabular-nums">RM {n2(total.amount)}</span>
       </div>
       <BillToSummary rows={groups.flatMap((g) => g.rows)} />
@@ -1557,6 +1560,7 @@ function VehicleTable({ groups, total }) {
 function VehicleBillTo({ rows, title }) {
   if (!rows.some((r) => r.billTo)) return null
   const n2 = (v) => Number(v || 0).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  const n3 = (v) => Number(v || 0).toLocaleString('en-MY', { minimumFractionDigits: 3, maximumFractionDigits: 3 }) // litres
   const m = new Map()
   for (const r of rows) {
     const k = r.billTo || ''
@@ -1579,14 +1583,14 @@ function VehicleBillTo({ rows, title }) {
               <td className="px-3 py-1.5 text-right tabular-nums text-slate-500">
                 {t.n} {t.n === 1 ? 'receipt' : 'receipts'}
               </td>
-              <td className="px-3 py-1.5 text-right tabular-nums">{n2(t.litres)} L</td>
+              <td className="px-3 py-1.5 text-right tabular-nums">{n3(t.litres)} L</td>
               <td className="px-3 py-1.5 text-right font-semibold tabular-nums">RM {n2(t.amount)}</td>
             </tr>
           ))}
           <tr className="border-t-2 border-slate-300 bg-slate-50 font-bold">
             <td className="px-3 py-1.5">Vehicle total</td>
             <td className="px-3 py-1.5 text-right tabular-nums">{all.n}</td>
-            <td className="px-3 py-1.5 text-right tabular-nums">{n2(all.litres)} L</td>
+            <td className="px-3 py-1.5 text-right tabular-nums">{n3(all.litres)} L</td>
             <td className="px-3 py-1.5 text-right tabular-nums">RM {n2(all.amount)}</td>
           </tr>
         </tbody>
@@ -1621,6 +1625,7 @@ function BillToSummary({ rows }) {
   const list = billToTotals(rows)
   if (!list.length) return null
   const n2 = (v) => Number(v || 0).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  const n3 = (v) => Number(v || 0).toLocaleString('en-MY', { minimumFractionDigits: 3, maximumFractionDigits: 3 }) // litres
   const grand = list.reduce((t, c) => ({ n: t.n + c.n, litres: t.litres + c.litres, amount: t.amount + c.amount }), { n: 0, litres: 0, amount: 0 })
   return (
     <div className="overflow-hidden rounded-xl border border-slate-300">
@@ -1642,7 +1647,7 @@ function BillToSummary({ rows }) {
                 <td className="px-4 py-2 font-semibold text-slate-800">{i === 0 ? c.name : ''}</td>
                 <td className="px-3 py-2 text-slate-700">{monthName(mo.month)}</td>
                 <td className="px-3 py-2 text-right tabular-nums">{mo.n}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{n2(mo.litres)}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{n3(mo.litres)}</td>
                 <td className="px-4 py-2 text-right font-semibold tabular-nums">{n2(mo.amount)}</td>
               </tr>
             ))}
@@ -1652,7 +1657,7 @@ function BillToSummary({ rows }) {
                   {c.name} total
                 </td>
                 <td className="px-3 py-2 text-right tabular-nums">{c.n}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{n2(c.litres)}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{n3(c.litres)}</td>
                 <td className="px-4 py-2 text-right tabular-nums">{n2(c.amount)}</td>
               </tr>
             )}
@@ -1664,7 +1669,7 @@ function BillToSummary({ rows }) {
               All companies
             </td>
             <td className="px-3 py-2 text-right tabular-nums">{grand.n}</td>
-            <td className="px-3 py-2 text-right tabular-nums">{n2(grand.litres)}</td>
+            <td className="px-3 py-2 text-right tabular-nums">{n3(grand.litres)}</td>
             <td className="px-4 py-2 text-right tabular-nums">{n2(grand.amount)}</td>
           </tr>
         </tfoot>

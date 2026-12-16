@@ -37,6 +37,7 @@ export function CardMonthUsage({ company, cardId, card, title, drivers: cardDriv
   const totL = list.reduce((s, r) => s + Number(r.litres || 0), 0)
   const totRM = list.reduce((s, r) => s + Number(r.amount || 0), 0)
   const n2 = (v) => Number(v || 0).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  const n3 = (v) => Number(v || 0).toLocaleString('en-MY', { minimumFractionDigits: 3, maximumFractionDigits: 3 }) // litres
 
   // total by driver: the card's drivers first (also with nothing used), then anyone else
   const byName = new Map()
@@ -154,7 +155,7 @@ export function CardMonthUsage({ company, cardId, card, title, drivers: cardDriv
                               </span>
                             )}
                           </span>
-                          <span className="shrink-0 tabular-nums font-medium text-slate-900">{n2(d.litres)}</span>
+                          <span className="shrink-0 tabular-nums font-medium text-slate-900">{n3(d.litres)}</span>
                         </div>
                       ))
                     )}
