@@ -147,7 +147,6 @@ export default function DieselSettings() {
                   ) : (
                     <span className="text-slate-700">
                       {here.map((t) => t.name).join(' · ')}
-                      {here.length > 1 && <span className="ml-2 text-xs text-slate-500">(the worker chooses)</span>}
                     </span>
                   )}
                 </li>
