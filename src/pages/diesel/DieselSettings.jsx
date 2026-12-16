@@ -142,13 +142,7 @@ export default function DieselSettings() {
               return (
                 <li key={l.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                   <span className="font-medium text-slate-800">{l.name}</span>
-                  {here.length === 0 ? (
-                    <span className="text-amber-700">No tank</span>
-                  ) : (
-                    <span className="text-slate-700">
-                      {here.map((t) => t.name).join(' · ')}
-                    </span>
-                  )}
+                  {here.length === 0 ? <span className="text-amber-700">No tank</span> : <span className="text-slate-700">{here.map((t) => t.name).join(' · ')}</span>}
                 </li>
               )
             })}
@@ -183,11 +177,14 @@ function TankForm({ tank, locations, onClose, onSave }) {
     sort_order: tank.sort_order ?? 0,
     length_cm: tank.length_cm ?? '',
     diameter_cm: tank.diameter_cm ?? '',
-    chart: (tank.chart || []).map((r) => ({
-      h: r.h ?? '',
-      v: r.v ?? '',
-      auto: r.v == null || roundL(tankLitres(tank.length_cm, tank.diameter_cm, r.h)) === r.v
-    }))
+    chart: (tank.chart || []).map((r) => {
+      // Litres as the formula gives them (charts saved while they were rounded up count too).
+      const exact = tankLitres(tank.length_cm, tank.diameter_cm, r.h)
+      const auto = exact != null && (r.v == null || Math.round(exact) === r.v || Math.ceil(exact - 1e-6) === r.v)
+      // A row past the top or the capacity was added by hand.
+      const added = exact == null || (Number(tank.capacity_l) > 0 && Number(r.v) > Number(tank.capacity_l))
+      return { h: r.h ?? '', v: auto ? roundL(exact) : (r.v ?? ''), auto, added }
+    })
   }))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -201,7 +198,7 @@ function TankForm({ tank, locations, onClose, onSave }) {
     try {
       await onSave({
         ...f,
-        chart: withinTank(f.chart, f).map(({ h, v }) => ({ h, v }))
+        chart: f.chart.map(({ h, v }) => ({ h, v }))
       })
     } catch (err) {
       setError(err.message)
@@ -216,7 +213,7 @@ function TankForm({ tank, locations, onClose, onSave }) {
           <input className={inputCls} value={f.name} onChange={(e) => set('name', e.target.value)} autoFocus required />
         </F>
         <F label="Capacity (litres)" hint="Optional">
-          <input className={inputCls} type="number" inputMode="decimal" min="0" step="any" value={f.capacity_l} onChange={(e) => set('capacity_l', e.target.value)} />
+          <input className={inputCls} type="number" inputMode="decimal" min="0" step="any" value={f.capacity_l} onChange={(e) => setF((x) => withAutoChart({ ...x, capacity_l: e.target.value }))} />
         </F>
         <TankChart part="size" f={f} setF={setF} />
         <div>
@@ -256,41 +253,47 @@ function TankForm({ tank, locations, onClose, onSave }) {
   )
 }
 
+/** Litres on the chart: whole litres, to the nearest litre. */
+const roundL = (v) => (v == null ? null : Math.round(v))
+
 /**
- * The rows of a chart that are inside the tank: not higher than its diameter,
- * and not more litres than its capacity (when one is given).
+ * The chart worked out from the size: a row every 1 cm from the bottom to the
+ * top of the tank, and no further than its capacity (when one is given).
  */
-function withinTank(chart, f) {
+function autoChart(f) {
   const D = Number(f.diameter_cm)
   const cap = Number(f.capacity_l)
-  return chart.filter((r) => !(D > 0 && r.h !== '' && Number(r.h) > D) && !(cap > 0 && r.v !== '' && r.v != null && Number(r.v) > cap))
+  const rows = []
+  if (!(Number(f.length_cm) > 0) || !(D > 0)) return rows
+  for (let h = 1; h <= D && rows.length < 2000; h++) {
+    const v = roundL(tankLitres(f.length_cm, D, h))
+    if (cap > 0 && v > cap) break
+    rows.push({ h, v, auto: true })
+  }
+  return rows
 }
 
-/** Litres on the chart: whole litres, rounded up (a hair over a whole number from floating point stays that number). */
-const roundL = (v) => (v == null ? null : Math.ceil(v - 1e-6))
+/**
+ * A new size or capacity: when no row was typed over or added by hand, the
+ * chart is made again from the size; else only the litres of the rows not
+ * typed over are worked out again.
+ */
+function withAutoChart(n) {
+  if (n.chart.every((r) => r.auto && !r.added)) return { ...n, chart: autoChart(n) }
+  return { ...n, chart: n.chart.map((r) => (r.auto ? { ...r, v: roundL(tankLitres(n.length_cm, n.diameter_cm, r.h)) ?? '' } : r)) }
+}
 
 /**
  * Tank size and tank chart (dip height → litres). Litres are worked out from
  * the size with the lying-cylinder formula; a litre typed over by hand stays
- * as typed (marked) until "Work out again".
+ * as typed (marked yellow; ↺ puts the formula back).
  */
 function TankChart({ part, f, setF }) {
   const calc = (h, L = f.length_cm, D = f.diameter_cm) => roundL(tankLitres(L, D, h))
   const sized = Number(f.length_cm) > 0 && Number(f.diameter_cm) > 0
   const full = sized ? tankLitres(f.length_cm, f.diameter_cm, f.diameter_cm) : null
-  const [step, setStep] = useState('1')
 
-  // A new size works the litres out again on every row not typed over.
-  function setSize(k, v) {
-    setF((x) => {
-      const n = { ...x, [k]: v }
-      const D = Number(n.diameter_cm)
-      return {
-        ...n,
-        chart: n.chart.filter((r) => !(D > 0 && r.h !== '' && Number(r.h) > D)).map((r) => (r.auto ? { ...r, v: calc(r.h, n.length_cm, n.diameter_cm) ?? '' } : r))
-      }
-    })
-  }
+  const setSize = (k, v) => setF((x) => withAutoChart({ ...x, [k]: v }))
   const setRow = (i, patch) =>
     setF((x) => ({
       ...x,
@@ -302,47 +305,15 @@ function TankChart({ part, f, setF }) {
       chart: x.chart.map((r, j) => (j === i ? { ...r, h, ...(r.auto ? { v: calc(h) ?? '' } : {}) } : r))
     }))
   const remove = (i) => setF((x) => ({ ...x, chart: x.chart.filter((_, j) => j !== i) }))
+  // A row one centimetre above the highest; may go past the capacity or the top (litres then typed by hand).
   function addRow() {
     setF((x) => {
       const hs = x.chart.map((r) => Number(r.h)).filter(Number.isFinite)
-      const s = Number(step) > 0 ? Number(step) : 1
-      let h = Math.round(((hs.length ? Math.max(...hs) : 0) + s) * 100) / 100
-      const D = Number(x.diameter_cm)
-      // Not past the top of the tank: the last row is the full tank.
-      if (D > 0 && h > D) {
-        if (hs.length && Math.max(...hs) >= D) return x
-        h = D
-      }
-      const row = { h, v: calc(h) ?? '', auto: true }
-      if (withinTank([row], x).length === 0) return x
-      return { ...x, chart: [...x.chart, row] }
+      const h = Math.round(((hs.length ? Math.max(...hs) : 0) + 1) * 100) / 100
+      const v = calc(h)
+      return { ...x, chart: [...x.chart, { h, v: v ?? '', auto: v != null, added: true }] }
     })
   }
-  function fill() {
-    const s = Number(step)
-    if (!sized || !(s > 0)) return
-    if (f.chart.length && !window.confirm('Replace the rows of the chart with a row every ' + s + ' cm from the bottom to the top of the tank?')) return
-    const D = Number(f.diameter_cm)
-    const rows = []
-    for (let k = 1; k * s <= D + 1e-9 && rows.length < 2000; k++) {
-      const h = Math.round(k * s * 100) / 100
-      rows.push({ h, v: calc(h), auto: true })
-    }
-    // Up to the top: a last row at the full height when the steps stop short of it.
-    if (rows.length < 2000 && (!rows.length || rows[rows.length - 1].h < D)) rows.push({ h: D, v: calc(D), auto: true })
-    setF((x) => ({ ...x, chart: withinTank(rows, x) }))
-  }
-  const recalc = () =>
-    setF((x) => ({
-      ...x,
-      chart: x.chart.map((r) => ({ ...r, v: calc(r.h) ?? '', auto: true }))
-    }))
-  const sortRows = () =>
-    setF((x) => ({
-      ...x,
-      chart: [...x.chart].sort((a, b) => (Number(a.h) || 0) - (Number(b.h) || 0))
-    }))
-
   if (part === 'size') {
     return (
       <div>
@@ -360,7 +331,7 @@ function TankChart({ part, f, setF }) {
                   Full: <b className="tabular-nums">{num(roundL(full), 0)} L</b>
                 </span>
                 {Number(f.capacity_l) !== roundL(full) && (
-                  <button type="button" className="self-start text-xs font-medium text-brand hover:underline" onClick={() => setF((x) => ({ ...x, capacity_l: roundL(full) }))}>
+                  <button type="button" className="self-start text-xs font-medium text-brand hover:underline" onClick={() => setF((x) => withAutoChart({ ...x, capacity_l: roundL(full) }))}>
                     Use as the capacity
                   </button>
                 )}
@@ -380,7 +351,7 @@ function TankChart({ part, f, setF }) {
       <Formula />
       <div className="overflow-hidden rounded-lg border border-slate-200">
         {f.chart.length === 0 ? (
-          <p className="p-3 text-sm text-slate-500">No rows yet. Fill the chart from the tank size (length and diameter above), or add rows one by one.</p>
+          <p className="p-3 text-sm text-slate-500">No rows yet. Give the length and diameter above and the chart fills itself, a row every 1 cm up to the capacity; or add rows one by one.</p>
         ) : (
           <div className="max-h-80 overflow-y-auto">
             <table className="w-full text-sm">
@@ -453,34 +424,12 @@ function TankChart({ part, f, setF }) {
             </table>
           </div>
         )}
-        <div className="flex flex-wrap items-end gap-2 border-t border-slate-200 bg-slate-50/60 p-2">
-          <label className="block">
-            <span className="mb-1 block text-xs font-medium text-slate-600">Every (cm)</span>
-            <input className={inputCls.replace('w-full', 'w-24')} type="number" inputMode="decimal" min="0" step="any" value={step} onChange={(e) => setStep(e.target.value)} />
-          </label>
-          <Button type="button" variant="secondary" size="sm" onClick={fill} disabled={!sized || !(Number(step) > 0)}>
-            Fill bottom to top
-          </Button>
+        <div className="border-t border-slate-200 bg-slate-50/60 p-2">
           <Button type="button" variant="secondary" size="sm" onClick={addRow}>
             <IconPlus width={16} height={16} /> Add row
           </Button>
-          {f.chart.length > 0 && (
-            <>
-              <Button type="button" variant="secondary" size="sm" onClick={recalc} disabled={!sized}>
-                Work out again
-              </Button>
-              <Button type="button" variant="secondary" size="sm" onClick={sortRows}>
-                Sort by height
-              </Button>
-              <Button type="button" variant="secondary" size="sm" onClick={() => window.confirm('Remove every row of the chart?') && setF((x) => ({ ...x, chart: [] }))}>
-                Clear
-              </Button>
-            </>
-          )}
         </div>
       </div>
-      {Number(f.capacity_l) > 0 && <p className="mt-1 text-xs text-slate-500">The chart ends at the capacity, {num(f.capacity_l, 0)} L: rows above it are left out when saved.</p>}
-      {f.chart.some((r) => !r.auto) && <p className="mt-1 text-xs text-slate-500">Litres on a yellow field were typed by hand; ↺ puts back the formula's litres.</p>}
     </div>
   )
 }
