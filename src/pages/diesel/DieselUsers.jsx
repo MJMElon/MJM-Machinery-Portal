@@ -28,12 +28,20 @@ import { useAuth } from '../../auth/AuthContext.jsx'
 // Update only show while there are changes. The bar with the search, Cancel
 // and Update stays on top while scrolling. Module
 // admins are set in CMMS 2 user access, not here.
+// Fuel Manage parts of a person's rights in a company
+const FUEL_KEYS = ['claims', 'usage', 'cards', 'report', 'fuel_record', 'topup', 'fuel_role', 'fuel_off', 'fuel_limit', 'approve_for', 'topup_approve_for']
+const stripFuel = (perms) => Object.fromEntries(Object.entries(perms || {}).filter(([k]) => !FUEL_KEYS.includes(k)))
+// Given Fuel Manage access here: any Fuel right, role or limit (only "everything Off" does not count)
+const inFuel = (perms) => FUEL_KEYS.filter((k) => k !== 'fuel_off').some((k) => Array.isArray(perms?.[k]) && perms[k].length > 0)
+
 export default function DieselUsers() {
   const { company, access } = useOutletContext()
   const { isSuperAdmin, user } = useAuth()
   // A module admin cannot change their own access (another admin or a super admin does)
   const isMe = (uid) => !isSuperAdmin && uid === user?.id
-  const [people, setPeople] = useState([])
+  const [pool, setPool] = useState([]) // everyone MJM Intranet allows in this company's Fuel Manage
+  const [added, setAdded] = useState(new Set()) // added with "+ Add user" (shown before Update)
+  const [adding, setAdding] = useState(false)
   const [saved, setSaved] = useState({}) // user_id → perms in the database
   const [perms, setPerms] = useState({}) // user_id → perms on the page (with unsaved changes)
   const [loading, setLoading] = useState(true)
@@ -51,11 +59,11 @@ export default function DieselUsers() {
       if (fuelCo?.scoped) {
         // Only the people MJM Intranet opens Fuel for in THIS company (not everyone of the Intranet)
         const here = new Set(fuelCo.users || [])
-        setPeople(pp.filter((p) => here.has(p.user_id)))
+        setPool(pp.filter((p) => here.has(p.user_id)))
       } else {
         // Before the Intranet sends company lists: Fuel icon in the Intranet, or any role here, or named as an approver
         const named = new Set(rows.flatMap((r) => [...approveFor(r.perms), ...topupApproveFor(r.perms)]))
-        setPeople(pp.filter((p) => p.is_super_admin || p.intranet_fuel || Object.keys(byUser[p.user_id] || {}).length || named.has(p.user_id)))
+        setPool(pp.filter((p) => p.is_super_admin || p.intranet_fuel || Object.keys(byUser[p.user_id] || {}).length || named.has(p.user_id)))
       }
       setError('')
     } catch (e) {
@@ -69,6 +77,41 @@ export default function DieselUsers() {
     load()
   }, [load])
 
+  // The list: only the people given Fuel Manage access IN THIS COMPANY (set up here, named as an
+  // approver here, or added with "+ Add user"), not everyone the Intranet allows. "+ Add user"
+  // picks from the rest of the Intranet's list for this company.
+  const named = new Set(Object.values(perms).flatMap((pm) => [...approveFor(pm), ...topupApproveFor(pm)]))
+  const people = pool.filter((p) => added.has(p.user_id) || inFuel(perms[p.user_id]) || named.has(p.user_id))
+  const others = pool.filter((p) => !people.includes(p))
+  const addUser = (p) => {
+    setAdded((a) => new Set([...a, p.user_id]))
+    // a Normal user with the usual pages (own claims; Reports and Fleet Card Manage View)
+    if (!inFuel(perms[p.user_id])) edit(p.user_id, withFuelRole(stripFuel(perms[p.user_id]), 'user'))
+  }
+  // Remove from this company's Fuel Manage: every page Off (also what the Intranet icon gives)
+  const removeUser = (p) => {
+    setAdded((a) => new Set([...a].filter((x) => x !== p.user_id)))
+    edit(p.user_id, { ...stripFuel(perms[p.user_id]), fuel_off: ['claims', 'usage', 'cards'] })
+    // and nobody approves their claims / top-ups here any more
+    for (const [uid, cur] of Object.entries(perms)) {
+      if (uid === p.user_id) continue
+      const ca = approveFor(cur).filter((x) => x !== p.user_id)
+      const ta = topupApproveFor(cur).filter((x) => x !== p.user_id)
+      if (ca.length === approveFor(cur).length && ta.length === topupApproveFor(cur).length) continue
+      const next = { ...cur, approve_for: ca, topup_approve_for: ta }
+      // with nobody left, the approve right goes too (an empty list would mean "approves everyone")
+      if (!ca.length) {
+        delete next.approve_for
+        next.claims = (cur.claims || []).filter((x) => x !== 'approve')
+      }
+      if (!ta.length) {
+        delete next.topup_approve_for
+        next.topup = (cur.topup || []).filter((x) => x !== 'approve')
+        if (!next.topup.length) delete next.topup
+      }
+      edit(uid, next)
+    }
+  }
   const approves = (uid) => (has(perms[uid], 'claims', 'approve') ? approveFor(perms[uid]) : [])
   const approvesTopup = (uid) => (has(perms[uid], 'topup', 'approve') ? topupApproveFor(perms[uid]) : [])
   const approversOf = (uid) => people.filter((a) => a.user_id !== uid && approves(a.user_id).includes(uid))
@@ -153,6 +196,7 @@ export default function DieselUsers() {
   }
   const cancel = () => {
     setPerms(saved)
+    setAdded(new Set())
   }
 
   const t = q.trim().toLowerCase()
@@ -166,8 +210,14 @@ export default function DieselUsers() {
           EMBEDDED ? 'top-2' : 'top-[68px] sm:top-[80px]'
         }`}
       >
-        <span className="w-full sm:w-72">
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name…" className={`${inputCls} h-10`} />
+        <span className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name…" className={`${inputCls} h-10 w-full sm:w-72`} />
+          {canEdit && (
+            <Button size="sm" variant="secondary" disabled={saving || loading} onClick={() => setAdding(true)} title="Give Fuel Manage access in this company to someone the MJM Intranet allows here">
+              + Add user
+            </Button>
+          )}
+          {!loading && <span className="text-xs text-slate-500">{people.length} user{people.length === 1 ? '' : 's'} in {company.short_name || company.name}</span>}
         </span>
         {/* Cancel / Update only while there are changes; after Update they go away */}
         {canEdit && (dirty || saving) ? (
@@ -189,7 +239,7 @@ export default function DieselUsers() {
         {loading ? (
           <Loading />
         ) : shown.length === 0 ? (
-          <Empty>{t ? 'Nobody matches the search.' : 'No users yet. Users come from the MJM Intranet (User Access → Sync from MJM Intranet).'}</Empty>
+          <Empty>{t ? 'Nobody matches the search.' : canEdit ? 'Nobody has Fuel Manage access in this company yet. Press “+ Add user”.' : 'Nobody has Fuel Manage access in this company yet.'}</Empty>
         ) : (
           <div className="rounded-2xl">
             <table className="w-full table-fixed text-sm">
@@ -311,6 +361,10 @@ export default function DieselUsers() {
       {!canEdit && <p className="text-xs text-slate-500">Only super admins and Fuel Manage admins can change this.</p>}
       {paging && (
         <PagesModal
+          onRemove={() => {
+            removeUser(paging)
+            setPaging(null)
+          }}
           person={paging}
           perms={perms[paging.user_id] || {}}
           role={fuelRole(perms[paging.user_id])}
@@ -321,6 +375,21 @@ export default function DieselUsers() {
           onUpdate={async () => {
             if (dirty) await update()
             setPaging(null)
+          }}
+        />
+      )}
+      {adding && (
+        <ApproverPicker
+          title={`Add user to Fuel Manage · ${company.short_name || company.name}`}
+          hint="People the MJM Intranet allows in this company who have no Fuel Manage access here yet. Added as Normal user."
+          people={others.filter((p) => !isMe(p.user_id))}
+          added={[...added]}
+          onAdd={(uid) => addUser(pool.find((p) => p.user_id === uid))}
+          onClose={() => setAdding(false)}
+          saving={saving}
+          onUpdate={async () => {
+            if (dirty) await update()
+            setAdding(false)
           }}
         />
       )}
@@ -369,12 +438,13 @@ function ApproverChips({ approvers, canEdit, saving, tone, onAdd, onRemove, fixe
 
 // Floating list of names: Add (then "Added"); Update saves (Close keeps the
 // additions on the page until Update or Cancel there).
-function ApproverPicker({ title, people, added, onAdd, onClose, onUpdate, saving }) {
+function ApproverPicker({ title, hint, people, added, onAdd, onClose, onUpdate, saving }) {
   const [q, setQ] = useState('')
   const t = q.trim().toLowerCase()
   const list = people.filter((p) => !t || [p.full_name, p.email].some((v) => String(v || '').toLowerCase().includes(t)))
   return (
     <Modal open onClose={onClose} title={title}>
+      {hint && <p className="mb-2 text-sm text-slate-500">{hint}</p>}
       <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name…" className={`${inputCls} mb-2 h-10`} />
       <div className="max-h-[50vh] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
         {list.length === 0 && <p className="px-3 py-4 text-center text-sm text-slate-400">No match</p>}
@@ -428,7 +498,7 @@ function PageChips({ person, canEdit, saving, onEdit }) {
 
 // Pop-up: each page with its levels (Off / View / …). The changes stay on the
 // page until Update (here or on the page's bar).
-function PagesModal({ person, perms, role, topupApprover, onSet, onClose, onUpdate, saving }) {
+function PagesModal({ person, perms, role, topupApprover, onSet, onClose, onUpdate, onRemove, saving }) {
   // Fleet Card Manage is needed by Procurement and top-up approvers: no Off for them
   const locked = (pg, k) => pg.key === 'cards' && k === 'off' && (role === 'procurement' || topupApprover)
   return (
@@ -459,7 +529,16 @@ function PagesModal({ person, perms, role, topupApprover, onSet, onClose, onUpda
           )
         })}
       </div>
-      <div className="mt-4 flex justify-end gap-2">
+      <div className="mt-4 flex flex-wrap justify-end gap-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          className="mr-auto text-red-600"
+          onClick={() => window.confirm(`Remove ${userLabel(person)} from Fuel Manage of this company? Every page goes Off and they leave this list (press Update to save).`) && onRemove()}
+          disabled={saving}
+        >
+          Remove from this company
+        </Button>
         <Button variant="secondary" size="sm" onClick={onClose} disabled={saving}>
           Close
         </Button>

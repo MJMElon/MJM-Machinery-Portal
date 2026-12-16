@@ -111,17 +111,25 @@ serveWithOrigins(async (req) => {
   const from = env('MAIL_FROM')
   if (!apiKey || !from) return reply({ sent: 0, skipped: 'email not set up (RESEND_API_KEY / MAIL_FROM)' })
 
-  const [{ data: company }, { data: lines }, { data: permRows }, { data: people }] = await Promise.all([
+  const [{ data: company }, { data: lines }, { data: permRows }, { data: people }, { data: scope }, { data: members }] = await Promise.all([
     db.from('machinery_companies').select('code, name, short_name').eq('id', claim.company_id).maybeSingle(),
     db.from('machinery_diesel_claim_lines').select('litres, amount, payment, line_kind').eq('claim_id', claimId),
     db.from('machinery_user_perms').select('user_id, perms').eq('company_id', claim.company_id),
     db.from('machinery_portal_admins').select('user_id, email, full_name'),
+    db.from('machinery_company_scope').select('module').eq('module', 'fuel'),
+    db.from('machinery_user_companies').select('user_id').eq('company_id', claim.company_id).eq('module', 'fuel'),
   ])
   const person = new Map((people as Person[] ?? []).map((p) => [p.user_id, p]))
   const nameOf = (id: string | null) => (id && (person.get(id)?.full_name || person.get(id)?.email)) || 'Someone'
   const emailOf = (id: string) => person.get(id)?.email || null
   const has = (p: Perms, a: string) => Array.isArray(p?.claims) && p.claims.includes(a)
-  const perms = (permRows ?? []) as { user_id: string; perms: Perms }[]
+  // Approvers / accountants: only people MJM Intranet gives Fuel in THIS company.
+  // A right left over in a company the Intranet does not give them does nothing in the app, so it
+  // sends no email either (an accountant of company 1 gets nothing about company 2's claims).
+  const scoped = (scope ?? []).length > 0
+  const here = new Set(((members ?? []) as { user_id: string }[]).map((m) => m.user_id))
+  const inCompany = (id: string) => !scoped || here.has(id)
+  const perms = ((permRows ?? []) as { user_id: string; perms: Perms }[]).filter((r) => inCompany(r.user_id))
 
   // Totals of the claim
   const ls = (lines ?? []) as { litres: number | null; amount: number | null; payment: string; line_kind: string | null }[]
