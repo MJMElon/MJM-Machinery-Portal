@@ -632,15 +632,47 @@ export async function saveTank(companyId, { id, ...fields }) {
     is_active: fields.is_active !== false,
     sort_order: Number(fields.sort_order) || 0
   }
+  // Size and tank chart (migration 20270220): only sent when the form has them.
+  if ('chart' in fields) {
+    const n = (v) => (v === '' || v == null || !(Number(v) > 0) ? null : Number(v))
+    row.length_cm = n(fields.length_cm)
+    row.diameter_cm = n(fields.diameter_cm)
+    row.chart = (fields.chart || [])
+      .filter((r) => r.h !== '' && r.h != null && Number.isFinite(Number(r.h)))
+      .map((r) => ({ h: Number(r.h), v: r.v === '' || r.v == null || !Number.isFinite(Number(r.v)) ? null : Number(r.v) }))
+      .sort((a, b) => a.h - b.h)
+    const seen = new Set()
+    for (const r of row.chart) {
+      if (seen.has(r.h)) throw new Error(`The tank chart has the height ${r.h} cm twice.`)
+      seen.add(r.h)
+    }
+  }
   if (!row.name) throw new Error('Give the tank a name.')
   const q = id ? supabase.from(TANKS).update(row).eq('id', id) : supabase.from(TANKS).insert({ company_id: companyId, ...row })
   const { error } = await q
-  if (error) throw friendly(error, { ...TANKS_SQL, 23505: 'There is already a tank with this name.' })
+  if (error) {
+    if (/length_cm|diameter_cm|chart/.test(error.message || '') && ['PGRST204', '42703'].includes(error.code)) throw new Error('The tank chart is not set up yet. Run supabase/migrations/20270220120000_diesel_tank_chart.sql in Supabase.')
+    throw friendly(error, { ...TANKS_SQL, 23505: 'There is already a tank with this name.' })
+  }
 }
 
 export async function deleteTank(id) {
   const { error } = await supabase.from(TANKS).delete().eq('id', id)
   if (error) throw friendly(error, TANKS_SQL)
+}
+
+/**
+ * Litres in a lying cylinder tank (length and diameter in cm) with diesel
+ * `h` cm deep:  V = L · ( r² · acos((r − h) / r) − (r − h) · √(2rh − h²) ),
+ * cm³ → litres. Null when a size is missing or h is not 0 … diameter.
+ */
+export function tankLitres(lengthCm, diameterCm, h) {
+  const L = Number(lengthCm)
+  const r = Number(diameterCm) / 2
+  h = Number(h)
+  if (!(L > 0) || !(r > 0) || !Number.isFinite(h) || h < 0 || h > 2 * r) return null
+  const cm3 = L * (r * r * Math.acos((r - h) / r) - (r - h) * Math.sqrt(Math.max(0, 2 * r * h - h * h)))
+  return cm3 / 1000
 }
 
 /** The active tanks that give diesel to a location (all active tanks when no location is given). */

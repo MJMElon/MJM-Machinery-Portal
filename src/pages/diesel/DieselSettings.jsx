@@ -4,7 +4,7 @@ import PageHeader from '../../components/PageHeader.jsx'
 import { Badge, Button, Card, Modal } from '../../components/ui.jsx'
 import { IconPencil, IconPlus, IconTrash } from '../../components/icons.jsx'
 import { Empty, ErrorBox, F, Loading, inputCls } from '../../components/diesel/shared.jsx'
-import { deleteTank, listTanks, saveTank, tanksFor } from '../../lib/diesel.js'
+import { deleteTank, listTanks, saveTank, tankLitres, tanksFor } from '../../lib/diesel.js'
 import { listLocations } from '../../lib/companies.js'
 import { num } from '../../lib/format.js'
 
@@ -79,6 +79,7 @@ export default function DieselSettings() {
               <tr className="border-b border-slate-200 bg-slate-50/80 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                 <th className="px-4 py-2.5">Tank</th>
                 <th className="px-3 py-2.5 text-right">Capacity</th>
+                <th className="px-3 py-2.5">Tank chart</th>
                 <th className="px-3 py-2.5">Gives diesel to</th>
                 <th className="px-3 py-2.5">Status</th>
                 <th className="px-3 py-2.5" />
@@ -92,6 +93,10 @@ export default function DieselSettings() {
                     {t.notes && <p className="text-xs text-slate-500">{t.notes}</p>}
                   </td>
                   <td className="px-3 py-3 text-right tabular-nums">{t.capacity_l ? `${num(t.capacity_l, 0)} L` : '—'}</td>
+                  <td className="px-3 py-3 text-slate-700">
+                    {(t.chart || []).length ? `${t.chart.length} rows` : <span className="text-slate-500">—</span>}
+                    {t.length_cm && t.diameter_cm ? <p className="text-xs text-slate-500">L {num(t.length_cm, 0)} × Ø {num(t.diameter_cm, 0)} cm</p> : null}
+                  </td>
                   <td className="px-3 py-3">
                     {(t.location_ids || []).length ? (
                       <div className="flex flex-wrap gap-1">
@@ -172,7 +177,10 @@ function TankForm({ tank, locations, onClose, onSave }) {
     location_ids: tank.location_ids || [],
     notes: tank.notes || '',
     is_active: tank.is_active !== false,
-    sort_order: tank.sort_order ?? 0
+    sort_order: tank.sort_order ?? 0,
+    length_cm: tank.length_cm ?? '',
+    diameter_cm: tank.diameter_cm ?? '',
+    chart: (tank.chart || []).map((r) => ({ h: r.h ?? '', v: r.v ?? '', auto: r.v == null || roundL(tankLitres(tank.length_cm, tank.diameter_cm, r.h)) === r.v }))
   }))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -184,7 +192,7 @@ function TankForm({ tank, locations, onClose, onSave }) {
     setSaving(true)
     setError('')
     try {
-      await onSave(f)
+      await onSave({ ...f, chart: f.chart.map(({ h, v }) => ({ h, v })) })
     } catch (err) {
       setError(err.message)
       setSaving(false)
@@ -192,7 +200,7 @@ function TankForm({ tank, locations, onClose, onSave }) {
   }
 
   return (
-    <Modal open onClose={onClose} title={tank.id ? `Edit tank · ${tank.name}` : 'Add diesel tank'}>
+    <Modal open onClose={onClose} wide title={tank.id ? `Edit tank · ${tank.name}` : 'Add diesel tank'}>
       <form onSubmit={submit} className="space-y-3">
         <F label="Tank name *" hint="As the workers know it, e.g. Suai Tank 1">
           <input className={inputCls} value={f.name} onChange={(e) => set('name', e.target.value)} autoFocus required />
@@ -215,6 +223,7 @@ function TankForm({ tank, locations, onClose, onSave }) {
             </div>
           )}
         </div>
+        <TankChart f={f} setF={setF} />
         <F label="Notes">
           <input className={inputCls} value={f.notes} onChange={(e) => set('notes', e.target.value)} />
         </F>
@@ -233,5 +242,177 @@ function TankForm({ tank, locations, onClose, onSave }) {
         </div>
       </form>
     </Modal>
+  )
+}
+
+/** Litres on the chart: whole litres. */
+const roundL = (v) => (v == null ? null : Math.round(v))
+
+/**
+ * Tank size and tank chart (dip height → litres). Litres are worked out from
+ * the size with the lying-cylinder formula; a litre typed over by hand stays
+ * as typed (marked) until "Work out again".
+ */
+function TankChart({ f, setF }) {
+  const calc = (h, L = f.length_cm, D = f.diameter_cm) => roundL(tankLitres(L, D, h))
+  const sized = Number(f.length_cm) > 0 && Number(f.diameter_cm) > 0
+  const full = sized ? tankLitres(f.length_cm, f.diameter_cm, f.diameter_cm) : null
+  const [step, setStep] = useState('1')
+
+  // A new size works the litres out again on every row not typed over.
+  function setSize(k, v) {
+    setF((x) => {
+      const n = { ...x, [k]: v }
+      return { ...n, chart: n.chart.map((r) => (r.auto ? { ...r, v: calc(r.h, n.length_cm, n.diameter_cm) ?? '' } : r)) }
+    })
+  }
+  const setRow = (i, patch) => setF((x) => ({ ...x, chart: x.chart.map((r, j) => (j === i ? { ...r, ...patch } : r)) }))
+  const setHeight = (i, h) => setF((x) => ({ ...x, chart: x.chart.map((r, j) => (j === i ? { ...r, h, ...(r.auto ? { v: calc(h) ?? '' } : {}) } : r)) }))
+  const remove = (i) => setF((x) => ({ ...x, chart: x.chart.filter((_, j) => j !== i) }))
+  function addRow() {
+    setF((x) => {
+      const hs = x.chart.map((r) => Number(r.h)).filter(Number.isFinite)
+      const h = hs.length ? Math.max(...hs) + (Number(step) > 0 ? Number(step) : 1) : Number(step) > 0 ? Number(step) : 1
+      return { ...x, chart: [...x.chart, { h, v: calc(h) ?? '', auto: true }] }
+    })
+  }
+  function fill() {
+    const s = Number(step)
+    if (!sized || !(s > 0)) return
+    if (f.chart.length && !window.confirm('Replace the rows of the chart with a row every ' + s + ' cm from the bottom to the top of the tank?')) return
+    const D = Number(f.diameter_cm)
+    const rows = []
+    for (let k = 1; k * s <= D + 1e-9 && rows.length < 2000; k++) {
+      const h = Math.round(k * s * 100) / 100
+      rows.push({ h, v: calc(h), auto: true })
+    }
+    setF((x) => ({ ...x, chart: rows }))
+  }
+  const recalc = () => setF((x) => ({ ...x, chart: x.chart.map((r) => ({ ...r, v: calc(r.h) ?? '', auto: true })) }))
+  const sortRows = () => setF((x) => ({ ...x, chart: [...x.chart].sort((a, b) => (Number(a.h) || 0) - (Number(b.h) || 0)) }))
+
+  return (
+    <div className="rounded-xl border border-slate-200 p-3">
+      <p className="text-sm font-semibold text-slate-800">Tank chart</p>
+      <p className="mb-2 text-xs text-slate-500">
+        For a lying round tank: litres at each dip height, V = L · ( r² · cos⁻¹((r − h) / r) − (r − h) · √(2rh − h²) ), r = diameter ÷ 2.
+      </p>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        <F label="Length L (cm)">
+          <input className={inputCls} type="number" inputMode="decimal" min="0" step="any" value={f.length_cm} onChange={(e) => setSize('length_cm', e.target.value)} />
+        </F>
+        <F label="Diameter (cm)">
+          <input className={inputCls} type="number" inputMode="decimal" min="0" step="any" value={f.diameter_cm} onChange={(e) => setSize('diameter_cm', e.target.value)} />
+        </F>
+        <div className="col-span-2 flex flex-col justify-end text-sm sm:col-span-1">
+          {full != null ? (
+            <>
+              <span className="text-slate-700">
+                Full: <b className="tabular-nums">{num(full, 0)} L</b>
+              </span>
+              {Math.round(Number(f.capacity_l)) !== Math.round(full) && (
+                <button type="button" className="self-start text-xs font-medium text-brand hover:underline" onClick={() => setF((x) => ({ ...x, capacity_l: Math.round(full) }))}>
+                  Use as the capacity
+                </button>
+              )}
+            </>
+          ) : (
+            <span className="text-xs text-slate-500">Give the length and diameter to work out the litres.</span>
+          )}
+        </div>
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-end gap-2">
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-slate-600">Every (cm)</span>
+          <input className={inputCls.replace('w-full', 'w-24')} type="number" inputMode="decimal" min="0" step="any" value={step} onChange={(e) => setStep(e.target.value)} />
+        </label>
+        <Button type="button" variant="secondary" size="sm" onClick={fill} disabled={!sized || !(Number(step) > 0)}>
+          Fill bottom to top
+        </Button>
+        <Button type="button" variant="secondary" size="sm" onClick={addRow}>
+          <IconPlus width={16} height={16} /> Add row
+        </Button>
+        {f.chart.length > 0 && (
+          <>
+            <Button type="button" variant="secondary" size="sm" onClick={recalc} disabled={!sized}>
+              Work out again
+            </Button>
+            <Button type="button" variant="secondary" size="sm" onClick={sortRows}>
+              Sort by height
+            </Button>
+            <Button type="button" variant="secondary" size="sm" onClick={() => window.confirm('Remove every row of the chart?') && setF((x) => ({ ...x, chart: [] }))}>
+              Clear
+            </Button>
+          </>
+        )}
+      </div>
+
+      {f.chart.length === 0 ? (
+        <p className="mt-3 text-sm text-slate-500">No rows yet. Fill the chart from the tank size, or add rows one by one.</p>
+      ) : (
+        <div className="mt-3 max-h-80 overflow-y-auto rounded-lg border border-slate-200">
+          <table className="w-full text-sm">
+            <thead className="sticky top-0 bg-slate-50 text-xs font-semibold text-slate-600">
+              <tr>
+                <th className="w-12 px-2 py-2 text-center">#</th>
+                <th className="px-2 py-2 text-center">Height (cm)</th>
+                <th className="px-2 py-2 text-center">Volume (litre)</th>
+                <th className="w-12 px-2 py-2" />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {f.chart.map((r, i) => {
+                const formula = calc(r.h)
+                const over = sized && r.h !== '' && Number(r.h) > Number(f.diameter_cm)
+                return (
+                  <tr key={i}>
+                    <td className="px-2 py-1 text-center tabular-nums text-slate-500">{i + 1}</td>
+                    <td className="px-2 py-1">
+                      <input
+                        className={inputCls + ' h-9 text-center tabular-nums' + (over ? ' border-amber-500' : '')}
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        step="any"
+                        value={r.h}
+                        onChange={(e) => setHeight(i, e.target.value)}
+                        aria-label={`Height of row ${i + 1}`}
+                        title={over ? 'Higher than the tank' : undefined}
+                      />
+                    </td>
+                    <td className="px-2 py-1">
+                      <div className="flex items-center gap-1">
+                        <input
+                          className={inputCls + ' h-9 text-center tabular-nums' + (r.auto ? '' : ' !bg-amber-50')}
+                          type="number"
+                          inputMode="decimal"
+                          min="0"
+                          step="any"
+                          value={r.v}
+                          onChange={(e) => setRow(i, { v: e.target.value, auto: false })}
+                          aria-label={`Volume of row ${i + 1}`}
+                        />
+                        {!r.auto && formula != null && (
+                          <button type="button" className="shrink-0 rounded px-1 text-xs text-brand hover:underline" title={`By the formula: ${formula} L`} onClick={() => setRow(i, { v: formula, auto: true })}>
+                            ↺ {formula}
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-2 py-1 text-center">
+                      <button type="button" className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600" onClick={() => remove(i)} aria-label={`Remove row ${i + 1}`}>
+                        <IconTrash width={16} height={16} />
+                      </button>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {f.chart.some((r) => !r.auto) && <p className="mt-1 text-xs text-slate-500">Litres on a yellow field were typed by hand; ↺ puts back the formula's litres.</p>}
+    </div>
   )
 }
