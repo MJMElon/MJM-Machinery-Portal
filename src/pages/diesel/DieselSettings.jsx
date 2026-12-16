@@ -111,7 +111,7 @@ export default function DieselSettings() {
                         ))}
                       </div>
                     ) : (
-                      <span className="text-amber-700">No location yet</span>
+                      <Badge color="blue">Whole company</Badge>
                     )}
                   </td>
                   <td className="px-3 py-3">{t.is_active === false ? <Badge>Not in use</Badge> : <Badge color="green">In use</Badge>}</td>
@@ -218,8 +218,9 @@ function TankForm({ tank, locations, onClose, onSave }) {
         <TankChart part="size" f={f} setF={setF} />
         <div>
           <p className="mb-1 text-sm font-medium text-slate-700">Gives diesel to</p>
+          {locations.length > 0 && <p className="mb-1 text-xs text-slate-500">None ticked: the whole company.</p>}
           {locations.length === 0 ? (
-            <p className="text-sm text-slate-500">This company has no location yet.</p>
+            <p className="text-sm text-slate-500">This company has no location: the tank gives diesel to the whole company.</p>
           ) : (
             <div className="grid gap-1.5 sm:grid-cols-2">
               {locations.map((l) => (

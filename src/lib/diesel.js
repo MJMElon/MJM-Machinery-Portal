@@ -675,8 +675,13 @@ export function tankLitres(lengthCm, diameterCm, h) {
   return cm3 / 1000
 }
 
-/** The active tanks that give diesel to a location (all active tanks when no location is given). */
-export const tanksFor = (tanks, locationId) => tanks.filter((t) => t.is_active !== false && (!locationId || (t.location_ids || []).includes(locationId)))
+/**
+ * The active tanks that give diesel to a location (all active tanks when no
+ * location is given). A tank with no location ticked gives diesel to the
+ * whole company (companies with no locations).
+ */
+export const tanksFor = (tanks, locationId) =>
+  tanks.filter((t) => t.is_active !== false && (!locationId || !(t.location_ids || []).length || t.location_ids.includes(locationId)))
 
 const FUEL_RECORDS = 'machinery_fuel_records'
 const RECORDS_SQL = { '42P01': 'Database not up to date. Run the SQL migration …fuel_usage_records.sql in Supabase.', PGRST205: 'Database not up to date. Run the SQL migration …fuel_usage_records.sql in Supabase.' }
