@@ -64,6 +64,7 @@ export function Shell() {
 // Centre title of the top bar for each page ('' = main page).
 function pageTitle(path) {
   if (path === '/') return ''
+  if (path.startsWith('/cmms/records')) return 'Machinery Record'
   if (path.startsWith('/cmms')) return 'Machinery Manage'
   if (path.startsWith('/diesel/claims/review')) return 'All Claims Manage'
   if (path.startsWith('/diesel/claims')) return 'Fuel Claims'

@@ -34,7 +34,8 @@ export const MODULES = [
         hint: 'Cases from the mobile app and WhatsApp: pending / solved, supplier, notes. Add = send requests from the mobile app'
       },
       { key: 'machines', label: 'Machinery Profile', actions: ['view', 'add', 'edit', 'delete'], special: [] },
-      { key: 'suppliers', label: 'Supplier Workshop List', actions: ['view', 'add', 'edit', 'delete'], special: [] }
+      { key: 'suppliers', label: 'Supplier Workshop List', actions: ['view', 'add', 'edit', 'delete'], special: [] },
+      { key: 'records', label: 'Machinery Record', actions: ['view'], special: [], hint: 'Meter readings (SMU) and diesel tank dipping' }
     ]
   },
   {
@@ -63,7 +64,7 @@ export const ROLE_MODEL = [
   {
     key: 'machinery',
     label: 'Machinery Manage',
-    sections: ['work', 'machines', 'suppliers'],
+    sections: ['work', 'machines', 'suppliers', 'records'],
     pages: [
       {
         section: 'work',
@@ -91,6 +92,11 @@ export const ROLE_MODEL = [
           { key: 'view', label: 'View page', actions: ['view'] },
           { key: 'manage', label: 'Add / edit / delete suppliers', actions: ['add', 'edit', 'delete'] }
         ]
+      },
+      {
+        section: 'records',
+        label: 'Machinery Record',
+        options: [{ key: 'view', label: 'View meter readings and dipping records', actions: ['view'] }]
       }
     ]
   },

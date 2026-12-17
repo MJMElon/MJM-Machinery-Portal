@@ -164,6 +164,20 @@ export function SupplierIcon({ className }) {
   )
 }
 
+// Machinery Record: a gauge (meter reading) over record lines.
+export function MachineRecordIcon({ className }) {
+  return (
+    <span className={className}>
+      <Tile id="ic-mrec" from="#0284c7" to="#0369a1" label="Machinery Record">
+        <path d="M14 38a18 18 0 0 1 36 0" />
+        <path d="M32 38l9-10" />
+        <circle cx="32" cy="38" r="2.5" />
+        <path d="M16 46h32M22 52h20" />
+      </Tile>
+    </span>
+  )
+}
+
 // MachTrek: route pin and track.
 export function MachTrekIcon({ className }) {
   return (
