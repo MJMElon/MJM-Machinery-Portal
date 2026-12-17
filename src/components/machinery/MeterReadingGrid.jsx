@@ -15,7 +15,7 @@ const START_NOTE = {
   month: 'No reading on or before the 1st: the first reading of the month'
 }
 
-export default function MeterReadingGrid({ month, machines, readingsOf }) {
+export default function MeterReadingGrid({ month, machines, readingsOf, onOpen }) {
   const [y, m] = month.split('-').map(Number)
   const days = new Date(y, m, 0).getDate()
   const dateOf = (d) => `${month}-${String(d).padStart(2, '0')}`
@@ -66,8 +66,14 @@ export default function MeterReadingGrid({ month, machines, readingsOf }) {
               </td>
               {Array.from({ length: days }, (_, i) => i + 1).map((d) => {
                 const r = mm.days.get(d)
+                const open = onOpen ? () => onOpen(mc, dateOf(d)) : undefined
                 return (
-                  <td key={d} title={r ? says(r) : undefined} className={`overflow-hidden border border-slate-300 px-0 py-1 text-center text-[10px] font-semibold tabular-nums tracking-tighter text-slate-900 ${r ? 'bg-emerald-50' : ''}`}>
+                  <td
+                    key={d}
+                    onClick={open}
+                    title={r ? says(r) : undefined}
+                    className={`overflow-hidden border border-slate-300 px-0 py-1 text-center text-[10px] font-semibold tabular-nums tracking-tighter text-slate-900 ${r ? 'bg-emerald-50' : ''} ${open ? (r ? 'cursor-pointer hover:bg-emerald-100' : 'cursor-pointer hover:bg-sky-50') : ''}`}
+                  >
                     {r ? r1(r.reading) : ''}
                   </td>
                 )

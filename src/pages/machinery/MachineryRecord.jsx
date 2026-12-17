@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import PageHeader from '../../components/PageHeader.jsx'
-import { Card, Select } from '../../components/ui.jsx'
+import { Button, Card, Select } from '../../components/ui.jsx'
+import { IconPlus } from '../../components/icons.jsx'
+import { DipRecordForm, MeterReadingForm } from '../../components/machinery/RecordForms.jsx'
 import { Empty, ErrorBox, Loading, MonthSelect, Stats, monthsOf } from '../../components/diesel/shared.jsx'
 import MeterReadingGrid from '../../components/machinery/MeterReadingGrid.jsx'
 import DipYearGrid from '../../components/machinery/DipYearGrid.jsx'
 import { listTanks, listVehicles, vehicleLabel } from '../../lib/diesel.js'
 import { listLocations } from '../../lib/companies.js'
-import { listDipRecords, listMeterReadings, meterMonth } from '../../lib/machineryRecords.js'
+import { deleteDipRecord, deleteMeterReading, listDipRecords, listMeterReadings, meterMonth, saveDipRecord, saveMeterReading } from '../../lib/machineryRecords.js'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { usePerms } from '../../lib/perms.js'
-import { num, thisMonth } from '../../lib/format.js'
+import { num, thisMonth, today } from '../../lib/format.js'
 
 const TABS = [
   ['meter', 'Meter Reading'],
@@ -37,6 +39,8 @@ export default function MachineryRecord() {
   const [machineId, setMachineId] = useState('')
   const [year, setYear] = useState(thisMonth().slice(0, 4))
   const [tankId, setTankId] = useState('')
+  const [editReading, setEditReading] = useState(null) // null | {} new | reading
+  const [editDip, setEditDip] = useState(null)
 
   const load = useCallback(async () => {
     if (!company) return
@@ -84,12 +88,45 @@ export default function MachineryRecord() {
   const years = [...new Set([thisMonth().slice(0, 4), ...dips.map((d) => String(d.dip_date).slice(0, 4))])].sort().reverse()
   const gridTanks = tanks.filter((t) => (!tankId || t.id === tankId) && (t.is_active !== false || dips.some((d) => d.tank_id === t.id && String(d.dip_date).startsWith(year))))
 
+  const canAdd = perms.can('records', 'add')
+  const canEdit = perms.can('records', 'edit')
+  const canDelete = perms.can('records', 'delete')
+  // The reading of a machine just before a date (to warn of a lower number).
+  const lastBefore = (machineId, date, exceptId) => {
+    const before = readingsOf(machineId).filter((r) => r.id !== exceptId && r.reading_date <= date)
+    return before.length ? before[before.length - 1] : null
+  }
+  // A box of the month: the day's reading opens (edit), an empty box adds one for that machine and day.
+  function openDay(mc, date) {
+    const rs = readingsOf(mc.id).filter((r) => r.reading_date === date)
+    if (rs.length) return canEdit || canDelete ? setEditReading(rs[rs.length - 1]) : undefined
+    if (canAdd && date <= today()) setEditReading({ machine_id: mc.id, reading_date: date })
+  }
+  // A month of a tank: its dipping opens (edit); none: a new one on that month (today, or the month's last day).
+  function openMonth(t, m, d) {
+    if (d) return canEdit || canDelete ? setEditDip(d) : undefined
+    const ym = `${year}-${String(m).padStart(2, '0')}`
+    if (!canAdd || ym > thisMonth()) return
+    const last = `${ym}-${String(new Date(Number(year), m, 0).getDate()).padStart(2, '0')}`
+    setEditDip({ tank_id: t.id, dip_date: ym === thisMonth() ? today() : last })
+  }
+
   if (!perms.loaded) return null
   if (!perms.can('records', 'view')) return <p className="mx-auto mt-10 max-w-md text-center text-sm text-slate-500">No access to Machinery Record. Ask your admin to give you access in CMMS 2 User Access.</p>
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Machinery Record" subtitle={`${company?.name || ''} · machine meter readings and diesel tank dipping`} />
+      <PageHeader
+        title="Machinery Record"
+        subtitle={`${company?.name || ''} · machine meter readings and diesel tank dipping`}
+        right={
+          canAdd && (
+            <Button onClick={() => (tab === 'meter' ? setEditReading({ machine_id: machineId || '' }) : setEditDip({ tank_id: tankId || '' }))} disabled={loading || (tab === 'dipping' && tanks.length === 0)}>
+              <IconPlus width={18} height={18} /> {tab === 'meter' ? 'New reading' : 'New dipping'}
+            </Button>
+          )
+        }
+      />
       <ErrorBox>{error}</ErrorBox>
 
       <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5" role="tablist" aria-label="Record">
@@ -160,10 +197,10 @@ export default function MachineryRecord() {
               <Empty>{machines.length ? 'No machine matches.' : 'No machines yet.'}</Empty>
             ) : (
               <div className="p-3">
-                <MeterReadingGrid month={month} machines={gridMachines} readingsOf={readingsOf} />
+                <MeterReadingGrid month={month} machines={gridMachines} readingsOf={readingsOf} onOpen={canAdd || canEdit || canDelete ? openDay : undefined} />
                 <p className="mt-2 text-xs text-slate-500">
                   The meter reading (SMU) of each day. Usage = latest reading of the month − reading of the 1st day. No reading on the 1st: the month starts from the last reading before it (shown in grey italics). Hover a box for its details.
-                  {readings.length === 0 && ' No meter readings yet: they show here once their source is connected.'}
+                  {canAdd ? ' Click an empty box to add that day’s reading; click a reading to edit it.' : canEdit ? ' Click a reading to edit it.' : ''}
                 </p>
               </div>
             )}
@@ -200,14 +237,48 @@ export default function MachineryRecord() {
             <Empty>No diesel tank yet. Add the tanks in Fuel Manage → System setting.</Empty>
           ) : (
             <div className="p-3">
-              <DipYearGrid year={year} tanks={gridTanks} dips={dips} />
+              <DipYearGrid year={year} tanks={gridTanks} dips={dips} onOpen={canAdd || canEdit || canDelete ? openMonth : undefined} />
               <p className="mt-2 text-xs text-slate-500">
                 Each tank is dipped once a month: litres in the tank (from its tank chart) and the dip height. Hover a box for the date and who dipped.
-                {dips.length === 0 && ' No dipping records yet: they show here once their source is connected.'}
+                {canAdd ? ' Click an empty month to add its dipping; click a dipping to edit it.' : canEdit ? ' Click a dipping to edit it.' : ''}
               </p>
             </div>
           )}
         </Card>
+      )}
+
+      {editReading && (
+        <MeterReadingForm
+          record={editReading}
+          machines={machines.filter((mc) => mc.is_active !== false || mc.id === editReading.machine_id)}
+          lastBefore={lastBefore}
+          canDelete={canDelete}
+          onSave={async (row) => {
+            await saveMeterReading(company.id, row)
+            await load()
+          }}
+          onDelete={async (id) => {
+            await deleteMeterReading(id)
+            await load()
+          }}
+          onClose={() => setEditReading(null)}
+        />
+      )}
+      {editDip && (
+        <DipRecordForm
+          record={editDip}
+          tanks={tanks.filter((t) => t.is_active !== false || t.id === editDip.tank_id)}
+          canDelete={canDelete}
+          onSave={async (row) => {
+            await saveDipRecord(company.id, row)
+            await load()
+          }}
+          onDelete={async (id) => {
+            await deleteDipRecord(id)
+            await load()
+          }}
+          onClose={() => setEditDip(null)}
+        />
       )}
     </div>
   )

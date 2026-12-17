@@ -10,7 +10,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const n0 = (v) => Number(v || 0).toLocaleString('en-MY', { maximumFractionDigits: 0 })
 const n1 = (v) => Number(v || 0).toLocaleString('en-MY', { maximumFractionDigits: 1 })
 
-export default function DipYearGrid({ year, tanks, dips }) {
+export default function DipYearGrid({ year, tanks, dips, onOpen }) {
   const nowMonth = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 7)
   // The month's dipping of a tank: the last one of the month.
   const at = new Map()
@@ -58,8 +58,14 @@ export default function DipYearGrid({ year, tanks, dips }) {
               <td className="border border-slate-300 bg-slate-50 px-1 py-1.5 text-center tabular-nums text-slate-700">{t.capacity_l ? n0(t.capacity_l) : '—'}</td>
               {MONTHS.map((m, i) => {
                 const c = cell(t, i + 1)
+                const open = onOpen ? () => onOpen(t, i + 1, c?.d || null) : undefined
                 return (
-                  <td key={m} title={c ? says(t, c) : undefined} className={`border border-slate-300 px-0.5 py-1 text-center tabular-nums ${c ? 'bg-emerald-50' : ''}`}>
+                  <td
+                    key={m}
+                    onClick={open}
+                    title={c ? says(t, c) : undefined}
+                    className={`border border-slate-300 px-0.5 py-1 text-center tabular-nums ${c ? 'bg-emerald-50' : ''} ${open ? (c ? 'cursor-pointer hover:bg-emerald-100' : 'cursor-pointer hover:bg-sky-50') : ''}`}
+                  >
                     {c && (
                       <>
                         <span className="block font-semibold text-slate-900">{c.litres != null ? `${n0(c.litres)} L` : '—'}</span>

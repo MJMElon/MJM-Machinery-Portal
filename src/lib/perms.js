@@ -35,7 +35,7 @@ export const MODULES = [
       },
       { key: 'machines', label: 'Machinery Profile', actions: ['view', 'add', 'edit', 'delete'], special: [] },
       { key: 'suppliers', label: 'Supplier Workshop List', actions: ['view', 'add', 'edit', 'delete'], special: [] },
-      { key: 'records', label: 'Machinery Record', actions: ['view'], special: [], hint: 'Meter readings (SMU) and diesel tank dipping' }
+      { key: 'records', label: 'Machinery Record', actions: ['view', 'add', 'edit', 'delete'], special: [], hint: 'Meter readings (SMU) and diesel tank dipping' }
     ]
   },
   {
@@ -96,7 +96,12 @@ export const ROLE_MODEL = [
       {
         section: 'records',
         label: 'Machinery Record',
-        options: [{ key: 'view', label: 'View meter readings and dipping records', actions: ['view'] }]
+        options: [
+          { key: 'view', label: 'View meter readings and dipping records', actions: ['view'] },
+          { key: 'add', label: 'Add readings and dipping records', actions: ['add'] },
+          { key: 'edit', label: 'Edit readings and dipping records', actions: ['edit'] },
+          { key: 'delete', label: 'Delete readings and dipping records', actions: ['delete'] }
+        ]
       }
     ]
   },

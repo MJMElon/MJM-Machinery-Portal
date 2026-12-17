@@ -1,19 +1,74 @@
-// Machinery Manage → Machinery Record: each machine's SMU / meter readings
-// and the diesel tanks' dipping records.
-//
-// Where the readings come from is not connected yet: the lists below are
-// where the source is plugged in. A meter reading is
-//   { machine_id, reading_date: 'YYYY-MM-DD', reading: number, at?: ISO time, source?, note? }
-// and a dipping record { tank_id, dip_date, height_cm, litres, at?, by?, note? }.
+import { supabase } from './supabase.js'
 
-/** A company's meter readings (SMU / hour meter / km), oldest first. */
-export async function listMeterReadings(/* companyId */) {
-  return []
+// Machinery Manage → Machinery Record: each machine's SMU / meter readings
+// and the diesel tanks' dipping records (migration 20270222120000_machinery_records.sql).
+// A meter reading is { machine_id, reading_date: 'YYYY-MM-DD', reading, note?, source? }
+// and a dipping record { tank_id, dip_date, height_cm, litres?, dipped_by?, note? }.
+// Access: section "records" (view / add / edit / delete).
+
+const READINGS = 'machinery_meter_readings'
+const DIPS = 'machinery_dip_records'
+const SETUP = 'Machinery Record is not set up yet. Run supabase/migrations/20270222120000_machinery_records.sql in Supabase.'
+
+function friendly(error) {
+  if (['42P01', 'PGRST205', 'PGRST204', '42703'].includes(error?.code)) return new Error(SETUP)
+  if (error?.code === '42501') return new Error('You do not have access to do this.')
+  return new Error(error?.message || 'Could not save.')
+}
+const missing = (error) => ['42P01', 'PGRST205'].includes(error?.code)
+const n = (v) => (v === '' || v == null ? null : Number(v))
+const text = (v) => String(v || '').trim() || null
+
+/** A company's meter readings (SMU / hour meter / km), oldest first; [] before the migration. */
+export async function listMeterReadings(companyId) {
+  const { data, error } = await supabase.from(READINGS).select('*').eq('company_id', companyId).order('reading_date').order('created_at')
+  if (error) {
+    if (missing(error)) return []
+    throw friendly(error)
+  }
+  return (data || []).map((r) => ({ ...r, at: r.created_at, reading: Number(r.reading) }))
 }
 
-/** A company's tank dipping records, oldest first. */
-export async function listDipRecords(/* companyId */) {
-  return []
+export async function saveMeterReading(companyId, { id, machine_id, reading_date, reading, note }) {
+  if (!machine_id) throw new Error('Choose the machine.')
+  if (!reading_date) throw new Error('Give the date.')
+  const v = n(reading)
+  if (v == null || !Number.isFinite(v) || v < 0) throw new Error('Give the meter reading.')
+  const row = { machine_id, reading_date, reading: Math.round(v * 10) / 10, note: text(note) }
+  const { error } = id ? await supabase.from(READINGS).update(row).eq('id', id) : await supabase.from(READINGS).insert({ company_id: companyId, ...row })
+  if (error) throw friendly(error)
+}
+
+export async function deleteMeterReading(id) {
+  const { error } = await supabase.from(READINGS).delete().eq('id', id)
+  if (error) throw friendly(error)
+}
+
+/** A company's tank dipping records, oldest first; [] before the migration. */
+export async function listDipRecords(companyId) {
+  const { data, error } = await supabase.from(DIPS).select('*').eq('company_id', companyId).order('dip_date').order('created_at')
+  if (error) {
+    if (missing(error)) return []
+    throw friendly(error)
+  }
+  return (data || []).map((d) => ({ ...d, at: d.created_at, by: d.dipped_by, height_cm: Number(d.height_cm), litres: d.litres == null ? null : Number(d.litres) }))
+}
+
+export async function saveDipRecord(companyId, { id, tank_id, dip_date, height_cm, litres, dipped_by, note }) {
+  if (!tank_id) throw new Error('Choose the tank.')
+  if (!dip_date) throw new Error('Give the date.')
+  const h = n(height_cm)
+  if (h == null || !Number.isFinite(h) || h < 0) throw new Error('Give the dip height (cm).')
+  const l = n(litres)
+  if (l != null && (!Number.isFinite(l) || l < 0)) throw new Error('The litres are not a number.')
+  const row = { tank_id, dip_date, height_cm: h, litres: l, dipped_by: text(dipped_by), note: text(note) }
+  const { error } = id ? await supabase.from(DIPS).update(row).eq('id', id) : await supabase.from(DIPS).insert({ company_id: companyId, ...row })
+  if (error) throw friendly(error)
+}
+
+export async function deleteDipRecord(id) {
+  const { error } = await supabase.from(DIPS).delete().eq('id', id)
+  if (error) throw friendly(error)
 }
 
 const order = (a, b) => (a.reading_date === b.reading_date ? String(a.at || '').localeCompare(String(b.at || '')) : a.reading_date < b.reading_date ? -1 : 1)
@@ -46,15 +101,25 @@ export function meterMonth(readings, month) {
 }
 
 /**
- * Litres of a dipping record: as recorded, else from the tank's chart (the row
- * of that height), else worked out from the tank's size. Null when unknown.
+ * Litres in a tank at a dip height: from the tank's chart (the row of that
+ * height, or in between the rows round it), else worked out from the tank's
+ * size. Null when unknown.
  */
+export function chartLitres(tank, h, tankLitres) {
+  h = Number(h)
+  if (!tank || !Number.isFinite(h)) return null
+  const rows = (tank.chart || []).filter((r) => r.v != null && Number.isFinite(Number(r.h))).map((r) => ({ h: Number(r.h), v: Number(r.v) })).sort((a, b) => a.h - b.h)
+  const same = rows.find((r) => r.h === h)
+  if (same) return same.v
+  const lo = [...rows].reverse().find((r) => r.h < h)
+  const hi = rows.find((r) => r.h > h)
+  if (lo && hi) return Math.round(lo.v + ((hi.v - lo.v) * (h - lo.h)) / (hi.h - lo.h))
+  const v = tankLitres(tank.length_cm, tank.diameter_cm, h)
+  return v == null ? null : Math.round(v)
+}
+
+/** Litres of a dipping record: as recorded, else from the tank's chart (see chartLitres). */
 export function dipLitres(dip, tank, tankLitres) {
   if (dip.litres != null && dip.litres !== '') return Number(dip.litres)
-  const h = Number(dip.height_cm)
-  if (!Number.isFinite(h)) return null
-  const row = (tank?.chart || []).find((r) => Number(r.h) === h && r.v != null)
-  if (row) return Number(row.v)
-  const v = tank ? tankLitres(tank.length_cm, tank.diameter_cm, h) : null
-  return v == null ? null : Math.round(v)
+  return chartLitres(tank, dip.height_cm, tankLitres)
 }
