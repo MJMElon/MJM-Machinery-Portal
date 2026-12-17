@@ -98,9 +98,7 @@ export const ROLE_MODEL = [
         label: 'Machinery Record',
         options: [
           { key: 'view', label: 'View meter readings and dipping records', actions: ['view'] },
-          { key: 'add', label: 'Add readings and dipping records', actions: ['add'] },
-          { key: 'edit', label: 'Edit readings and dipping records', actions: ['edit'] },
-          { key: 'delete', label: 'Delete readings and dipping records', actions: ['delete'] }
+          { key: 'manage', label: 'Add / edit / delete meter readings and dipping records', actions: ['add', 'edit', 'delete'] }
         ]
       }
     ]
