@@ -7,11 +7,11 @@ import { useCompany } from '../lib/CompanyContext.jsx'
 import { useWindows } from '../components/Windows.jsx'
 import { EMBEDDED } from '../components/Shell.jsx'
 import { portalModules, usePerms } from '../lib/perms.js'
-import { MANTAP_MACHINERY_URL } from '../lib/supabase.js'
+import { workerUrl } from '../lib/workerSystems.js'
 
 // Portal main page: the selected company's modules in two boxes,
 // Operation (Machinery Manage, Fuel Manage, Worker CMMS) and HQ Admin
-// (Machinery Renewal, User Access). Only modules the person has access to
+// (Machinery Renewal, User Access, and for super admins the Worker CMMS setting). Only modules the person has access to
 // (CMMS 2 User Access) are shown.
 export default function PortalHome() {
   const { isSuperAdmin } = useAuth()
@@ -23,7 +23,7 @@ export default function PortalHome() {
   const show = portalModules(current, perms, isSuperAdmin)
   const userAccess = Boolean(show.userAccess)
   const operation = show.cmms || show.fuel || show.worker
-  const hq = show.renewal || userAccess
+  const hq = show.renewal || userAccess || isSuperAdmin
   if (EMBEDDED) return <p className="p-6 text-center text-sm text-slate-500">This is the CMMS 2 main page. Close this window to go back to it.</p>
 
   if (!loaded || (current && !perms.loaded))
@@ -72,8 +72,8 @@ export default function PortalHome() {
             {show.worker && (
               <ModuleTile
                 key="worker"
-                // The phone screens are in Mantap (Mantap → Machinery); its own tab, a fresh ?v= so it is never a cached copy.
-                onClick={() => window.open(`${MANTAP_MACHINERY_URL}?v=${Date.now()}#/app`, '_blank')}
+                // The phone screens: their own page of CMMS 2 (worker/), in its own tab
+                onClick={() => window.open(workerUrl('cmms'), '_blank')}
                 label="Worker CMMS"
                 Icon={WorkerIcon}
               />
@@ -98,6 +98,14 @@ export default function PortalHome() {
                 onClick={() => open({ key: 'users', label: 'User Access', Icon: UserAccessIcon, path: '/settings/users' })}
                 label="User Access"
                 Icon={UserAccessIcon}
+              />
+            )}
+            {isSuperAdmin && (
+              <ModuleTile
+                key="worker-setting"
+                onClick={() => open({ key: 'worker-setting', label: 'Worker CMMS\nsetting', Icon: WorkerIcon, path: '/settings/worker' })}
+                label={'Worker CMMS\nsetting'}
+                Icon={WorkerIcon}
               />
             )}
           </TileGrid>
