@@ -35,7 +35,8 @@ export const MODULES = [
       },
       { key: 'machines', label: 'Machinery Profile', actions: ['view', 'add', 'edit', 'delete'], special: [] },
       { key: 'suppliers', label: 'Supplier Workshop List', actions: ['view', 'add', 'edit', 'delete'], special: [] },
-      { key: 'records', label: 'Machinery Record', actions: ['view', 'add', 'edit', 'delete'], special: [], hint: 'Meter readings (SMU) and diesel tank dipping' }
+      { key: 'records', label: 'Machinery Record', actions: ['view', 'add', 'edit', 'delete'], special: [], hint: 'Meter readings (SMU) and diesel tank dipping' },
+      { key: 'worker_setting', label: 'Worker CMMS setting', actions: ['view', 'edit'], special: [], hint: 'Which system (Mantap, Nursery, …) may open which Worker CMMS module. One setting for every company' }
     ]
   },
   {
@@ -64,7 +65,7 @@ export const ROLE_MODEL = [
   {
     key: 'machinery',
     label: 'Machinery Manage',
-    sections: ['work', 'machines', 'suppliers', 'records'],
+    sections: ['work', 'machines', 'suppliers', 'records', 'worker_setting'],
     pages: [
       {
         section: 'work',
@@ -100,6 +101,11 @@ export const ROLE_MODEL = [
           { key: 'view', label: 'View meter readings and dipping records', actions: ['view'] },
           { key: 'manage', label: 'Add / edit / delete meter readings and dipping records', actions: ['add', 'edit', 'delete'] }
         ]
+      },
+      {
+        section: 'worker_setting',
+        label: 'Worker CMMS setting',
+        options: [{ key: 'manage', label: 'Set which system (Mantap, Nursery, …) may open which Worker CMMS module', actions: ['view', 'edit'] }]
       }
     ]
   },
@@ -384,6 +390,8 @@ export function portalModules(company, perms, isSuperAdmin) {
     fuel: Boolean(company.diesel_enabled && perms.any(['claims', 'usage', 'cards', 'report', 'fuel_record', 'topup'])),
     worker: Boolean((company.diesel_enabled && perms.can('fuel_record', 'add')) || (company.cmms_enabled && perms.can('work', 'add'))),
     renewal: Boolean(company.cmms_enabled && perms.can('machines', 'view')),
+    // Worker CMMS setting (one for every company): super admins, and people given it in User Access
+    workerSetting: Boolean(isSuperAdmin || (company.cmms_enabled && perms.can('worker_setting', 'edit'))),
     // User Access: super admins, and module admins (for their module)
     userAccess: Boolean(isSuperAdmin || perms.adminModules.length > 0)
   }

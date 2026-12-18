@@ -2,13 +2,19 @@ import { useCallback, useEffect, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { Badge, Button, Card, Field, Modal, Spinner, TextInput } from '../../components/ui.jsx'
 import { useAuth } from '../../auth/AuthContext.jsx'
+import { useCompany } from '../../lib/CompanyContext.jsx'
+import { portalModules, usePerms } from '../../lib/perms.js'
 import { WORKER_MODULES, deleteWorkerSystem, listWorkerSystems, saveWorkerSystem, workerUrl } from '../../lib/workerSystems.js'
 
-// Worker CMMS setting (super admins): Worker CMMS lives in CMMS 2; Mantap, Nursery
+// Worker CMMS setting (super admins, and people given it in User Access → Machinery Manage): Worker CMMS lives in CMMS 2; Mantap, Nursery
 // and other systems link to it. Here: which module is open for which system, the
 // name on the bar of the phone screens, and where their "Home" goes.
 export default function WorkerSystems() {
   const { isSuperAdmin } = useAuth()
+  const { current, loaded } = useCompany()
+  const perms = usePerms(current?.id)
+  const checked = loaded && (!current || perms.loaded)
+  const allowed = portalModules(current, perms, isSuperAdmin).workerSetting || isSuperAdmin
   const [rows, setRows] = useState(undefined) // undefined = loading, null = table not there yet
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
@@ -27,7 +33,7 @@ export default function WorkerSystems() {
     load()
   }, [load])
 
-  if (!isSuperAdmin) return <Navigate to="/" replace />
+  if (checked && !allowed) return <Navigate to="/" replace />
 
   // Tick or untick a module: saved at once.
   async function toggle(row, module) {
@@ -54,7 +60,7 @@ export default function WorkerSystems() {
     }
   }
 
-  if (rows === undefined)
+  if (rows === undefined || !checked)
     return (
       <div className="flex justify-center py-16 text-brand">
         <Spinner className="h-7 w-7" />

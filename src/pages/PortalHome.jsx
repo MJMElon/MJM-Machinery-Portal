@@ -11,7 +11,7 @@ import { workerUrl } from '../lib/workerSystems.js'
 
 // Portal main page: the selected company's modules in two boxes,
 // Operation (Machinery Manage, Fuel Manage, Worker CMMS) and HQ Admin
-// (Machinery Renewal, User Access, and for super admins the Worker CMMS setting). Only modules the person has access to
+// (Machinery Renewal, User Access, Worker CMMS setting). Only modules the person has access to
 // (CMMS 2 User Access) are shown.
 export default function PortalHome() {
   const { isSuperAdmin } = useAuth()
@@ -23,7 +23,7 @@ export default function PortalHome() {
   const show = portalModules(current, perms, isSuperAdmin)
   const userAccess = Boolean(show.userAccess)
   const operation = show.cmms || show.fuel || show.worker
-  const hq = show.renewal || userAccess || isSuperAdmin
+  const hq = show.renewal || userAccess || show.workerSetting
   if (EMBEDDED) return <p className="p-6 text-center text-sm text-slate-500">This is the CMMS 2 main page. Close this window to go back to it.</p>
 
   if (!loaded || (current && !perms.loaded))
@@ -100,7 +100,7 @@ export default function PortalHome() {
                 Icon={UserAccessIcon}
               />
             )}
-            {isSuperAdmin && (
+            {show.workerSetting && (
               <ModuleTile
                 key="worker-setting"
                 onClick={() => open({ key: 'worker-setting', label: 'Worker CMMS\nsetting', Icon: WorkerIcon, path: '/settings/worker' })}

@@ -48,12 +48,12 @@ export async function saveWorkerSystem(row, isNew) {
   const q = isNew ? supabase.from(SYSTEM_TABLE).insert({ key, ...values }) : supabase.from(SYSTEM_TABLE).update(values).eq('key', key)
   const { data, error } = await q.select().maybeSingle()
   if (error) throw new Error(error.code === '23505' ? `There is already a system with the key "${key}".` : error.message)
-  if (!data) throw new Error('Not saved: only a super admin can change this setting.')
+  if (!data) throw new Error('Not saved: you have no access to change this setting.')
   return data
 }
 
 export async function deleteWorkerSystem(key) {
   const { data, error } = await supabase.from(SYSTEM_TABLE).delete().eq('key', key).select()
   if (error) throw new Error(error.message)
-  if (!data?.length) throw new Error('Not deleted: only a super admin can change this setting.')
+  if (!data?.length) throw new Error('Not deleted: you have no access to change this setting.')
 }
