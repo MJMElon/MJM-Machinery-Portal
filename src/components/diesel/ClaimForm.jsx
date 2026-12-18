@@ -10,8 +10,6 @@ import {
   compressReceipt,
   createClaimWithLines,
   getTopup,
-  myCardFillMonths,
-  myFleetCardsAll,
   regKey,
   topupNo,
   notifyClaim,
@@ -41,17 +39,8 @@ import { viewFile, viewerOpen } from '../../lib/fileViewer.js'
 // A row can also be a FLEET CARD RELOAD (chosen in the vehicle box): the
 // person topped up a fleet card with cash and claims that amount back. It has
 // a card instead of a vehicle, no litres, and is always payable.
-// WRONG COMPANY checks (warnings on the row and above the form; Submit asks to confirm):
-//  - a cash receipt for a vehicle that belongs to another company: a CASH claim always goes to the
-//    company that owns the vehicle (also my own car and a general car shared with this company);
-//    only a fleet card receipt is claimed under another company (the fleet card's);
-//  - a fleet card receipt when the claimant's fleet card belongs to another company. It goes by
-//    the RECEIPT'S MONTH: the card(s) the claimant has fill-ups on in Fuel Records that month
-//    (a driver moved to a card of another company still claims last month's receipts under the
-//    old company). A month with no fill-up of theirs: this month goes by the card they are on
-//    today; an earlier month is not judged.
+// No wrong-company warnings: a receipt (e.g. a fleet card of another company) may be claimed in any company.
 // COMPANY of a claim: always the company chosen in the top bar; the claim shows only there.
-// A back-dated receipt of another company's fleet card is claimed by going to that company.
 const fuelWord = (v) => (v?.fuel_type === 'petrol' ? 'Petrol' : 'Diesel')
 const CLAIM_WORD = { draft: 'Draft', pending: 'Pending approval', recorded: 'Recorded', approved: 'Approved', paid: 'Paid' }
 const blankLine = (mine) => ({
@@ -398,18 +387,6 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
   }
   const dupeRows = lines.filter(dupeOf)
 
-  // Wrong company? My fleet cards of every company (null: not known, no check — before migration 20270126)
-  // and the months I have fill-ups on each card (null before migration 20270131).
-  const [myCards, setMyCards] = useState(null)
-  const [fillMonths, setFillMonths] = useState(null)
-  useEffect(() => {
-    let live = true
-    myFleetCardsAll().then((c) => live && setMyCards(c))
-    myCardFillMonths().then((m) => live && setFillMonths(m))
-    return () => {
-      live = false
-    }
-  }, [user.id])
   // The claim's company changed (the top bar, while the form is open): vehicles and fleet cards of the old company
   // come off the rows (a fill-up row goes back to my own car of the new company); the dates,
   // figures and attached files stay.
@@ -428,39 +405,6 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
       })
     )
   }, [company.id]) // eslint-disable-line react-hooks/exhaustive-deps
-  const hereName = company.name
-  const fullName = (id, fallback) => (allCompanies || companies || []).find((c) => c.id === id)?.name || fallback || 'another company'
-  // a cash receipt: the vehicle must be of this company
-  const vehicleCheck = (l) => {
-    if (isReload(l) || l.payment !== 'cash') return null
-    const v = vById[l.vehicle_id]
-    if (!v || !(v.other_company || (v.company_id && v.company_id !== company.id))) return null
-    // also my own car and a shared general car: a CASH claim goes to the company that owns the
-    // vehicle (a fleet card receipt goes to the fleet card's company, checked by cardCheck)
-    const owner = fullName(v.company_id, v.company_name)
-    return { text: `${v.reg_no || v.name} belongs to ${owner}, not ${hereName}. Go to ${owner} (top bar) and make this claim there.` }
-  }
-  // a fleet card receipt: my fleet card of the receipt's month must be of this company
-  const monthWord = (m) => new Date(`${m}-01T00:00:00`).toLocaleDateString('en-MY', { month: 'long', year: 'numeric' })
-  const cardCheck = (l) => {
-    if (isReload(l) || l.payment !== 'fleet_card') return null
-    const m = String(l.fill_date || '').slice(0, 7)
-    // the cards I have fill-ups on in that month (Fuel Records)
-    const then = (fillMonths || []).filter((r) => r.month === m)
-    if (then.length) {
-      if (then.some((r) => r.company_id === company.id)) return null
-      const r = then[0]
-      return { text: `In ${monthWord(m)} your fleet card fill-ups are on card ${r.card_no} of ${r.company_name}, not ${hereName}. Go to ${r.company_name} (top bar) and make this claim there.` }
-    }
-    // no fill-up of mine in that month: an earlier month is not judged (the card I am on today says nothing about then)
-    if (!myCards || (m && m < today().slice(0, 7))) return null
-    if (myCards.some((c) => c.company_id === company.id)) return null
-    if (!myCards.length) return { text: 'You are not a driver on any fleet card. Check the payment method, or ask to be added to the card.' }
-    const mineCard = myCards[0]
-    return { text: `Your fleet card ${mineCard.card_no} belongs to ${mineCard.company_name}, not ${hereName}. Go to ${mineCard.company_name} (top bar) and make this claim there.` }
-  }
-  const vehicleWarn = (l) => vehicleCheck(l)?.text || null
-  const cardWarn = (l) => cardCheck(l)?.text || null
   // a fleet card (subsidised) fill-up costs LESS per litre than the pump price: a higher RM/L means
   // the RM is wrong (e.g. the pump amount and the subsidised amount added together)
   const priceCheck = (l) => {
@@ -470,8 +414,7 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
     if (!(pump > 0 && per > pump + 0.005)) return null
     return { text: `RM ${Number(l.amount).toFixed(2)} is RM${per.toFixed(3)}/L, more than the pump price RM${pump.toFixed(3)}/L. A fleet card is charged the subsidised price: check the RM on the receipt.` }
   }
-  const warnings = lines.flatMap((l, i) => [vehicleCheck(l), cardCheck(l), priceCheck(l)].filter(Boolean).map((w) => ({ row: i + 1, ...w })))
-  // a new claim can move to the company a warning names (when I may claim there)
+  const warnings = lines.flatMap((l, i) => [priceCheck(l)].filter(Boolean).map((w) => ({ row: i + 1, ...w })))
 
   const valid =
     dupeRows.length === 0 &&
@@ -687,9 +630,8 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
                         others={others}
                         cards={cards}
                         vById={vById}
-                        className={`${tall} tracking-wide ${isReload(l) ? 'font-semibold text-emerald-700' : ''} ${vehicleWarn(l) ? '!border-amber-500 !bg-amber-50' : ''}`}
+                        className={`${tall} tracking-wide ${isReload(l) ? 'font-semibold text-emerald-700' : ''}`}
                       />
-                      {vehicleWarn(l) && <p className="mt-1 max-w-[11rem] text-[10px] font-semibold leading-tight text-amber-700">{vehicleWarn(l)}</p>}
                     </td>
                     <td className="px-2 py-3">
                       <div className="space-y-1.5">
@@ -746,13 +688,12 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
                     </td>
                     <td className="px-2 py-3">
                       <div className="space-y-1.5">
-                        <select value={l.payment} disabled={isReload(l)} onChange={(e) => setPayment(l, e.target.value)} className={`${cell} ${cardWarn(l) ? '!border-amber-500 !bg-amber-50' : ''}`} title={isReload(l) ? 'A reload is paid in cash and claimed back' : 'Payment method'}>
+                        <select value={l.payment} disabled={isReload(l)} onChange={(e) => setPayment(l, e.target.value)} className={cell} title={isReload(l) ? 'A reload is paid in cash and claimed back' : 'Payment method'}>
                           {opt(PAYMENTS)}
                         </select>
                         <p className={`flex h-9 items-center rounded-lg px-2 text-xs font-medium ${isReload(l) ? 'bg-sky-50 text-sky-700' : l.payment === 'fleet_card' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
                           {isReload(l) ? 'Card top-up · paid back' : PAYMENT_NOTE[l.payment]}
                         </p>
-                        {cardWarn(l) && <p className="max-w-[10rem] text-[10px] font-semibold leading-tight text-amber-700">{cardWarn(l)}</p>}
                       </div>
                     </td>
                     <td className="px-2 py-3">

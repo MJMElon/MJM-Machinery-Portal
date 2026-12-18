@@ -9,6 +9,7 @@ import BackButton from './BackButton.jsx'
 import { WindowsProvider } from './Windows.jsx'
 import Mascots from './Mascots.jsx'
 import { Spinner } from './ui.jsx'
+import { FuelBell } from './diesel/TaskBar.jsx'
 
 // Shown while a page's code is fetched (pages load when first opened).
 function PageLoading() {
@@ -154,6 +155,8 @@ function TopBar({ title, gutter }) {
         </Link>
 
         <div className="flex min-w-0 items-center justify-end gap-1.5 sm:gap-2">
+          {/* Fuel Manage pages: the reminder bell */}
+          {path.startsWith('/diesel') && current && <FuelBell company={current} />}
           <span className="mx-1 hidden max-w-[220px] truncate text-sm text-slate-500 lg:block">{user?.email}</span>
           <button
             onClick={logout}
