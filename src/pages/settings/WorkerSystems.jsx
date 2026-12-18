@@ -115,6 +115,9 @@ export default function WorkerSystems() {
                     <span className="block text-xs text-slate-500">
                       Bar: {r.title || r.name} · Home: {r.home_url || 'CMMS 2'}
                     </span>
+                    <span className="block text-xs text-slate-500">
+                      {r.user_setting ? `Each person’s modules: ${r.name}’s own user setting` : 'Each person: every module ticked here'}
+                    </span>
                   </td>
                   {WORKER_MODULES.map((m) => (
                     <td key={m.key} className="px-2 py-3 text-center align-middle">
@@ -151,7 +154,7 @@ export default function WorkerSystems() {
       )}
 
       <p className="text-xs text-slate-500">
-        This chooses what each system shows. What a person may do is still their own CMMS 2 User Access. “Machinery breakdown” has no tile on the start screen: a system links straight to it (…#/app/breakdown).
+        Who may use Worker CMMS at all: CMMS 2 User Access → Worker CMMS. Which modules each person sees inside: this setting, and for a system marked so, that system’s own user setting. Mantap worker logins (User ID + password) follow MANTAP User Setting only. “Machinery breakdown” has no tile on the start screen: a system links straight to it (…#/app/breakdown).
       </p>
 
       {edit && (
@@ -216,6 +219,13 @@ function SystemForm({ row, isNew, onClose, onSaved }) {
             </label>
           ))}
         </div>
+        <label className="flex min-h-[44px] items-start gap-3 py-2 text-sm text-slate-800">
+          <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-[rgb(var(--brand))]" checked={f.user_setting === true} onChange={(e) => setF((v) => ({ ...v, user_setting: e.target.checked }))} />
+          <span>
+            This system’s own user setting decides each person’s modules
+            <span className="block text-xs text-slate-500">Ticked: the person sees only what their user setting in that system allows (Mantap). Not ticked: everyone with Worker CMMS sees every module ticked above.</span>
+          </span>
+        </label>
         <label className="flex min-h-[44px] items-center gap-3 text-sm text-slate-800">
           <input type="checkbox" className="h-5 w-5 accent-[rgb(var(--brand))]" checked={f.is_active !== false} onChange={(e) => setF((v) => ({ ...v, is_active: e.target.checked }))} />
           In use

@@ -7,11 +7,10 @@ import { useCompany } from '../lib/CompanyContext.jsx'
 import { useWindows } from '../components/Windows.jsx'
 import { EMBEDDED } from '../components/Shell.jsx'
 import { portalModules, usePerms } from '../lib/perms.js'
-import { workerUrl } from '../lib/workerSystems.js'
 
 // Portal main page: the selected company's modules in two boxes,
 // Operation (Machinery Manage, Fuel Manage, Worker CMMS) and HQ Admin
-// (Machinery Renewal, User Access, Worker CMMS setting). Only modules the person has access to
+// (Machinery Renewal, User Access). Only modules the person has access to
 // (CMMS 2 User Access) are shown.
 export default function PortalHome() {
   const { isSuperAdmin } = useAuth()
@@ -23,7 +22,7 @@ export default function PortalHome() {
   const show = portalModules(current, perms, isSuperAdmin)
   const userAccess = Boolean(show.userAccess)
   const operation = show.cmms || show.fuel || show.worker
-  const hq = show.renewal || userAccess || show.workerSetting
+  const hq = show.renewal || userAccess
   if (EMBEDDED) return <p className="p-6 text-center text-sm text-slate-500">This is the CMMS 2 main page. Close this window to go back to it.</p>
 
   if (!loaded || (current && !perms.loaded))
@@ -69,15 +68,8 @@ export default function PortalHome() {
           <TileGrid orderKey="home-operation">
             {show.cmms && <ModuleTile key="cmms" to="/cmms" label="Machinery Manage" Icon={MachineryIcon} />}
             {show.fuel && <ModuleTile key="diesel" to="/diesel" label="Fuel Manage" Icon={DieselIcon} />}
-            {show.worker && (
-              <ModuleTile
-                key="worker"
-                // The phone screens: their own page of CMMS 2 (worker/), in its own tab
-                onClick={() => window.open(workerUrl('cmms'), '_blank')}
-                label="Worker CMMS"
-                Icon={WorkerIcon}
-              />
-            )}
+            {/* Inside: the phone screens, and the System setting */}
+            {show.worker && <ModuleTile key="worker" to="/worker-cmms" label="Worker CMMS" Icon={WorkerIcon} />}
           </TileGrid>
         </Group>
       )}
@@ -98,14 +90,6 @@ export default function PortalHome() {
                 onClick={() => open({ key: 'users', label: 'User Access', Icon: UserAccessIcon, path: '/settings/users' })}
                 label="User Access"
                 Icon={UserAccessIcon}
-              />
-            )}
-            {show.workerSetting && (
-              <ModuleTile
-                key="worker-setting"
-                onClick={() => open({ key: 'worker-setting', label: 'Worker CMMS\nsetting', Icon: WorkerIcon, path: '/settings/worker' })}
-                label={'Worker CMMS\nsetting'}
-                Icon={WorkerIcon}
               />
             )}
           </TileGrid>

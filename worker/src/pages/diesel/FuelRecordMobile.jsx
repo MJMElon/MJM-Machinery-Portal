@@ -274,7 +274,7 @@ export default function FuelRecordMobile() {
     return (
       <div className="mx-auto max-w-md rounded-2xl bg-amber-50 p-5 text-center text-amber-900">
         <p className="text-lg font-bold">{t('No access')}</p>
-        <p className="mt-1 text-sm">{t('You cannot add fuel records for {company}. Ask your admin to tick “Add records” for you (Fuel Usage Record).', { company: company.name })}</p>
+        <p className="mt-1 text-sm">{t('You cannot add fuel records for {company}. Ask your admin.', { company: company.name })}</p>
       </div>
     )
 

@@ -76,7 +76,8 @@ function pageTitle(path) {
   if (path.startsWith('/diesel/users')) return 'User setting'
   if (path.startsWith('/diesel/settings')) return 'System setting'
   if (path.startsWith('/diesel')) return 'Fuel Manage'
-  if (path.startsWith('/settings/worker')) return 'Worker CMMS setting'
+  if (path.startsWith('/settings/worker')) return 'Worker CMMS · System setting'
+  if (path.startsWith('/worker-cmms')) return 'Worker CMMS'
   if (path.startsWith('/settings/users')) return 'CMMS 2 user access'
   if (path.startsWith('/settings')) return 'Settings'
   if (path.startsWith('/renewal')) return 'Machinery Renewal'
@@ -102,7 +103,7 @@ function intranetUrl(company) {
 }
 
 // Module main pages (a desktop of icons): their back goes to the CMMS 2 main page.
-const MODULE_ROOTS = ['/cmms', '/diesel', '/settings', '/renewal']
+const MODULE_ROOTS = ['/cmms', '/diesel', '/settings', '/renewal', '/worker-cmms']
 
 function TopBar({ title, gutter }) {
   const { user, logout, isSuperAdmin } = useAuth()

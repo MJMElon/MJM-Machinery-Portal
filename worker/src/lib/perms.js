@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from './supabase.js'
 import { useAuth } from '../auth/AuthContext.jsx'
+import { getSystem } from './system.js'
 
 // One permission matrix per user and company (table machinery_user_perms,
 // column perms = {"section": ["action", …]}). Super admins can do everything.
@@ -357,6 +358,27 @@ export async function removePerms(companyId, userId) {
   if (error) throw friendly(error)
 }
 
+/** { access, fuel, service } for this company and the system the phone came from; null = not known (old database). */
+async function workerAccess(companyId) {
+  const { data, error } = await supabase.rpc('machinery_worker_access', { p_company: companyId, p_system: getSystem().key })
+  if (error || !data || typeof data !== 'object') return null
+  return { access: data.access === true, fuel: data.access === true && data.fuel === true, service: data.access === true && data.service === true }
+}
+
+/** The two phone rights (Diesel record: fuel_record add; requests: work add) as Worker CMMS says. */
+function withWorkerAccess(perms, w) {
+  const next = { ...perms }
+  const set = (section, on) => {
+    const list = new Set(Array.isArray(next[section]) ? next[section] : [])
+    on ? list.add('add') : list.delete('add')
+    if (list.size) next[section] = [...list]
+    else delete next[section]
+  }
+  set('fuel_record', w.fuel)
+  set('work', w.service)
+  return next
+}
+
 /** The signed-in user's matrix for a company: { loaded, perms, can(section, action), any(sections) } */
 export function usePerms(companyId) {
   const { user, isSuperAdmin } = useAuth()
@@ -378,7 +400,13 @@ export function usePerms(companyId) {
           return supabase.from(PERMS_TABLE).select('perms').eq('company_id', companyId).eq('user_id', user.id).maybeSingle().then((r) => ({ data: r.data?.perms, error: r.error }))
         return { data, error }
       })
-      .then(({ data, error }) => active && setState({ loaded: true, perms: data || {}, error: error && !isSuperAdmin ? friendly(error).message : '', key }))
+      // Worker CMMS: what the phone screens may show (CMMS 2 User Access → Worker CMMS, and the
+      // system the person came from: Mantap's own user setting). It replaces the two phone rights.
+      .then(async ({ data, error }) => {
+        const worker = await workerAccess(companyId)
+        return { perms: worker ? withWorkerAccess(data || {}, worker) : data || {}, worker, error }
+      })
+      .then(({ perms, worker, error }) => active && setState({ loaded: true, perms, worker, error: error && !isSuperAdmin ? friendly(error).message : '', key }))
     return () => {
       active = false
     }
@@ -388,6 +416,8 @@ export function usePerms(companyId) {
       ...state,
       loaded: state.loaded && state.key === key,
       super: isSuperAdmin,
+      // Worker CMMS for this company and system: { access, fuel, service } (null: old database)
+      worker: isSuperAdmin ? { access: true, fuel: true, service: true } : state.worker || null,
       can: (section, action) => isSuperAdmin || has(state.perms, section, action),
       any: (sections) => isSuperAdmin || hasAny(state.perms, sections),
       reviewable: (claimantId) => canReviewClaimant(state.perms, isSuperAdmin, claimantId),

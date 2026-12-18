@@ -20,7 +20,7 @@ const PAGE_WAIT = 5000;
 const DATA_WAIT = 7000;
 const CDN = ['cdn.jsdelivr.net', 'cdn.tailwindcss.com', 'fonts.googleapis.com', 'fonts.gstatic.com', 'tessdata.projectnaptha.com', 'unpkg.com'];
 // RPCs that only read (their answer can be shown again with no signal)
-const READ_RPC = /^(machinery_(my_perms|can|my_fuel_tasks|my_fleet_cards|my_fleet_cards_all|driver_month_litres|diesel_people|card_month_usage|portal_people|claim_timeline))$/;
+const READ_RPC = /^(machinery_(my_perms|can|worker_access|my_fuel_tasks|my_fleet_cards|my_fleet_cards_all|driver_month_litres|diesel_people|card_month_usage|portal_people|claim_timeline))$/;
 
 // The site's top folder (the folder above worker/)
 const ROOT = new URL('../', self.registration.scope);

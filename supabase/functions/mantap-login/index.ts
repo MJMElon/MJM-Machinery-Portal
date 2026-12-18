@@ -18,8 +18,10 @@
 // Mantap portal session. Plantation Operation answers who they are
 // (mantap-worker-admin 'whoami': companies, locations, the Machinery items
 // ticked for them in User Access).
-//   * They already have their own Machinery login (MJM Intranet): signed in to it,
-//     with their own Machinery rights (as when they open it from the Intranet).
+//   * They already have their own Machinery login (MJM Intranet, an OPIS PRO account):
+//     signed in to it only if CMMS 2 User Access gives them Worker CMMS; which modules
+//     they see inside (Diesel, Service) is MANTAP User Setting, kept here in
+//     machinery_worker_rights (system 'mantap'). Needs 20270226120000_worker_cmms_access.sql.
 //   * Otherwise: a phone login like a worker's, kept to the company chosen on the
 //     phone and the Machinery items ticked for them.
 
@@ -136,14 +138,32 @@ async function person(db: any, token: string, body: { session?: boolean; company
     return error ? null : data?.properties?.hashed_token ?? null
   }
 
+  // The Machinery items ticked for them in MANTAP User Setting (not set: everything)
+  const mp = p.mobile_permissions
+  const on = (k: string) => !mp || mp[k] === 'edit' || mp[k] === 'view'
+  const daily = on('mach_daily'), diesel = on('mach_diesel'), repair = on('mach_repair')
+
   // Their own Machinery login (made by MJM Intranet), not a phone login: sign in to it
-  const { data: own } = await db.from('machinery_portal_admins').select('user_id').eq('email', email).maybeSingle()
+  const { data: own } = await db.from('machinery_portal_admins').select('user_id, is_super_admin').eq('email', email).maybeSingle()
   if (own?.user_id) {
     const { data: isWorker } = await db.from('machinery_mantap_workers').select('user_id').eq('user_id', own.user_id).maybeSingle()
     if (!isWorker) {
+      // CMMS 2 User Access → Worker CMMS (in any of their companies)
+      let allowed = Boolean(own.is_super_admin)
+      if (!allowed) {
+        const { data: rows } = await db.from('machinery_user_perms').select('perms').eq('user_id', own.user_id)
+        allowed = (rows ?? []).some((r: { perms?: Record<string, unknown> }) => Array.isArray(r.perms?.worker) && (r.perms!.worker as string[]).includes('view'))
+      }
+      if (!allowed) return reply({ access: false, reason: 'no_worker_cmms' })
+      // Which modules inside: MANTAP User Setting
+      const { error: rErr } = await db.from('machinery_worker_rights').upsert(
+        { user_id: own.user_id, system: 'mantap', fuel: diesel, service: repair, updated_at: new Date().toISOString() },
+        { onConflict: 'user_id,system' },
+      )
+      if (rErr) return reply({ error: 'setup', detail: /machinery_worker_rights/.test(rErr.message) ? 'Run migration 20270226120000_worker_cmms_access.sql in CMMS 2' : rErr.message }, 500)
       const token_hash = await link(email)
       if (body.session !== false && !token_hash) return reply({ error: 'login_failed' }, 500)
-      return reply({ access: true, own: true, daily: true, diesel: true, repair: true, ...(token_hash ? { token_hash } : {}) })
+      return reply({ access: true, own: true, daily, diesel, repair, ...(token_hash ? { token_hash } : {}) })
     }
   }
 
@@ -154,9 +174,6 @@ async function person(db: any, token: string, body: { session?: boolean; company
     if (was?.user_id) await db.from('machinery_mantap_workers').update({ perms: {}, daily_status: false, company_id: null, updated_at: new Date().toISOString() }).eq('user_id', was.user_id)
     return reply({ access: false, reason: why })
   }
-  const mp = p.mobile_permissions
-  const on = (k: string) => !mp || mp[k] === 'edit' || mp[k] === 'view' // not set in User Access: everything
-  const daily = on('mach_daily'), diesel = on('mach_diesel'), repair = on('mach_repair')
   if (!daily && !diesel && !repair) return off('no_switch')
   const companyId = String(body.company_id ?? '')
   if (!companyId || !(p.companies ?? []).some((c) => c.id === companyId)) return off('no_company')

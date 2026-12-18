@@ -26,6 +26,7 @@ const CmmsUsers = lazyPage(() => import('./pages/machinery/CmmsUsers.jsx'))
 const UserAccessEdit = lazyPage(() => import('./pages/machinery/UserAccessEdit.jsx'))
 const CompanySettings = lazyPage(() => import('./pages/settings/CompanySettings.jsx'))
 const WorkerSystems = lazyPage(() => import('./pages/settings/WorkerSystems.jsx'))
+const WorkerCmmsHome = lazyPage(() => import('./pages/WorkerCmmsHome.jsx'))
 const DieselHome = lazyPage(() => import('./pages/diesel/DieselHome.jsx'))
 const DieselClaims = lazyPage(() => import('./pages/diesel/DieselClaims.jsx'))
 const ClaimEdit = lazyPage(() => import('./pages/diesel/ClaimEdit.jsx'))
@@ -56,6 +57,7 @@ export default function App() {
           <Route path="/" element={<PortalHome />} />
           <Route path="/settings" element={<CompanySettings />} />
           <Route path="/renewal" element={<MachineryRenewal />} />
+          <Route path="/worker-cmms" element={<WorkerCmmsHome />} />
           <Route path="/settings/worker" element={<WorkerSystems />} />
           <Route path="/settings/users" element={<CmmsUsers />} />
           <Route path="/settings/users/:userId" element={<UserAccessEdit />} />

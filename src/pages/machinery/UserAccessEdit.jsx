@@ -28,7 +28,8 @@ export default function UserAccessEdit() {
   const mine = usePerms(current?.id)
   const editable = isSuperAdmin ? ROLE_MODEL.map((m) => m.key) : mine.adminModules
   const readOnly = editable.length === 0 || person?.is_super_admin || params.get('view') === '1'
-  const moduleRO = (m) => readOnly || !editable.includes(m.key)
+  // Worker CMMS has no admin of its own: Machinery Manage admins set it
+  const moduleRO = (m) => readOnly || !editable.includes(m.adminKey || m.key)
   const isAdminOf = (m) => adminModules(perms).includes(m.key)
   const setAdminOf = (m, on) =>
     setPerms((p) => {
@@ -150,7 +151,8 @@ export default function UserAccessEdit() {
             <div className="flex flex-wrap items-center gap-3">
               <h3 className="font-display text-xl font-extrabold tracking-tight text-slate-900">{m.label}</h3>
               <Badge color={on ? 'green' : 'slate'}>{on ? 'Access' : 'No access'}</Badge>
-              {!person?.is_super_admin &&
+              {!person?.is_super_admin && m.adminKey && <span className="text-xs text-slate-500">Set by Machinery Manage admins</span>}
+              {!person?.is_super_admin && !m.adminKey &&
                 (readOnly ? (
                   isAdminOf(m) && <Badge color="violet">{MODULE_ADMIN_LABEL[m.key]}</Badge>
                 ) : (

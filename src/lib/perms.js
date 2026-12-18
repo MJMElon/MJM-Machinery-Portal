@@ -31,12 +31,19 @@ export const MODULES = [
         label: 'Maintenance Work Manage',
         actions: ['view', 'add', 'edit', 'delete'],
         special: ['solve', 'send'],
-        hint: 'Cases from the mobile app and WhatsApp: pending / solved, supplier, notes. Add = send requests from the mobile app'
+        hint: 'Cases from the mobile app and WhatsApp: pending / solved, supplier, notes'
       },
       { key: 'machines', label: 'Machinery Profile', actions: ['view', 'add', 'edit', 'delete'], special: [] },
       { key: 'suppliers', label: 'Supplier Workshop List', actions: ['view', 'add', 'edit', 'delete'], special: [] },
-      { key: 'records', label: 'Machinery Record', actions: ['view', 'add', 'edit', 'delete'], special: [], hint: 'Meter readings (SMU) and diesel tank dipping' },
-      { key: 'worker_setting', label: 'Worker CMMS setting', actions: ['view', 'edit'], special: [], hint: 'Which system (Mantap, Nursery, …) may open which Worker CMMS module. One setting for every company' }
+      { key: 'records', label: 'Machinery Record', actions: ['view', 'add', 'edit', 'delete'], special: [], hint: 'Meter readings (SMU) and diesel tank dipping' }
+    ]
+  },
+  {
+    key: 'worker',
+    label: 'Worker CMMS',
+    sections: [
+      { key: 'worker', label: 'Worker CMMS', actions: ['view'], special: [], hint: 'Machinery in Mantap, Nursery and other systems. Which modules inside: that system’s own user setting' },
+      { key: 'worker_setting', label: 'System setting', actions: ['view', 'edit'], special: [], hint: 'Which system may open which Worker CMMS module. One setting for every company' }
     ]
   },
   {
@@ -65,14 +72,13 @@ export const ROLE_MODEL = [
   {
     key: 'machinery',
     label: 'Machinery Manage',
-    sections: ['work', 'machines', 'suppliers', 'records', 'worker_setting'],
+    sections: ['work', 'machines', 'suppliers', 'records'],
     pages: [
       {
         section: 'work',
         label: 'Maintenance Work Manage',
         options: [
           { key: 'view', label: 'View page', actions: ['view'] },
-          { key: 'add', label: 'Send requests from the mobile app (site workers)', actions: ['add'] },
           { key: 'edit', label: 'Edit cases, approve and send to supplier', actions: ['edit', 'send'] },
           { key: 'solve', label: 'Solve / close cases', actions: ['solve'] },
           { key: 'delete', label: 'Delete cases', actions: ['delete'] }
@@ -101,11 +107,27 @@ export const ROLE_MODEL = [
           { key: 'view', label: 'View meter readings and dipping records', actions: ['view'] },
           { key: 'manage', label: 'Add / edit / delete meter readings and dipping records', actions: ['add', 'edit', 'delete'] }
         ]
+      }
+    ]
+  },
+  // Worker CMMS (the phone screens). Who may use it at all is set here; which
+  // modules inside (Diesel, Service) is set by the system the person signs in
+  // through (Mantap: MANTAP User Setting). Set by Machinery Manage admins.
+  {
+    key: 'worker',
+    label: 'Worker CMMS',
+    adminKey: 'machinery',
+    sections: ['worker', 'worker_setting'],
+    pages: [
+      {
+        section: 'worker',
+        label: 'Worker CMMS',
+        options: [{ key: 'view', label: 'Use Worker CMMS (Machinery in Mantap, Nursery and other systems)', actions: ['view'] }]
       },
       {
         section: 'worker_setting',
-        label: 'Worker CMMS setting',
-        options: [{ key: 'manage', label: 'Set which system (Mantap, Nursery, …) may open which Worker CMMS module', actions: ['view', 'edit'] }]
+        label: 'System setting',
+        options: [{ key: 'manage', label: 'Set which system may open which Worker CMMS module', actions: ['view', 'edit'] }]
       }
     ]
   },
@@ -388,7 +410,8 @@ export function portalModules(company, perms, isSuperAdmin) {
   return {
     cmms: Boolean(company.cmms_enabled && perms.any(['work', 'machines', 'suppliers'])),
     fuel: Boolean(company.diesel_enabled && perms.any(['claims', 'usage', 'cards', 'report', 'fuel_record', 'topup'])),
-    worker: Boolean((company.diesel_enabled && perms.can('fuel_record', 'add')) || (company.cmms_enabled && perms.can('work', 'add'))),
+    // Worker CMMS: the phone screens (worker), and / or its System setting
+    worker: Boolean(perms.can('worker', 'view') || (company.cmms_enabled && perms.can('worker_setting', 'edit'))),
     renewal: Boolean(company.cmms_enabled && perms.can('machines', 'view')),
     // Worker CMMS setting (one for every company): super admins, and people given it in User Access
     workerSetting: Boolean(isSuperAdmin || (company.cmms_enabled && perms.can('worker_setting', 'edit'))),

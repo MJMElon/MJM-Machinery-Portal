@@ -271,6 +271,8 @@ function useWorker() {
     loc,
     pickLocation,
     ready: loaded && perms.loaded,
+    // Not given Worker CMMS in CMMS 2 User Access (for this company)
+    noAccess: Boolean(perms.worker && !perms.worker.access),
     canFuel: Boolean(current?.diesel_enabled) && perms.can('fuel_record', 'add'),
     canService: Boolean(current?.cmms_enabled) && perms.can('work', 'add')
   }
@@ -288,6 +290,7 @@ export function WorkerHome() {
   const pending = usePendingRequests(w.canService && service ? w.current : null, w.user)
   if (!w.ready || !system.loaded) return <Loading />
   if (!w.current) return <Notice title={t('No company')} body={t('No company is set up for this app yet. Ask the office.')} />
+  if (w.noAccess) return <Notice title={t('No access')} body={t('Worker CMMS is not open for you in {company}. Ask the office to tick Worker CMMS for you in CMMS 2 User Access.', { company: w.current.name })} />
   if (!fuel && !service) return <Notice title={t('Not available')} body={t('Nothing is open here for this system. Ask the office.')} />
   return (
     <div className="mx-auto max-w-md space-y-4">

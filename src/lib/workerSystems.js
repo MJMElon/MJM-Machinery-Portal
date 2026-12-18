@@ -42,6 +42,7 @@ export async function saveWorkerSystem(row, isNew) {
     home_url: home,
     modules: WORKER_MODULES.map((m) => m.key).filter((m) => (row.modules || []).includes(m)),
     is_active: row.is_active !== false,
+    user_setting: row.user_setting === true,
     sort_order: Number(row.sort_order) || 0,
     updated_at: new Date().toISOString()
   }

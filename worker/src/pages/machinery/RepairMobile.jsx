@@ -104,7 +104,7 @@ export default function RepairMobile() {
     return (
       <Notice
         title={t('No access')}
-        body={t('You cannot send requests for {company} yet. Ask your admin to tick “Send requests from the mobile app” (Maintenance Work Manage) for you.', { company: company.name })}
+        body={t('You cannot send requests for {company}. Ask your admin.', { company: company.name })}
       />
     )
 
