@@ -20,6 +20,8 @@ const DEFAULTS = [
   { key: 'mantap', name: 'Mantap', title: 'MANTAP', home_url: 'https://mantap.opispro.com/#/m/home', modules: WORKER_MODULES, is_active: true }
 ]
 
+const norm = (v) => String(v || '').trim().toLowerCase()
+
 const read = (k) => {
   try {
     return localStorage.getItem(k)
@@ -64,6 +66,8 @@ function pick(rows, key, known) {
   const home = /^https?:\/\//i.test(s.home_url || '') ? s.home_url : PORTAL_HOME
   const active = s.is_active !== false
   const modules = active ? (s.modules || []).filter((m) => WORKER_MODULES.includes(m)) : []
+  // Businesses this system is for (Mantap → Plantation, Nursery → Nursery); none = every business.
+  const businesses = (s.businesses || []).map(norm).filter(Boolean)
   return {
     key: s.key,
     name: s.name || s.key,
@@ -72,7 +76,12 @@ function pick(rows, key, known) {
     modules,
     active,
     loaded: known,
-    allowed: (m) => modules.includes(m)
+    allowed: (m) => modules.includes(m),
+    businesses,
+    /** A company / location of this business is for this system. */
+    inBusiness: (name) => !businesses.length || businesses.includes(norm(name)),
+    /** Any of these business names. */
+    inAnyBusiness: (names) => !businesses.length || (names || []).some((n) => businesses.includes(norm(n)))
   }
 }
 
@@ -84,7 +93,9 @@ let started = false
 
 async function load() {
   if (!supabase) return
-  const { data, error } = await supabase.from(SYSTEM_TABLE).select('key,name,title,home_url,modules,is_active').order('sort_order')
+  let { data, error } = await supabase.from(SYSTEM_TABLE).select('key,name,title,home_url,modules,is_active,businesses').order('sort_order')
+  // Before the businesses column (SQL not run yet): every business, as before.
+  if (error && ['42703', 'PGRST204'].includes(error.code)) ({ data, error } = await supabase.from(SYSTEM_TABLE).select('key,name,title,home_url,modules,is_active').order('sort_order'))
   if (error) {
     // No table yet (SQL not run): every module is open, as before. No signal: the last setting seen is kept.
     if (!state.loaded && /does not exist|schema cache|PGRST205|42P01/i.test(`${error.code} ${error.message}`)) set(pick(DEFAULTS, KEY_NOW, true))

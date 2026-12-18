@@ -116,6 +116,9 @@ export default function WorkerSystems() {
                       Bar: {r.title || r.name} · Home: {r.home_url || 'CMMS 2'}
                     </span>
                     <span className="block text-xs text-slate-500">
+                      Locations: {r.businesses?.length ? `${r.businesses.join(', ')} business` : 'every business'}
+                    </span>
+                    <span className="block text-xs text-slate-500">
                       {r.user_setting ? `Each person’s modules: ${r.name}’s own user setting` : 'Each person: every module ticked here'}
                     </span>
                   </td>
@@ -173,7 +176,11 @@ export default function WorkerSystems() {
 }
 
 function SystemForm({ row, isNew, onClose, onSaved }) {
+  const { businesses } = useCompany()
   const [f, setF] = useState(row)
+  // The column is there when the rows carry it (or no row was read yet).
+  const hasBusinesses = isNew || Array.isArray(row.businesses)
+  const picked = f.businesses || []
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const set = (k) => (e) => setF((v) => ({ ...v, [k]: e.target.value }))
@@ -219,6 +226,23 @@ function SystemForm({ row, isNew, onClose, onSaved }) {
             </label>
           ))}
         </div>
+        {hasBusinesses && businesses.length > 0 && (
+          <div>
+            <span className="mb-1 block text-sm font-medium text-slate-700">Business</span>
+            <span className="mb-1 block text-xs text-slate-500">Worker CMMS opened from this system shows only the companies, locations and machines of these businesses. None ticked: every business.</span>
+            {businesses.map((b) => (
+              <label key={b.id} className="flex min-h-[44px] items-center gap-3 text-sm text-slate-800">
+                <input
+                  type="checkbox"
+                  className="h-5 w-5 accent-[rgb(var(--brand))]"
+                  checked={picked.includes(b.name)}
+                  onChange={() => setF((v) => ({ ...v, businesses: picked.includes(b.name) ? picked.filter((x) => x !== b.name) : [...picked, b.name] }))}
+                />
+                {b.name}
+              </label>
+            ))}
+          </div>
+        )}
         <label className="flex min-h-[44px] items-start gap-3 py-2 text-sm text-slate-800">
           <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-[rgb(var(--brand))]" checked={f.user_setting === true} onChange={(e) => setF((v) => ({ ...v, user_setting: e.target.checked }))} />
           <span>

@@ -5,7 +5,7 @@ import { IconCamera, IconCheck, IconClock } from '../../components/icons.jsx'
 import { listFuelRecords, listTanks, listVehicles, tanksFor, openRecordPhoto, recordPhotos, removeRecordPhoto, saveFuelRecord, setFuelRecordLitres, signRecordPhotos, uploadRecordPhoto, vehicleLabel } from '../../lib/diesel.js'
 import { METER_READER_VERSION, readMeterPhoto, warmMeterReader } from '../../lib/ocr.js'
 import { machineStatus } from '../../lib/cmms.js'
-import { listLocations } from '../../lib/companies.js'
+import { inSystem, listLocations } from '../../lib/companies.js'
 import { SITE_LOCATION_EVENT, SITE_LOCATION_KEY } from '../machinery/RepairMobile.jsx'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import { day, num, sum, today } from '../../lib/format.js'
@@ -95,7 +95,8 @@ export default function FuelRecordMobile() {
   }, [load])
 
   // Machines that take fuel and are in use
-  const usable = useMemo(() => machines.filter((m) => m.fuel_type !== 'none' && machineStatus(m) !== 'inactive'), [machines])
+  // (of this system's business: a nursery does not see Suai's)
+  const usable = useMemo(() => machines.filter((m) => m.fuel_type !== 'none' && machineStatus(m) !== 'inactive' && inSystem(m)), [machines])
   const machineById = useMemo(() => new Map(machines.map((m) => [m.id, m])), [machines])
   // ...of the location chosen (all of them when no location is chosen)
   const here = useMemo(() => usable.filter((m) => !loc || m.location_id === loc), [usable, loc])
@@ -771,7 +772,7 @@ function History({ records, machineById, tankName, loc, locations, onRefresh, ma
   const here = useMemo(
     () =>
       records
-        .filter((r) => !loc || machineById.get(r.machine_id)?.location_id === loc)
+        .filter((r) => (!loc || machineById.get(r.machine_id)?.location_id === loc) && inSystem(machineById.get(r.machine_id)))
         .sort((a, b) => String(b.record_date).localeCompare(String(a.record_date)) || String(b.created_at || '').localeCompare(String(a.created_at || ''))),
     [records, loc, machineById]
   )

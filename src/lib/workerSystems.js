@@ -44,6 +44,9 @@ export async function saveWorkerSystem(row, isNew) {
     is_active: row.is_active !== false,
     user_setting: row.user_setting === true,
     sort_order: Number(row.sort_order) || 0,
+    // Businesses the system is for (Mantap → Plantation, Nursery → Nursery); [] = every business.
+    // Only sent once the column is there (migration 20270227120000).
+    ...(Array.isArray(row.businesses) ? { businesses: row.businesses } : {}),
     updated_at: new Date().toISOString()
   }
   const q = isNew ? supabase.from(SYSTEM_TABLE).insert({ key, ...values }) : supabase.from(SYSTEM_TABLE).update(values).eq('key', key)

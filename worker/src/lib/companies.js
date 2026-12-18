@@ -1,3 +1,4 @@
+import { getSystem } from './system.js'
 import { supabase, BLOCK_TABLE, BUSINESS_COMPANY_TABLE, BUSINESS_TABLE, COMPANY_TABLE, LOCATION_TABLE } from './supabase.js'
 
 // Businesses and companies follow the Intranet's master data: a Business
@@ -207,6 +208,18 @@ export async function deleteBlock(id) {
  * its sort order), each with `business` (name) and `from_intranet`.
  * [] before the locations migration.
  */
+const blockedByCompany = new Map() // company id → ids of locations of another business than the system's
+
+/**
+ * Is this machine for the system Worker CMMS was opened from? Machines at a
+ * location of another business are not (a nursery does not see Suai's).
+ * Machines with no location stay. Call after listLocations for the company.
+ */
+export function inSystem(machine) {
+  const blocked = blockedByCompany.get(machine?.company_id)
+  return !blocked || !machine?.location_id || !blocked.has(machine.location_id)
+}
+
 export async function listLocations(companyId) {
   let { data, error } = await supabase
     .from(LOCATION_TABLE)
@@ -220,9 +233,14 @@ export async function listLocations(companyId) {
     if (missing(error)) return []
     throw friendly(error)
   }
-  return (data || [])
-    .filter((l) => l.is_active !== false)
-    .map((l) => ({ ...l, business: l.business?.name || '', business_order: l.business?.sort_order ?? 0, from_intranet: Boolean(l.intranet_id) }))
+  const all = (data || []).map((l) => ({ ...l, business: l.business?.name || '', business_order: l.business?.sort_order ?? 0, from_intranet: Boolean(l.intranet_id) }))
+  // Opened from a system tied to businesses (Mantap → Plantation, Nursery → Nursery):
+  // only that business's locations, and its machines (see inSystem).
+  const sys = getSystem()
+  const mine = (l) => sys.inBusiness(l.business)
+  blockedByCompany.set(companyId, new Set(all.filter((l) => !mine(l)).map((l) => l.id)))
+  return all
+    .filter((l) => l.is_active !== false && mine(l))
     .sort((a, b) => a.business_order - b.business_order || a.business.localeCompare(b.business) || (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.name.localeCompare(b.name))
 }
 

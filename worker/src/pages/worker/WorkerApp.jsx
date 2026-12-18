@@ -7,7 +7,7 @@ import { useAuth } from '../../auth/AuthContext.jsx'
 import { usePerms } from '../../lib/perms.js'
 import { caseNo, caseSummary, isRequest } from '../../lib/cases.js'
 import { listLatestUpdates, listMachines, listMyCases, listMyPendingRequests } from '../../lib/cmms.js'
-import { listLocations } from '../../lib/companies.js'
+import { inSystem, listLocations } from '../../lib/companies.js'
 import { SITE_LOCATION_EVENT, SITE_LOCATION_KEY, myStatus } from '../machinery/RepairMobile.jsx'
 import { WorkerPrefs, usePrefs, useT } from './prefs.jsx'
 import { useSystem } from '../../lib/system.js'
@@ -220,7 +220,7 @@ export function WorkerFuel() {
 
 // The person's company, site and rights, shared by the start screen and the service module.
 function useWorker() {
-  const { current, companies, select, loaded } = useCompany()
+  const { current, active, select, loaded } = useCompany()
   const { user } = useAuth()
   const perms = usePerms(current?.id)
   const [locations, setLocations] = useState([])
@@ -261,7 +261,7 @@ function useWorker() {
     window.dispatchEvent(new CustomEvent(LOC_EVENT, { detail: v }))
   }
   // Companies that have at least one of the two modules.
-  const choices = useMemo(() => companies.filter((c) => c.is_active !== false && (c.cmms_enabled || c.diesel_enabled)), [companies])
+  const choices = useMemo(() => active.filter((c) => c.cmms_enabled || c.diesel_enabled), [active]) // of this system's businesses
   return {
     current,
     choices,
@@ -378,9 +378,9 @@ export function WorkerBreakdown() {
     if (!current) return
     let active = true
     setMachines(null)
-    listMachines(current.id)
-      .catch(() => [])
-      .then((m) => active && setMachines(m.filter((x) => x.is_active !== false)))
+    // Locations first: they tell which machines are of this system's business (inSystem).
+    Promise.all([listMachines(current.id).catch(() => []), listLocations(current.id).catch(() => [])])
+      .then(([m]) => active && setMachines(m.filter((x) => x.is_active !== false && inSystem(x))))
     return () => {
       active = false
     }

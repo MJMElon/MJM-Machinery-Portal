@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { groupByBusiness, listBusinesses, listCompanies } from './companies.js'
+import { useSystem } from './system.js'
 
 // The company the user is working in (chosen in the top bar). Every module on
 // the main page works on this company. Companies are grouped by business, the
@@ -98,9 +99,14 @@ export function CompanyProvider({ children }) {
   }, [reload])
 
   // Inactive companies are kept for history but not offered in the switcher.
-  const active = useMemo(() => companies.filter((c) => c.is_active !== false), [companies])
+  // Opened from a system tied to businesses (Mantap → Plantation, Nursery → Nursery): only their companies.
+  const system = useSystem()
+  const active = useMemo(() => {
+    const names = (c) => businesses.filter((b) => (c.business_ids || []).includes(b.id)).map((b) => b.name)
+    return companies.filter((c) => c.is_active !== false && (!businesses.length || system.inAnyBusiness(names(c))))
+  }, [companies, businesses, system])
   const groups = useMemo(() => groupByBusiness(businesses, active), [businesses, active])
-  const current = companies.find((c) => c.id === currentId) || active[0] || null
+  const current = active.find((c) => c.id === currentId) || active[0] || null
   const businessesOf = useCallback(
     (c) => businesses.filter((b) => (c?.business_ids || []).includes(b.id)),
     [businesses]
@@ -112,7 +118,7 @@ export function CompanyProvider({ children }) {
 
   return (
     <CompanyContext.Provider
-      value={{ companies, businesses, groups, current, businessesOf, select, reload, loaded, error }}
+      value={{ companies, active, businesses, groups, current, businessesOf, select, reload, loaded, error }}
     >
       {children}
     </CompanyContext.Provider>
