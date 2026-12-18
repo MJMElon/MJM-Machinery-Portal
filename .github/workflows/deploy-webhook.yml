@@ -100,6 +100,13 @@ jobs:
             --project-ref "${{ steps.check.outputs.ref }}" \
             --no-verify-jwt --yes
 
+      - name: Deploy worker-cmms-check (may this person use Worker CMMS? asked by the nursery FC Portal)
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          supabase functions deploy worker-cmms-check \
+            --project-ref "${{ steps.check.outputs.ref }}" \
+            --no-verify-jwt --yes
+
       - name: Deploy sync-intranet (businesses / companies from MJM Intranet)
         if: steps.check.outputs.skip != 'true'
         run: |

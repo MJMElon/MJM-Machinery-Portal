@@ -32,3 +32,8 @@ verify_jwt = false
 # Called by the AI agent (no Supabase sign-in). Each call must carry the
 # FLEET_IMPORT_KEY secret in the x-api-key header; the function checks it.
 verify_jwt = false
+
+[functions.worker-cmms-check]
+# Called by the nursery FC Portal with the person's nursery sign-in token, which the
+# function checks with the nursery's own Supabase; no CMMS 2 JWT to verify.
+verify_jwt = false
