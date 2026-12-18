@@ -278,6 +278,7 @@ const MS = {
   'Tap a photo to take it again.': 'Tekan gambar untuk ambil semula.',
   'After': 'Selepas',
   Retake: 'Ambil semula',
+  'Use the phone camera': 'Guna kamera telefon',
   'Proceed to save': 'Teruskan simpan',
   'Save this photo as:': 'Simpan gambar ini sebagai:',
   'Tap to open the camera': 'Tekan untuk buka kamera',

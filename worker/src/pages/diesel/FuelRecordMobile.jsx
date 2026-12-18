@@ -410,15 +410,26 @@ function Camera({ shots, onDrop, message, checking, onPhoto, onKeepUnchecked, on
     let stopped = false
     async function start() {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
-          audio: false
-        })
+        // No answer from the phone in 8 s (no permission asked, a blocked camera): the phone's camera app instead
+        stream = await Promise.race([
+          navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+            audio: false
+          }),
+          new Promise((_, no) => setTimeout(() => no(new Error('camera timeout')), 8000))
+        ])
         if (stopped) return stream.getTracks().forEach((tr) => tr.stop())
         video.current.srcObject = stream
         await video.current.play().catch(() => {})
+        // The camera must show a picture within 5 s; a black / frozen camera → the phone's camera app
+        const t0 = Date.now()
+        while (!stopped && !(video.current?.videoWidth > 0) && Date.now() - t0 < 5000) await new Promise((r) => setTimeout(r, 200))
+        if (stopped) return
+        if (!(video.current?.videoWidth > 0)) throw new Error('no picture')
         setLive(true)
-      } catch {
+      } catch (e) {
+        console.warn('[camera] live camera not used:', e?.message || e)
+        stream?.getTracks().forEach((tr) => tr.stop())
         if (!stopped) setLive(false)
       }
     }
@@ -465,9 +476,9 @@ function Camera({ shots, onDrop, message, checking, onPhoto, onKeepUnchecked, on
       {/* The camera as it is: nothing to line up with. Kept short so the take-photo button fits on the screen
           (the photo itself is the full camera picture). */}
       <div className="relative overflow-hidden rounded-2xl bg-black">
-        <video ref={video} playsInline muted autoPlay className={`block h-[45vh] max-h-[26rem] w-full object-cover ${live ? '' : 'hidden'}`} />
+        <video ref={video} playsInline muted autoPlay className={`block h-[45vh] max-h-[26rem] w-full object-cover ${live === false ? 'hidden' : ''}`} />
         {live === null && (
-          <div className="flex h-72 items-center justify-center text-white">
+          <div className="absolute inset-0 flex items-center justify-center bg-black text-white">
             <Spinner className="h-8 w-8" />
           </div>
         )}
@@ -547,6 +558,13 @@ function Camera({ shots, onDrop, message, checking, onPhoto, onKeepUnchecked, on
         </button>
         <span />
       </div>
+      )}
+
+      {/* The live camera not working on this phone: its own camera app (as in Stock) */}
+      {!choosing && live && (
+        <button type="button" onClick={() => fileInput.current?.click()} disabled={checking} className="mx-auto block text-sm font-semibold text-brand underline">
+          {t('Use the phone camera')}
+        </button>
       )}
 
       {/* The two photos, ticked as they are taken (any order); tap one to take it again */}
