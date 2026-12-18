@@ -46,8 +46,6 @@ export default function FuelRecordMobile() {
   const { user } = useAuth()
   const [machines, setMachines] = useState([])
   const [records, setRecords] = useState([])
-  // Keep the meter reader on this phone while there is a signal (it then works offline too)
-  useEffect(() => warmMeterReader(), [])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [shots, setShots] = useState({}) // slot → { file, url, value?, unchecked? }
@@ -120,6 +118,13 @@ export default function FuelRecordMobile() {
     if (v && machineId && machineById.get(machineId)?.location_id !== v) setMachineId('')
   }
   const mine = records.filter((r) => r.created_by === user?.id && r.record_date === today())
+
+  // Keep the meter reader on this phone while there is a signal (it then works offline too).
+  // Only while the camera is off (record sent, or History): loading it next to the live camera
+  // is too much for some phones.
+  useEffect(() => {
+    if (saved || history) warmMeterReader()
+  }, [saved, history])
 
   // ---- photos
   const firstMissing = (s) => SLOTS.find((k) => !s[k])

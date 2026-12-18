@@ -1086,13 +1086,22 @@ async function readLightDigits(source, recognize, allowZero) {
 
 // A second reader that only knows digits and takes each window as one word.
 let digitWorker = null
+let digitLoading = null
 async function getDigitWorker() {
-  const T = await loadTesseract()
-  if (!digitWorker) {
-    digitWorker = await T.createWorker('eng')
-    await digitWorker.setParameters({ tessedit_char_whitelist: '0123456789', tessedit_pageseg_mode: '8' })
-  }
-  return digitWorker
+  if (digitWorker) return digitWorker
+  // One meter reader only, even when asked twice at once (the background load and a photo)
+  if (!digitLoading)
+    digitLoading = (async () => {
+      const T = await loadTesseract()
+      const w = await T.createWorker('eng')
+      await w.setParameters({ tessedit_char_whitelist: '0123456789', tessedit_pageseg_mode: '8' })
+      digitWorker = w
+      return w
+    })().catch((e) => {
+      digitLoading = null
+      throw e
+    })
+  return digitLoading
 }
 
 /** With a signal: load the meter reader now (in the background), so the phone keeps it

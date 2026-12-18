@@ -4,6 +4,7 @@ import { PageErrorBoundary, lazyPage } from './lib/lazyPage.jsx'
 import { useAuth } from './auth/AuthContext.jsx'
 import { INTRANET_URL } from './lib/supabase.js'
 import { useSystem } from './lib/system.js'
+import { LINKED_SIGN_IN } from './lib/linkIn.js'
 import { Card, Spinner } from './components/ui.jsx'
 
 // Worker CMMS: the phone screens of CMMS 2, its own page (worker/) with an
@@ -72,6 +73,8 @@ function RequireMachineryUser() {
   if (!user) {
     if (handoff === 'pending') return <FullSpinner label="Signing in from MJM Intranet…" />
     if (handoff === 'failed') return <GoToIntranet title="Could not sign in" body={handoffError} />
+    // Opened from a system that signs its own people in (Mantap): go back and open it again, with signal
+    if (handoff === 'link_failed' || (LINKED_SIGN_IN && system.key !== 'cmms')) return <OpenAgain system={system} />
     return <RedirectToIntranet />
   }
   if (access === 'unknown') return <FullSpinner />
@@ -97,6 +100,16 @@ function RedirectToIntranet() {
     return () => clearTimeout(t)
   }, [])
   return <GoToIntranet title="Please log in at MJM Intranet" body="Machinery uses your MJM Intranet login. Taking you there… then open Machinery again." />
+}
+
+function OpenAgain({ system }) {
+  return (
+    <Box title="Could not sign in" body={`Go back to ${system.name} and open Machinery again. The first time on this phone needs signal.`}>
+      <a href={system.homeUrl} className="mt-4 inline-flex h-11 items-center rounded-xl bg-brand px-5 text-sm font-semibold text-white hover:bg-brand-dark">
+        Back to {system.name}
+      </a>
+    </Box>
+  )
 }
 
 function GoToIntranet({ title, body }) {

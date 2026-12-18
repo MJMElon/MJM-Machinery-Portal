@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { supabase, supabaseEnabled, ADMIN_TABLE, INTRANET_URL } from '../lib/supabase.js'
 import { getSystem } from '../lib/system.js'
+import { forgetLinkedPerson, linkSignIn } from '../lib/linkIn.js'
 
 // The portal has no login page: people sign in at MJM Intranet
 // and open the portal from there. MJM Intranet appends a 60-second token
@@ -20,6 +21,7 @@ export function AuthProvider({ children }) {
   const [fullName, setFullName] = useState('')
   const [ready, setReady] = useState(false)
   // Token hand-off from MJM Intranet: none | pending | failed
+  // ('link_failed': the system that linked here signs its own people in, and that did not work)
   const [handoff, setHandoff] = useState(() => (peekGwToken() ? 'pending' : 'none'))
   const [handoffError, setHandoffError] = useState('')
 
@@ -32,9 +34,12 @@ export function AuthProvider({ children }) {
     ;(async () => {
       // The token is single-use, so the hand-off runs once per page load and
       // its result is shared (React StrictMode mounts effects twice in dev).
+      // A link from Mantap (or another system that signs its people in) comes first
+      const linked = await linkSignIn().catch(() => ({ ok: false }))
       const result = await handoffOnce()
       if (active) {
-        if (!result || result.ok) setHandoff('none')
+        if (linked && !linked.ok) setHandoff('link_failed')
+        else if (!result || result.ok) setHandoff('none')
         else {
           setHandoffError(result.error)
           setHandoff('failed')
@@ -91,6 +96,7 @@ export function AuthProvider({ children }) {
 
   // Log out of Machinery and go back to the home page of the system it was opened from.
   const logout = useCallback(async () => {
+    forgetLinkedPerson()
     await supabase?.auth.signOut()
     window.location.replace(getSystem().homeUrl)
   }, [])
