@@ -3,14 +3,13 @@ import { ModuleList } from '../../components/Desktop.jsx'
 import { EMBEDDED } from '../../components/Shell.jsx'
 import { DIESEL_MODULES, fuelWindow } from './DieselLayout.jsx'
 import { MyFleetCards } from '../../components/diesel/MyFleetCards.jsx'
-import { TaskBar } from '../../components/diesel/TaskBar.jsx'
 
 // Fuel Manage landing page: the modules as wide buttons in two equal
 // columns (icon, then the name; press and hold to drag them into another order); each opens as its own page. Modules the person has no
 // access to are not shown. On top: My fleet card (the person's own cards:
 // this month's quota meter and the latest purchases; a Fuel Manage admin or
-// super admin sees every fleet card of the company there), then the task bar
-// (pending tasks: approvals, top ups, claims to pay, fill-ups to claim).
+// super admin sees every fleet card of the company there).
+// Reminders (approvals, fill-ups to claim) are in the bell of the top bar.
 export default function DieselHome() {
   const { access, company } = useOutletContext()
   const navigate = useNavigate()
@@ -20,7 +19,6 @@ export default function DieselHome() {
   return (
     <div>
       <MyFleetCards company={company} />
-      <TaskBar company={company} access={access} />
       <ModuleList modules={modules} orderKey="fuel-list" columns={2} onOpen={(m) => navigate(m.path)} />
     </div>
   )
