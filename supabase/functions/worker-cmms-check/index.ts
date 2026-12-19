@@ -19,7 +19,9 @@
 // session: true also hands back a one-time CMMS 2 sign-in (token_hash) and a code
 // for the person (mu), for the link: the person signed in at the nursery is then
 // signed in to Worker CMMS too, as Mantap does (worker/src/lib/linkIn.js).
-//   { access: true | false, reason?, token_hash?, mu? }
+// The answer also names the modules CMMS 2's Worker CMMS setting opens for the
+// system (modules), so the system shows no tile CMMS 2 has unticked for it.
+//   { access: true | false, reason?, modules?, token_hash?, mu? }
 
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { serveWithOrigins } from '../_shared/cors.ts'
@@ -73,6 +75,11 @@ serveWithOrigins(async (req) => {
   }
   if (!access) return reply({ access, reason: 'no_worker_cmms' })
 
+  // The modules CMMS 2's Worker CMMS setting opens for this system (its row's ticks;
+  // none when the row is off). The system shows only these tiles. null: not readable.
+  const { data: row, error: rowErr } = await db.from('machinery_worker_systems').select('modules, is_active').eq('key', String(body.system)).maybeSingle()
+  const modules = rowErr ? null : row ? (row.is_active === false ? [] : ((row.modules ?? []) as string[])) : null
+
   // 3. Which modules inside: the system's own setting, kept for Worker CMMS
   const rights = await systemRights(sys, token)
   if (rights) {
@@ -89,11 +96,11 @@ serveWithOrigins(async (req) => {
   }
 
   // 4. A tile pressed: a one-time sign-in to CMMS 2 for the link
-  if (body.session !== true) return reply({ access })
+  if (body.session !== true) return reply({ access, modules })
   const { data: l, error: lErr } = await db.auth.admin.generateLink({ type: 'magiclink', email })
   const token_hash = lErr ? null : l?.properties?.hashed_token ?? null
   const mu = 'n' + (await sha(`${body.system}:${own.user_id}`)).slice(0, 16)
-  return reply({ access, mu, ...(token_hash ? { token_hash } : {}) })
+  return reply({ access, modules, mu, ...(token_hash ? { token_hash } : {}) })
 })
 
 // Companies of the businesses the system is for (CMMS 2 → Worker CMMS → System
