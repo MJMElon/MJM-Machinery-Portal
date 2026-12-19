@@ -46,6 +46,9 @@ export const MACHINE_STATUS = {
 }
 /** Status of a machine row (older rows only carry is_active). */
 export const machineStatus = (m) => m?.status || (m?.is_active === false ? 'inactive' : 'active')
+/** May a worker pick this machine on a form? Only Active estate machines: not Inactive, not
+ *  Insurance only, and not an HQ vehicle (Machinery Profile). History still shows them all. */
+export const pickableMachine = (m) => Boolean(m) && machineStatus(m) === 'active' && !m.hq_vehicle
 
 export const MACHINE_TYPES = ['Light vehicle', 'Pickup', 'Lorry', 'Van', 'Bus', 'Excavator', 'Bulldozer', 'Wheel loader', 'Backhoe', 'Tractor', 'Forklift', 'Crane', 'Generator', 'Compressor', 'Other']
 export const SERVICE_UNITS = [

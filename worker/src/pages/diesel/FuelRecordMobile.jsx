@@ -4,7 +4,7 @@ import { Spinner } from '../../components/ui.jsx'
 import { IconCamera, IconCheck, IconClock } from '../../components/icons.jsx'
 import { listFuelRecords, listTanks, listVehicles, tanksFor, openRecordPhoto, recordPhotos, removeRecordPhoto, saveFuelRecord, setFuelRecordLitres, signRecordPhotos, uploadRecordPhoto, vehicleLabel } from '../../lib/diesel.js'
 import { METER_READER_VERSION, readMeterPhoto, warmMeterReader } from '../../lib/ocr.js'
-import { machineStatus } from '../../lib/cmms.js'
+import { pickableMachine } from '../../lib/cmms.js'
 import { inSystem, listLocations } from '../../lib/companies.js'
 import { SITE_LOCATION_EVENT, SITE_LOCATION_KEY } from '../machinery/RepairMobile.jsx'
 import { useAuth } from '../../auth/AuthContext.jsx'
@@ -96,7 +96,7 @@ export default function FuelRecordMobile() {
 
   // Machines that take fuel and are in use
   // (of this system's business: a nursery does not see Suai's)
-  const usable = useMemo(() => machines.filter((m) => m.fuel_type !== 'none' && machineStatus(m) !== 'inactive' && inSystem(m)), [machines])
+  const usable = useMemo(() => machines.filter((m) => m.fuel_type !== 'none' && pickableMachine(m) && inSystem(m)), [machines])
   const machineById = useMemo(() => new Map(machines.map((m) => [m.id, m])), [machines])
   // ...of the location chosen (all of them when no location is chosen)
   const here = useMemo(() => usable.filter((m) => !loc || m.location_id === loc), [usable, loc])

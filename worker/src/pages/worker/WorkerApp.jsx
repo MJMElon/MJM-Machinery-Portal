@@ -6,7 +6,7 @@ import { CompanyProvider, useCompany } from '../../lib/CompanyContext.jsx'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import { usePerms } from '../../lib/perms.js'
 import { caseNo, caseSummary, isRequest } from '../../lib/cases.js'
-import { listLatestUpdates, listMachines, listMyCases, listMyPendingRequests } from '../../lib/cmms.js'
+import { listLatestUpdates, listMachines, pickableMachine, listMyCases, listMyPendingRequests } from '../../lib/cmms.js'
 import { inSystem, listLocations } from '../../lib/companies.js'
 import { SITE_LOCATION_EVENT, SITE_LOCATION_KEY, myStatus } from '../machinery/RepairMobile.jsx'
 import { WorkerPrefs, usePrefs, useT } from './prefs.jsx'
@@ -380,7 +380,7 @@ export function WorkerBreakdown() {
     setMachines(null)
     // Locations first: they tell which machines are of this system's business (inSystem).
     Promise.all([listMachines(current.id).catch(() => []), listLocations(current.id).catch(() => [])])
-      .then(([m]) => active && setMachines(m.filter((x) => x.is_active !== false && inSystem(x))))
+      .then(([m]) => active && setMachines(m.filter((x) => pickableMachine(x) && inSystem(x))))
     return () => {
       active = false
     }
