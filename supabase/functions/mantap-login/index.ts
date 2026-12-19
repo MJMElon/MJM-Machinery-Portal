@@ -139,9 +139,11 @@ async function person(db: any, token: string, body: { session?: boolean; company
     return error ? null : data?.properties?.hashed_token ?? null
   }
 
-  // The Machinery items ticked for them in MANTAP User Setting (not set: everything)
+  // The Machinery items ticked for them in MANTAP User Setting. None of the Machinery items set:
+  // everything, as Mantap's own Machinery card reads it (lib/modules.ts, preview). Change one, change the other.
   const mp = p.mobile_permissions
-  const on = (k: string) => !mp || mp[k] === 'edit' || mp[k] === 'view'
+  const anySet = !!mp && ['mach_daily', 'mach_diesel', 'mach_repair'].some((k) => k in mp)
+  const on = (k: string) => !anySet || mp![k] === 'edit' || mp![k] === 'view'
   const daily = on('mach_daily'), diesel = on('mach_diesel'), repair = on('mach_repair')
 
   // Their own Machinery login (made by MJM Intranet), not a phone login: sign in to it

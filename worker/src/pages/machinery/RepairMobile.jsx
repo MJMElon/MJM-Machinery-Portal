@@ -4,7 +4,7 @@ import { Spinner } from '../../components/ui.jsx'
 import { IconBack, IconCamera, IconCheck, IconMic, IconWarning } from '../../components/icons.jsx'
 import { CASE_TYPES, PROBLEMS, caseNo, caseType, serviceCheck, smuUnit } from '../../lib/cases.js'
 import { readMeterPhoto } from '../../lib/ocr.js'
-import { getMyCase, lastSmu, listMachines, removeCaseFile, submitCase, uploadCaseFile, useCmmsAccess } from '../../lib/cmms.js'
+import { getMyCase, lastSmu, listMachines, pickableMachine, removeCaseFile, submitCase, uploadCaseFile, useCmmsAccess } from '../../lib/cmms.js'
 import { inSystem, listLocations } from '../../lib/companies.js'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { useAuth } from '../../auth/AuthContext.jsx'
@@ -64,7 +64,7 @@ export default function RepairMobile() {
     try {
       const [m, l, req] = await Promise.all([listMachines(company.id), listLocations(company.id).catch(() => []), requestId ? getMyCase(requestId) : null])
       setRequest(req)
-      setMachines(m.filter((x) => (x.is_active !== false && inSystem(x)) || x.id === req?.machine_id))
+      setMachines(m.filter((x) => (pickableMachine(x) && inSystem(x)) || x.id === req?.machine_id))
       setLocations(l)
       setLoc((v) => (v && !l.some((x) => x.id === v) ? '' : v))
       setError('')
