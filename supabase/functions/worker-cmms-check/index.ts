@@ -22,6 +22,8 @@
 // The answer also names the modules CMMS 2's Worker CMMS setting opens for the
 // system (modules), so the system shows no tile CMMS 2 has unticked for it.
 //   { access: true | false, reason?, modules?, token_hash?, mu? }
+// modules_only: true answers just { modules } to anyone signed in to the system:
+// its setting page hides a module CMMS 2 has not opened for it.
 
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { serveWithOrigins } from '../_shared/cors.ts'
@@ -47,7 +49,7 @@ const reply = (body: unknown, status = 200) =>
 serveWithOrigins(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
   if (req.method !== 'POST') return reply({ error: 'method' }, 405)
-  const body = (await req.json().catch(() => ({}))) as { system?: string; token?: string; session?: boolean }
+  const body = (await req.json().catch(() => ({}))) as { system?: string; token?: string; session?: boolean; modules_only?: boolean }
   const sys = SYSTEMS[String(body.system ?? '')]
   const token = String(body.token ?? '')
   if (!sys || !token) return reply({ error: 'bad_request' }, 400)
@@ -58,8 +60,14 @@ serveWithOrigins(async (req) => {
   const email = String(u.email ?? '').trim().toLowerCase()
   if (!res.ok || !email.includes('@')) return reply({ error: 'not_signed_in' }, 401)
 
-  // 2. Their CMMS 2 login (made by MJM Intranet) and its Worker CMMS tick
   const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false, autoRefreshToken: false } })
+
+  // The system's own setting page (the nursery's System Setting → Portal View &
+  // Function) asks only which modules CMMS 2 opens for it, so a module CMMS 2 has
+  // unticked is not offered there either. Anyone signed in to that system may ask.
+  if (body.modules_only === true) return reply({ modules: await systemModules(db, String(body.system)) })
+
+  // 2. Their CMMS 2 login (made by MJM Intranet) and its Worker CMMS tick
   const { data: own } = await db.from('machinery_portal_admins').select('user_id, is_super_admin').eq('email', email).maybeSingle()
   if (!own?.user_id) return reply({ access: false, reason: 'no_cmms_login' })
   let access = Boolean(own.is_super_admin)
@@ -77,8 +85,7 @@ serveWithOrigins(async (req) => {
 
   // The modules CMMS 2's Worker CMMS setting opens for this system (its row's ticks;
   // none when the row is off). The system shows only these tiles. null: not readable.
-  const { data: row, error: rowErr } = await db.from('machinery_worker_systems').select('modules, is_active').eq('key', String(body.system)).maybeSingle()
-  const modules = rowErr ? null : row ? (row.is_active === false ? [] : ((row.modules ?? []) as string[])) : null
+  const modules = await systemModules(db, String(body.system))
 
   // 3. Which modules inside: the system's own setting, kept for Worker CMMS
   const rights = await systemRights(sys, token)
@@ -115,6 +122,15 @@ async function systemCompanies(db: any, system: string): Promise<Set<string> | n
   if (!ids.length) return null
   const { data: links } = await db.from('machinery_business_companies').select('company_id').in('business_id', ids)
   return new Set((links ?? []).map((l: { company_id: string }) => String(l.company_id)))
+}
+
+// The modules CMMS 2's Worker CMMS setting ticks for the system (none when its row
+// is off). null: not readable, or no such row, which hides nothing.
+// deno-lint-ignore no-explicit-any
+async function systemModules(db: any, system: string): Promise<string[] | null> {
+  const { data: row, error } = await db.from('machinery_worker_systems').select('modules, is_active').eq('key', system).maybeSingle()
+  if (error || !row) return null
+  return row.is_active === false ? [] : ((row.modules ?? []) as string[])
 }
 
 async function sha(text: string) {
