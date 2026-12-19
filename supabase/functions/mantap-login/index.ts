@@ -6,8 +6,8 @@
 // (mantap-worker-auth 'me'), so nothing here trusts what the browser says.
 // The Machinery switches come from MANTAP User Setting:
 //   mach_daily  -> Daily status update (see the company's machines)
-//   mach_diesel -> Diesel record      (fuel_record: add)
-//   mach_repair -> Maintenance request (work: add)
+//   mach_diesel -> Diesel record      (Edit: fuel_record add; View: fuel_record view)
+//   mach_repair -> Maintenance request (Edit: work add; View: work view)
 // Each call writes the worker's rights again (a switch turned off is taken
 // back) and, unless { session: false }, returns a one-time magic-link token
 // hash the browser turns into a session (verifyOtp), like gw-login.
@@ -103,9 +103,10 @@ serveWithOrigins(async (req) => {
     }
     if (!userId) return reply({ error: 'login_failed' }, 500)
   }
+  // Edit: add records / send requests. View: only see the company's records / requests.
   const perms: Record<string, string[]> = {}
-  if (diesel) perms.fuel_record = ['add']
-  if (repair) perms.work = ['add']
+  if (diesel) perms.fuel_record = p.mach_diesel === 'view' ? ['view'] : ['add']
+  if (repair) perms.work = p.mach_repair === 'view' ? ['view'] : ['add']
   // The worker row first: from then on this login is never a full portal user
   const { error: wErr } = await db.from('machinery_mantap_workers').upsert({
     user_id: userId, port_worker_id: w.id, user_code: userCode, full_name: fullName, company_id: co.id,
@@ -192,9 +193,10 @@ async function person(db: any, token: string, body: { session?: boolean; company
     }
     if (!userId) return reply({ error: 'login_failed' }, 500)
   }
+  // Edit: add records / send requests. View: only see the company's records / requests.
   const perms: Record<string, string[]> = {}
-  if (diesel) perms.fuel_record = ['add']
-  if (repair) perms.work = ['add']
+  if (diesel) perms.fuel_record = mp && mp.mach_diesel === 'view' ? ['view'] : ['add']
+  if (repair) perms.work = mp && mp.mach_repair === 'view' ? ['view'] : ['add']
   const { error: wErr } = await db.from('machinery_mantap_workers').upsert({
     user_id: userId, port_worker_id: portNo, user_code: email, full_name: fullName, company_id: co.id,
     locations: (p.locations ?? {})[companyId] ?? [], perms, daily_status: daily, updated_at: new Date().toISOString(),
