@@ -141,6 +141,17 @@ export function caseSummary(c, machine) {
   return [c.category, c.problem].filter(Boolean).join(' · ')
 }
 
+/** The job as the workshop reads it (the case number goes in front of it). */
+export function jobMessage(c, machine) {
+  return [
+    `${CASE_TYPES[caseType(c)].label}: ${c.machine_name || 'machine'}`,
+    caseSummary(c, machine),
+    c.preferred_date ? `Preferred date: ${new Date(c.preferred_date + 'T00:00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}` : null
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
 /** status: pending | solved */
 export async function listCases({ status = 'pending', limit = 300 } = {}) {
   const { data, error } = await supabase

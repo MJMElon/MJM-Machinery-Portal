@@ -8,8 +8,8 @@ import { UNASSIGNED, useCases } from '../../lib/useCases.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { CaseEditModal } from '../../components/CaseEditModal.jsx'
-import { CASE_TYPES, caseNo, caseStage, caseSummary, caseType, fromApp, isRequest, isStopped, isUrgent, maintenanceKind, serviceGap } from '../../lib/cases.js'
-import { approveCase, closeCase, deleteCase, listMachines, listSuppliers, sendToSupplier, setCaseCost, setCasePinned, solveCase, useCmmsAccess } from '../../lib/cmms.js'
+import { CASE_TYPES, caseNo, caseStage, caseSummary, caseType, fromApp, isRequest, isStopped, isUrgent, jobMessage, maintenanceKind, serviceGap } from '../../lib/cases.js'
+import { approveCase, assignCase, closeCase, deleteCase, listMachines, listSuppliers, markCaseSent, sendToSupplier, setCaseCost, setCasePinned, solveCase, useCmmsAccess } from '../../lib/cmms.js'
 import { CaseWorkflowModal } from '../../components/CaseWorkflowModal.jsx'
 import { downloadCsv, money } from '../../lib/format.js'
 
@@ -96,7 +96,7 @@ export default function WorkManage() {
   const machineById = useMemo(() => new Map(machines.map((m) => [m.id, m])), [machines])
   const supplierById = useMemo(() => new Map(suppliers.map((s) => [s.id, s])), [suppliers])
   // A request's record keeps the workshop HQ chose for the request.
-  const supplierOf = (c) => supplierById.get(c.supplier_id || c._request?.supplier_id)?.name
+  const supplierOf = (c) => supplierById.get(c.supplier_id || c._request?.supplier_id)
 
   const [editing, setEditing] = useState(null)
   const [working, setWorking] = useState(null) // case open in the workflow window (send out, notes)
@@ -120,23 +120,27 @@ export default function WorkManage() {
     }
   }
 
+  // From the workshop card on a row; it shows the error itself when these throw.
+  async function assignWorkshop(c, supplierId) {
+    await assignCase(c.id, supplierId)
+    await reload()
+  }
+  async function sentOut(c, via, message) {
+    await markCaseSent(c.id, via, message)
+    await reload()
+  }
+
   // Approve a service request and send it to its workshop by WhatsApp. Without
   // a supplier (or a phone number) the office chooses one first.
   async function approveAndSend(c) {
     const s = supplierById.get(c.supplier_id)
     if (!s) {
-      setActionError(`Choose the workshop for case ${caseNo(c)} first (Supplier column), then press Approve & send again.`)
+      setActionError(`Choose the workshop for case ${caseNo(c)} first, then press Approve & send again.`)
       setEditing(c)
       return
     }
     const m = machineById.get(c.machine_id)
-    const message = [
-      `Service request: ${c.machine_name || 'machine'}`,
-      caseSummary(c, m),
-      c.preferred_date ? `Preferred date: ${new Date(c.preferred_date + 'T00:00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}` : null
-    ]
-      .filter(Boolean)
-      .join('\n')
+    const message = jobMessage(c, m)
     if (!window.confirm(`Approve case ${caseNo(c)} and send it to ${s.name} by WhatsApp?\n\n${message}`)) return
     const approved = await act(c, () => approveCase(c.id))
     if (!approved) return
@@ -147,7 +151,6 @@ export default function WorkManage() {
 
   function next(c, action) {
     if (action === 'approve') return approveAndSend(c)
-    if (action === 'send') return setWorking(c)
     return setSolving(c) // solve / cost
   }
 
@@ -186,7 +189,7 @@ export default function WorkManage() {
         { header: 'Sent by', value: (c) => c.sender_name || c.wa_from || '' },
         { header: 'Source', value: (c) => (fromApp(c) ? 'App' : 'WhatsApp') },
         { header: 'Opened', value: (c) => d(c.opened_at) },
-        { header: 'Supplier', value: (c) => supplierOf(c) || (['repair_done', 'service_done'].includes(caseType(c)) && !c._request ? 'Own mechanic' : '') },
+        { header: 'Supplier', value: (c) => supplierOf(c)?.name || (['repair_done', 'service_done'].includes(caseType(c)) && !c._request ? 'Own mechanic' : '') },
         { header: 'Sent out', value: (c) => d(c.sent_at || c._request?.sent_at) },
         { header: 'Solved', value: (c) => d(c.solved_at) },
         { header: 'Cost (RM)', value: (c) => c.cost ?? '' }
@@ -269,13 +272,16 @@ export default function WorkManage() {
                 c={c}
                 urls={urls}
                 machine={machineById.get(c.machine_id)}
-                supplierName={supplierOf(c)}
+                supplier={supplierOf(c)}
+                suppliers={suppliers}
+                company={current?.name}
                 access={access}
                 busy={busyId === c.id}
                 urgent
                 onNext={(action) => next(c, action)}
                 onWork={() => setWorking(c)}
-                onSupplier={() => setEditing(c)}
+                onAssign={(id) => assignWorkshop(c, id)}
+                onSent={(via, message) => sentOut(c, via, message)}
                 onPin={() => act(c, () => setCasePinned(c.id, !c.pinned_at))}
                 onEdit={() => setEditing(c)}
                 onDelete={() =>
@@ -386,7 +392,9 @@ export default function WorkManage() {
                   c={c}
                   urls={urls}
                   machine={machineById.get(c.machine_id)}
-                  supplierName={supplierOf(c)}
+                  supplier={supplierOf(c)}
+                  suppliers={suppliers}
+                  company={current?.name}
                   access={access}
                   busy={busyId === c.id}
                   onNext={(action) => next(c, action)}
@@ -394,7 +402,8 @@ export default function WorkManage() {
                   onWork={() => setWorking(c)}
                   urgent={isUrgent(c, machineById.get(c.machine_id))}
                   onReopen={isRequest(c) ? () => window.confirm(`Reopen case ${caseNo(c)}?`) && act(c, () => closeCase(c.id, false)) : undefined}
-                  onSupplier={() => setEditing(c)}
+                  onAssign={(id) => assignWorkshop(c, id)}
+                  onSent={(via, message) => sentOut(c, via, message)}
                   onPin={() => act(c, () => setCasePinned(c.id, !c.pinned_at))}
                   onEdit={() => setEditing(c)}
                   onDelete={() =>
@@ -426,7 +435,7 @@ export default function WorkManage() {
       {solving && (
         <SolveModal
           c={solving}
-          supplierName={supplierOf(solving)}
+          supplierName={supplierOf(solving)?.name}
           onClose={() => setSolving(null)}
           onSolved={reload}
         />

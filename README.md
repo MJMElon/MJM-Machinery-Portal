@@ -122,7 +122,7 @@ A case groups the WhatsApp texts and photos about one breakdown (`machinery_case
 3. A **photo without caption** from someone who added to a pending case in the last 30 minutes → that case.
 4. Otherwise a **new case** is opened. Machine and problem are read from the text: `EX-03 hydraulic leak`, `TR 11 - flat tyre`, or `Machine: …` / `Problem: …` lines (also `Mesin:` / `Masalah:`). Anything else becomes the problem; both can be edited on the portal.
 
-Portal: CMMS 2 → Maintenance Work Manage lists cases (Case No. · Machine · Problem · Photo · Sent by) under Pending / Solved; the case page shows all photos and messages, edits machine/problem, and marks it solved.
+Portal: CMMS 2 → Maintenance Work Manage lists cases (Case · Type · Machine · Problem · Status · Action) under All / Pending / Solved. In Action, the person icon shows who requested it and when; the spanner icon shows the workshop (assigned / sent out), assigns one (+), and sends the job from the user's own e-mail or WhatsApp (the user confirms it was sent); the case page shows all photos and messages, edits machine/problem, and marks it solved.
 
 ## Case workflow (Solve window)
 
@@ -195,6 +195,7 @@ Then do the same, in order, with:
 - `supabase/migrations/20261202120000_repair_maintenance.sql` (case types, cases from the mobile app `machinery_submit_case`, approve / solve with cost, service schedule on machines, bucket `machinery_case_files`).
 - `supabase/migrations/20261201120000_fuel_record_mobile.sql` (meter photo on a fuel record, photo bucket, workers read their own entries).
 - `supabase/migrations/20261129120000_fuel_usage_records.sql` (Fuel Usage Record: `machinery_fuel_records`, permission section `fuel_record`).
+- `supabase/migrations/20270301120000_case_assign_and_send.sql` (workshop e-mail; when a case's workshop was assigned, when and how the job was sent out). Run it before deploying the portal that uses it.
 - `supabase/migrations/20261124120000_company_locations.sql` (locations of a company `machinery_company_locations`, and `location_id` on `machinery_machines`).
 
 Then link the portal to MJM Intranet (API key → `GW_API_KEY` secret), see [Sign-in](#sign-in-from-mjm-intranet-only-no-login-page).

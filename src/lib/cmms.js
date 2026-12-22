@@ -152,6 +152,20 @@ export async function updateCaseDetails(id, { machine_id, machine_name, problem,
   if (error) throw friendly(error)
 }
 
+const ASSIGN_SQL = 'Run supabase/migrations/20270301120000_case_assign_and_send.sql in the Supabase SQL Editor first.'
+
+/** Choose (or change) the workshop of a pending case. */
+export async function assignCase(id, supplierId) {
+  const { error } = await supabase.rpc('machinery_assign_case', { p_id: id, p_supplier: supplierId })
+  if (error) throw ['PGRST202', '42883'].includes(error.code) ? new Error(ASSIGN_SQL) : friendly(error)
+}
+
+/** The user sent the job from their own WhatsApp / e-mail. via: 'whatsapp' | 'email' */
+export async function markCaseSent(id, via, message) {
+  const { error } = await supabase.rpc('machinery_mark_case_sent', { p_id: id, p_via: via, p_body: message })
+  if (error) throw ['PGRST202', '42883'].includes(error.code) ? new Error(ASSIGN_SQL) : friendly(error)
+}
+
 export async function deleteCase(id) {
   const { error } = await supabase.rpc('machinery_delete_case', { p_id: id })
   if (error) throw friendly(error)
