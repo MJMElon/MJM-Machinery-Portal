@@ -33,6 +33,20 @@ function inListTab(m, tab) {
   return st === tab
 }
 
+// Order of the listing: the main machine types first (heavy machine, light vehicle, lorry / van,
+// tractor), then generator sets, then water pumps, then every other type by name; machines with
+// no type and the fuel / diesel record entries always come last. Inside a type: by name.
+const TYPE_ORDER = [/^HEAVY MACHINE/, /^LIGHT VEHICLE/, /^LORRY|^VAN\b/, /^TRACTOR/, /^GENERATOR|^GENSET/, /^WATER PUMP/]
+function typeRank(m) {
+  const t = String(m.machine_type || '').trim().toUpperCase()
+  if (!t || /^[-–—.]+$/.test(t) || /^(FUEL|DIESEL|FIELD)[ _]RECORD/.test(t)) return TYPE_ORDER.length + 1
+  const i = TYPE_ORDER.findIndex((r) => r.test(t))
+  return i >= 0 ? i : TYPE_ORDER.length
+}
+const typeName = (m) => String(m.machine_type || '').trim().toUpperCase()
+const byType = (a, b) =>
+  typeRank(a) - typeRank(b) || typeName(a).localeCompare(typeName(b)) || String(a.name || '').localeCompare(String(b.name || ''), undefined, { numeric: true })
+
 export default function MachineryProfile() {
   const { current } = useCompany()
   const navigate = useNavigate()
@@ -86,6 +100,7 @@ export default function MachineryProfile() {
     const inTab = rows.filter((m) => inListTab(m, tab))
     const inLoc0 = !loc || !hasLocations ? inTab : inTab.filter((m) => (loc === 'none' ? !locationName.has(m.location_id) : m.location_id === loc))
     const inLoc = inLoc0.filter((m) => Object.entries(colF).every(([k, vals]) => !vals.length || vals.includes(colValue(m, k))))
+    inLoc.sort(byType)
     if (!t) return inLoc
     return inLoc.filter((m) =>
       [machineNo(m), m.name, m.reg_no, m.machine_type, m.brand, m.model, m.acc_code, locationName.get(m.location_id), ...drivers(m)].some((v) =>

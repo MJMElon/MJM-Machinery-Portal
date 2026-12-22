@@ -22,7 +22,6 @@ const MachineryRenewal = lazyPage(() => import('./pages/machinery/MachineryRenew
 const SupplierList = lazyPage(() => import('./pages/machinery/SupplierList.jsx'))
 const MachineryRecord = lazyPage(() => import('./pages/machinery/MachineryRecord.jsx'))
 const MasterSetting = lazyPage(() => import('./pages/machinery/MasterSetting.jsx'))
-const StatusDashboard = lazyPage(() => import('./components/machinery/StatusDashboard.jsx').then((m) => ({ default: m.StatusDashboard })))
 const CmmsUsers = lazyPage(() => import('./pages/machinery/CmmsUsers.jsx'))
 const UserAccessEdit = lazyPage(() => import('./pages/machinery/UserAccessEdit.jsx'))
 const CompanySettings = lazyPage(() => import('./pages/settings/CompanySettings.jsx'))
@@ -69,7 +68,7 @@ export default function App() {
             <Route path="work/all" element={<WorkConsolidated />} />
             <Route path="work/mobile" element={<ToMantap to="/app/service" />} />
             <Route path="work/case/:id" element={<CaseDetail />} />
-            <Route path="dashboard" element={<StatusDashboard />} />
+            <Route path="dashboard" element={<Navigate to="/cmms" replace />} />
             <Route path="machines" element={<MachineryProfile />} />
             <Route path="machines/new" element={<MachinePage key="new" mode="new" />} />
             <Route path="machines/import" element={<MachineImport />} />
