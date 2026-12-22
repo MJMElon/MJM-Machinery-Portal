@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import PageHeader from '../../components/PageHeader.jsx'
-import { Badge, Button, Card, Select, Spinner, TextInput } from '../../components/ui.jsx'
+import { Badge, Button, Card, Spinner, TextInput } from '../../components/ui.jsx'
 import { IconEye, IconPencil, IconPlus, IconTrash } from '../../components/icons.jsx'
 import { MultiPick } from '../../components/diesel/MultiPick.jsx'
-import { coverState, deleteMachine, listMachines, listPortalPeople, machineNo, machineStatus, removeMachineFile, useCmmsAccess, userLabel } from '../../lib/cmms.js'
+import { deleteMachine, listMachines, listPortalPeople, machineNo, machineStatus, removeMachineFile, useCmmsAccess, userLabel } from '../../lib/cmms.js'
 import { listLocations } from '../../lib/companies.js'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { printMachineLabels } from '../../lib/machineMatch.js'
@@ -60,9 +60,8 @@ export default function MachineryProfile() {
   // · Inactive (estate and HQ together) · Insurance only
   const [tab, setTab] = useState('estate')
   // Column filters (click Type / Brand / Model / Reg. no. in the header): several values per column, and columns combine
-  const [colF, setColF] = useState({ type: [], brand: [], model: [], reg: [] })
+  const [colF, setColF] = useState({ type: [], brand: [], model: [], reg: [], loc: [] })
   const [locations, setLocations] = useState([])
-  const [loc, setLoc] = useState('') // '' = all, 'none' = without a location, else a location id
   const [busyId, setBusyId] = useState(null)
 
   const load = useCallback(async () => {
@@ -71,7 +70,6 @@ export default function MachineryProfile() {
       const [m, p, l] = await Promise.all([listMachines(current.id), listPortalPeople().catch(() => []), listLocations(current.id).catch(() => [])])
       setRows(m)
       setLocations(l)
-      setLoc((v) => (v && v !== 'none' && !l.some((x) => x.id === v) ? '' : v))
       setPeople(p)
       setError('')
     } catch (e) {
@@ -92,14 +90,16 @@ export default function MachineryProfile() {
   // Locations come from Settings → Company profile; the column and filter only show when the company has some.
   const hasLocations = locations.length > 0
   const locationName = useMemo(() => new Map(locations.map((l) => [l.id, l.name])), [locations])
+  const locationShort = useMemo(() => new Map(locations.map((l) => [l.id, l.short_name || l.name])), [locations])
+  // the Location filter goes by the location (blank: no location)
+  const valueOf = (m, k) => (k === 'loc' ? (locationName.has(m.location_id) ? m.location_id : '') : colValue(m, k))
   const countIn = (id) => rows.filter((m) => (id === 'none' ? !locationName.has(m.location_id) : m.location_id === id)).length
 
   const countStatus = (k) => rows.filter((m) => inListTab(m, k)).length
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase()
     const inTab = rows.filter((m) => inListTab(m, tab))
-    const inLoc0 = !loc || !hasLocations ? inTab : inTab.filter((m) => (loc === 'none' ? !locationName.has(m.location_id) : m.location_id === loc))
-    const inLoc = inLoc0.filter((m) => Object.entries(colF).every(([k, vals]) => !vals.length || vals.includes(colValue(m, k))))
+    const inLoc = inTab.filter((m) => Object.entries(colF).every(([k, vals]) => !vals.length || vals.includes(valueOf(m, k))))
     inLoc.sort(byType)
     if (!t) return inLoc
     return inLoc.filter((m) =>
@@ -108,7 +108,7 @@ export default function MachineryProfile() {
       )
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, q, people, loc, locationName, tab, colF])
+  }, [rows, q, people, locationName, tab, colF])
 
   async function remove(m) {
     if (!window.confirm(`Delete ${m.name}? This cannot be undone.`)) return
@@ -131,7 +131,9 @@ export default function MachineryProfile() {
   // Filter choices: the values found in this tab (blank shown as "(none)")
   const tabRows = rows.filter((m) => inListTab(m, tab))
   const optionsOf = (k) =>
-    [...new Set(tabRows.map((m) => colValue(m, k)))]
+    k === 'loc'
+      ? [...locations.map((l) => ({ value: l.id, label: `${l.short_name || l.name} (${countIn(l.id)})` })), { value: '', label: `No location (${countIn('none')})` }]
+      : [...new Set(tabRows.map((m) => colValue(m, k)))]
       .sort((a, b) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b)))
       .map((v) => ({ value: v, label: v || '(none)' }))
   const filtering = Object.values(colF).some((v) => v.length)
@@ -196,24 +198,13 @@ export default function MachineryProfile() {
           <div className="flex items-center gap-3">
             <h3 className="font-semibold text-slate-800">Listing</h3>
             {filtering && (
-              <button type="button" onClick={() => setColF({ type: [], brand: [], model: [], reg: [] })} className="text-sm font-medium text-brand hover:underline">
+              <button type="button" onClick={() => setColF({ type: [], brand: [], model: [], reg: [], loc: [] })} className="text-sm font-medium text-brand hover:underline">
                 Clear filters ({shown.length} shown)
               </button>
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {hasLocations && (
-              <Select value={loc} onChange={(e) => setLoc(e.target.value)} className="h-10 sm:w-60" aria-label="Location">
-                <option value="">All locations ({rows.length})</option>
-                {locations.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.name} ({countIn(l.id)})
-                  </option>
-                ))}
-                <option value="none">No location ({countIn('none')})</option>
-              </Select>
-            )}
-            <TextInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search code, plate, type, brand, driver…" className="h-10 sm:w-80" />
+            <TextInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" className="h-10 sm:w-80" />
           </div>
         </div>
         {loading ? (
@@ -221,57 +212,52 @@ export default function MachineryProfile() {
             <Spinner className="h-7 w-7" />
           </div>
         ) : shown.length === 0 ? (
-          <p className="px-5 py-10 text-center text-sm text-slate-500">{rows.length ? (q.trim() ? 'Nothing matches the search.' : loc ? 'No machines or vehicles in this location.' : `Nothing under ${LIST_TABS[tab].label}.`) : 'No machines or vehicles yet.'}</p>
+          <p className="px-5 py-10 text-center text-sm text-slate-500">{rows.length ? (q.trim() || filtering ? 'Nothing matches the search or filters.' : `Nothing under ${LIST_TABS[tab].label}.`) : 'No machines or vehicles yet.'}</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1120px] text-sm">
+            <table className="w-full min-w-[860px] table-fixed text-sm">
+              <colgroup>
+                <col className="w-16" />
+                <col className="w-[22%]" />
+                <col className="w-[15%]" />
+                {hasLocations && <col className="w-[10%]" />}
+                <col />
+                <col className="w-[13%]" />
+                <col className="w-[15%]" />
+                <col className="w-32" />
+              </colgroup>
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  <th className="w-24 px-5 py-2.5">No.</th>
-                  <th className="px-3 py-2.5">{colHead('reg', 'Code / Reg. no.')}</th>
-                  {hasLocations && <th className="px-3 py-2.5">Location</th>}
+                  <th className="px-5 py-2.5">No.</th>
+                  <th className="px-3 py-2.5">Machine name</th>
+                  <th className="px-3 py-2.5">{colHead('reg', 'Reg. no.')}</th>
+                  {hasLocations && <th className="px-3 py-2.5">{colHead('loc', 'Location')}</th>}
                   <th className="px-3 py-2.5">{colHead('type', 'Type')}</th>
                   <th className="px-3 py-2.5">{colHead('brand', 'Brand')}</th>
                   <th className="px-3 py-2.5">{colHead('model', 'Model')}</th>
-                  <th className="px-3 py-2.5">Driver</th>
-                  <th className="px-3 py-2.5">Fuel</th>
-                  <th className="px-3 py-2.5">Cover</th>
-                  <th className="w-32 px-3 py-2.5 text-center">Action</th>
+                  <th className="px-3 py-2.5 text-center">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {shown.map((m) => {
-                  const d = drivers(m)
+                {shown.map((m, i) => {
                   return (
                     <tr key={m.id} className="hover:bg-slate-50/60">
-                      <td className="px-5 py-3 font-semibold tabular-nums text-slate-500">{machineNo(m)}</td>
-                      <td className="px-3 py-3">
+                      <td className="px-5 py-3 font-semibold tabular-nums text-slate-500" title={machineNo(m)}>{i + 1}</td>
+                      <td className="break-words px-3 py-3">
                         <Link to={`/cmms/machines/${m.id}`} className="font-semibold text-slate-800 hover:text-brand">
                           {m.name}
                         </Link>
-                        {m.reg_no && m.reg_no.trim().toUpperCase() !== m.name.trim().toUpperCase() && <span className="block text-xs text-slate-500">{m.reg_no}</span>}
                       </td>
-                      {hasLocations && <td className="px-3 py-3 text-slate-700">{locationName.get(m.location_id) || '—'}</td>}
-                      <td className="px-3 py-3 text-slate-700">
+                      <td className="break-words px-3 py-3 text-slate-700">{m.reg_no || '—'}</td>
+                      {hasLocations && <td className="px-3 py-3 text-slate-700" title={locationName.get(m.location_id) || ''}>{locationShort.get(m.location_id) || '—'}</td>}
+                      <td className="break-words px-3 py-3 text-slate-700">
                         {m.machine_type || '—'}
                         {m.hq_vehicle && <Badge color="violet" className="ml-1.5">HQ</Badge>}
                         {m.general_use && <Badge color="blue" className="ml-1.5">General-use car</Badge>}
                         {m.daily_status && <Badge color="amber" className="ml-1.5">Daily update</Badge>}
                       </td>
-                      <td className="px-3 py-3 text-slate-700">{m.brand || '—'}</td>
-                      <td className="px-3 py-3 text-slate-700">{m.model || '—'}</td>
-                      <td className="px-3 py-3 text-slate-700">{d.length ? d.join(', ') : '—'}</td>
-                      <td className="px-3 py-3 text-slate-700">
-                        {m.fuel_type === 'none' ? '—' : m.fuel_type === 'petrol' ? 'Petrol' : 'Diesel'}
-                        {m.kpdn_subsidy && <Badge color="green" className="ml-1.5">KPDN</Badge>}
-                      </td>
-                      <td className="px-3 py-3">
-                        <div className="flex flex-wrap gap-1">
-                          <Cover label="Insurance" to={m.insurance_to} />
-                          <Cover label="Road tax" to={m.road_tax_to} />
-                          <Cover label="Puspakom" to={m.puspakom_to} />
-                        </div>
-                      </td>
+                      <td className="break-words px-3 py-3 text-slate-700">{m.brand || '—'}</td>
+                      <td className="break-words px-3 py-3 text-slate-700">{m.model || '—'}</td>
                       <td className="px-3 py-3">
                         <div className="flex items-center justify-center gap-0.5">
                           <Action to={`/cmms/machines/${m.id}`} label="View" Icon={IconEye} />
@@ -288,18 +274,6 @@ export default function MachineryProfile() {
         )}
       </Card>
     </div>
-  )
-}
-
-// Insurance / road tax / Puspakom chip: red when expired, amber within 30 days.
-function Cover({ label, to }) {
-  const s = coverState(to)
-  if (!s) return null
-  const color = s === 'expired' ? 'red' : s === 'soon' ? 'amber' : 'slate'
-  return (
-    <Badge color={color} className="whitespace-nowrap">
-      {label} {s === 'expired' ? 'expired' : s === 'soon' ? 'soon' : 'ok'}
-    </Badge>
   )
 }
 
