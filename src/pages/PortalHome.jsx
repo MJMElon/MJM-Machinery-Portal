@@ -92,7 +92,7 @@ export default function PortalHome() {
 // A category box on the main page: its name on top, the module icons inside.
 function Group({ title, children }) {
   return (
-    <section className="w-full rounded-3xl border border-white/80 bg-white/55 px-4 pb-4 pt-3 shadow-sm backdrop-blur-sm sm:px-6 sm:pb-5">
+    <section className="w-full panel-3d rounded-3xl border border-slate-200 bg-white px-4 pb-4 pt-3 sm:px-6 sm:pb-5">
       <h2 className="mb-3 cursor-default text-xs font-bold uppercase tracking-[0.18em] text-slate-500">{title}</h2>
       {children}
     </section>

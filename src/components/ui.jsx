@@ -5,9 +5,9 @@ import { useRef } from 'react'
 const cx = (...c) => c.filter(Boolean).join(' ')
 
 const VARIANTS = {
-  primary: 'bg-brand text-white active:bg-brand-dark disabled:bg-slate-300',
-  secondary: 'bg-white text-slate-800 border border-slate-300 active:bg-slate-100 disabled:text-slate-500',
-  danger: 'bg-red-600 text-white active:bg-red-700 disabled:bg-red-300',
+  primary: 'btn-3d bg-brand text-white active:bg-brand-dark disabled:bg-slate-300',
+  secondary: 'btn-3d-light bg-white text-slate-800 border border-slate-300 active:bg-slate-100 disabled:text-slate-500',
+  danger: 'btn-3d-red bg-red-600 text-white active:bg-red-700 disabled:bg-red-300',
   ghost: 'bg-transparent text-brand active:bg-brand-light disabled:text-slate-500'
 }
 
@@ -37,7 +37,7 @@ export function Button({ variant = 'primary', size = 'md', full, className = '',
 
 export function Card({ className = '', children, ...props }) {
   return (
-    <div className={cx('rounded-2xl bg-white border border-slate-200 shadow-sm', className)} {...props}>
+    <div className={cx('panel-3d rounded-2xl bg-white border border-slate-200', className)} {...props}>
       {children}
     </div>
   )

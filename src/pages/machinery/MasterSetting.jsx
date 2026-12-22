@@ -1,14 +1,17 @@
 import { useEffect, useState } from 'react'
-import { Button, Card, Spinner } from '../../components/ui.jsx'
-import { IconTrash } from '../../components/icons.jsx'
-import { canEditBenchmarks, listBenchmarks, saveBenchmarks } from '../../lib/cmms.js'
+import { Button, Card, Modal, Spinner } from '../../components/ui.jsx'
+import { IconPencil, IconTrash } from '../../components/icons.jsx'
+import { canEditBenchmarks, deleteInsurer, listBenchmarks, listInsurers, saveBenchmarks, saveInsurer } from '../../lib/cmms.js'
 
 // Machinery Manage → Master setting.
 //   Benchmark  the standard time for each kind of work (Service Request, Minor repair, Major
 //              repair, …): add, rename, change the hours, remove, and move up / down. "Default
 //              for" makes it the benchmark of every case of that type that has none chosen
 //              (the first one in the list wins). One list for all companies.
-// Changes stay on the page until Save.
+//   Insurance company  the insurance companies the machines are insured with, and who to
+//              contact at each. Chosen on an insurance renewal (Machinery Renewal). One list
+//              for all companies.
+// Benchmark changes stay on the page until Save.
 const TYPES = [
   ['', '—'],
   ['repair_request', 'Repair requests'],
@@ -72,7 +75,7 @@ export default function MasterSetting() {
 
   const input = 'h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-slate-50'
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="max-w-4xl space-y-5">
       <Card className="p-5 sm:p-6">
         <div className="mb-1 flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-bold text-slate-900">Benchmark</h2>
@@ -151,6 +154,136 @@ export default function MasterSetting() {
           </>
         )}
       </Card>
+      <Insurers admin={admin} />
     </div>
+  )
+}
+
+const BLANK = { name: '', contact_person: '', phone: '', email: '', address: '', notes: '' }
+const FIELDS = [
+  ['name', 'Company name', 120],
+  ['contact_person', 'Contact person / agent', 120],
+  ['phone', 'Phone / WhatsApp', 60],
+  ['email', 'E-mail', 160],
+  ['address', 'Address', 500],
+  ['notes', 'Notes', 500]
+]
+
+function Insurers({ admin }) {
+  const [list, setList] = useState(null)
+  const [edit, setEdit] = useState(null) // null | a row (BLANK = new)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [formError, setFormError] = useState('')
+
+  const load = () =>
+    listInsurers()
+      .then(setList)
+      .catch((e) => (setError(e.message), setList([])))
+  useEffect(() => {
+    load()
+  }, [])
+
+  async function save(e) {
+    e.preventDefault()
+    if (!edit.name.trim()) return setFormError('Enter the name of the insurance company.')
+    setBusy(true)
+    setFormError('')
+    try {
+      const row = { id: edit.id }
+      for (const [k] of FIELDS) row[k] = String(edit[k] || '').trim() || null
+      await saveInsurer(row)
+      await load()
+      setEdit(null)
+    } catch (e2) {
+      setFormError(e2.message || 'Could not save.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function remove(i) {
+    if (!window.confirm(`Remove ${i.name}? Renewals recorded with it stay, without the company name.`)) return
+    setError('')
+    try {
+      await deleteInsurer(i.id)
+      await load()
+    } catch (e) {
+      setError(e.message || 'Could not remove.')
+    }
+  }
+
+  const input = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20'
+  return (
+    <Card className="p-5 sm:p-6">
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-lg font-bold text-slate-900">Insurance company</h2>
+        {admin && (
+          <Button size="sm" onClick={() => (setFormError(''), setEdit({ ...BLANK }))}>
+            + Add insurance company
+          </Button>
+        )}
+      </div>
+      <p className="mb-4 text-sm text-slate-500">
+        The insurance companies the machines are insured with, and who to contact at each. Choose one when recording an insurance renewal (Machinery Renewal), so the next renewal knows who to contact.
+      </p>
+      {error && <p className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {list == null ? (
+        <div className="flex justify-center py-8 text-brand">
+          <Spinner className="h-6 w-6" />
+        </div>
+      ) : list.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-slate-300 px-4 py-6 text-center text-sm text-slate-500">No insurance company yet.</p>
+      ) : (
+        <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+          {list.map((i) => (
+            <li key={i.id} className="flex items-start gap-3 px-4 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold text-slate-900">{i.name}</p>
+                <p className="text-sm text-slate-600">{[i.contact_person, i.phone, i.email].filter(Boolean).join(' · ') || 'No contact details yet'}</p>
+                {i.address && <p className="whitespace-pre-line text-xs text-slate-500">{i.address}</p>}
+                {i.notes && <p className="whitespace-pre-line text-xs text-slate-500">{i.notes}</p>}
+              </div>
+              {admin && (
+                <div className="flex shrink-0 gap-1">
+                  <button type="button" onClick={() => (setFormError(''), setEdit({ ...BLANK, ...i }))} className="flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800" aria-label={`Edit ${i.name}`}>
+                    <IconPencil width={17} height={17} />
+                  </button>
+                  <button type="button" onClick={() => remove(i)} className="flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600" aria-label={`Remove ${i.name}`}>
+                    <IconTrash width={17} height={17} />
+                  </button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {!admin && <p className="mt-3 text-xs text-slate-500">Only a super admin or a Machinery Manage admin can change this list here. New companies can also be added from a renewal in Machinery Renewal.</p>}
+
+      {edit && (
+        <Modal open wide onClose={() => !busy && setEdit(null)} title={edit.id ? `Edit ${edit.name}` : 'Add insurance company'}>
+          <form onSubmit={save} className="space-y-3">
+            {formError && <p className="rounded-lg bg-red-100 p-2.5 text-sm text-red-700">{formError}</p>}
+            {FIELDS.map(([k, label, max]) => (
+              <label key={k} className="block">
+                <span className="mb-1 block text-sm font-semibold text-slate-700">{label}</span>
+                {k === 'address' || k === 'notes' ? (
+                  <textarea rows={2} value={edit[k] || ''} maxLength={max} onChange={(e) => setEdit((x) => ({ ...x, [k]: e.target.value }))} className={input} />
+                ) : (
+                  <input type={k === 'email' ? 'email' : 'text'} value={edit[k] || ''} maxLength={max} onChange={(e) => setEdit((x) => ({ ...x, [k]: e.target.value }))} className={`${input} h-11`} autoFocus={k === 'name'} />
+                )}
+              </label>
+            ))}
+            <div className="flex justify-end gap-2 pt-1">
+              <Button type="button" variant="secondary" onClick={() => setEdit(null)} disabled={busy}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={busy}>
+                {busy ? 'Saving…' : 'Save'}
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </Card>
   )
 }

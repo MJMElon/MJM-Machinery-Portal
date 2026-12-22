@@ -9,12 +9,14 @@ import {
   deleteRenewal,
   expiryOf,
   isPdf,
+  listInsurers,
   listMachines,
   listRenewals,
   machineNo,
   machineStatus,
   openMachineFile,
   removeMachineFile,
+  saveInsurer,
   saveRenewal,
   uploadMachineFile,
   useCmmsAccess
@@ -24,8 +26,14 @@ import { day, money, today } from '../../lib/format.js'
 
 // Machinery Renewal: every machine with its insurance, road tax and Puspakom
 // cover — last renewal, expiry, days left — and a dialog to record a renewal
-// (reference no., routine months, amounts, document). Renewals are kept as
-// history; the newest one is what the Machinery Profile shows.
+// (reference no., routine months, amounts, document, and for insurance the
+// insurance company). Renewals are kept as history; the newest one is what the
+// Machinery Profile shows.
+// Order of the list: what needs attention first. Expired or due within
+// DUE_DAYS: insurance first (soonest first), then road tax, then Puspakom;
+// after those, the machines whose covers are all far off (soonest first);
+// machines with no record at all come last.
+const DUE_DAYS = 90
 export default function MachineryRenewal() {
   const { current } = useCompany()
   const access = useCmmsAccess(current?.id)
@@ -34,15 +42,16 @@ export default function MachineryRenewal() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [q, setQ] = useState('')
-  const [sortKey, setSortKey] = useState('insurance')
+  const [insurers, setInsurers] = useState([])
   const [dialog, setDialog] = useState(null) // { machine, kind }
 
   const load = useCallback(async () => {
     if (!current) return
     try {
-      const [m, r] = await Promise.all([listMachines(current.id), listRenewals(current.id)])
+      const [m, r, ins] = await Promise.all([listMachines(current.id), listRenewals(current.id), listInsurers().catch(() => [])])
       setMachines(m)
       setRenewals(r)
+      setInsurers(ins)
       setError('')
     } catch (e) {
       setError(e.message || 'Could not load.')
@@ -63,10 +72,25 @@ export default function MachineryRenewal() {
     const t = q.trim().toLowerCase()
     // Active and insurance-only machines are tracked; inactive ones are not.
     const list = machines.filter((m) => machineStatus(m) !== 'inactive' && (!t || [m.name, m.reg_no, machineNo(m), m.brand, m.model].some((v) => String(v || '').toLowerCase().includes(t))))
-    // soonest expiry of the chosen kind first; no cover at the end
-    const key = (m) => cover(m, sortKey).days ?? 1e9
-    return list.sort((a, b) => key(a) - key(b))
-  }, [machines, q, sortKey])
+    const rank = (m) => {
+      const days = RENEWAL_KINDS.map((k) => cover(m, k.key).days)
+      // the first kind (insurance, road tax, Puspakom) that is expired or due soon
+      const due = days.findIndex((d) => d != null && d <= DUE_DAYS)
+      if (due >= 0) return [due, days[due]]
+      const known = days.filter((d) => d != null)
+      return known.length ? [RENEWAL_KINDS.length, Math.min(...known)] : [RENEWAL_KINDS.length + 1, 0]
+    }
+    const ranks = new Map(list.map((m) => [m.id, rank(m)]))
+    return list.sort((a, b) => ranks.get(a.id)[0] - ranks.get(b.id)[0] || ranks.get(a.id)[1] - ranks.get(b.id)[1] || String(a.reg_no || a.name).localeCompare(String(b.reg_no || b.name)))
+  }, [machines, q])
+
+  // the insurance company of each machine: from its newest insurance renewal (renewals come newest first)
+  const insurerName = useMemo(() => {
+    const names = new Map(insurers.map((i) => [i.id, i.name]))
+    const by = new Map()
+    for (const r of renewals) if (r.kind === 'insurance' && !by.has(r.machine_id)) by.set(r.machine_id, names.get(r.insurer_id) || '')
+    return by
+  }, [renewals, insurers])
 
   return (
     <div className="space-y-4">
@@ -75,15 +99,11 @@ export default function MachineryRenewal() {
 
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-3">
-          <h3 className="font-semibold text-slate-800">Tracking</h3>
+          <div>
+            <h3 className="font-semibold text-slate-800">Tracking</h3>
+            <p className="text-xs text-slate-500">Expired or due within {DUE_DAYS} days first: insurance, then road tax, then Puspakom.</p>
+          </div>
           <div className="flex flex-wrap items-center gap-2">
-            <select value={sortKey} onChange={(e) => setSortKey(e.target.value)} className="h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm" aria-label="Sort by">
-              {RENEWAL_KINDS.map((k) => (
-                <option key={k.key} value={k.key}>
-                  Sort by {k.label.toLowerCase()} expiry
-                </option>
-              ))}
-            </select>
             <TextInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search reg no. / code…" className="h-10 sm:w-64" />
           </div>
         </div>
@@ -124,10 +144,7 @@ export default function MachineryRenewal() {
                       <Link to={`/cmms/machines/${m.id}`} className="font-semibold text-slate-800 hover:text-brand">
                         {m.reg_no || m.name}
                       </Link>
-                      <span className="block text-xs text-slate-400">
-                        {machineNo(m)}
-                        {m.reg_no && m.reg_no !== m.name ? ` · ${m.name}` : ''}
-                      </span>
+                      {m.reg_no && m.reg_no !== m.name && <span className="block text-xs text-slate-500">{m.name}</span>}
                     </td>
                     {RENEWAL_KINDS.map((k) => {
                       const c = cover(m, k.key)
@@ -135,6 +152,7 @@ export default function MachineryRenewal() {
                         <CoverCells
                           key={k.key}
                           c={c}
+                          sub={k.key === 'insurance' ? insurerName.get(m.id) : ''}
                           onEdit={canEdit ? () => setDialog({ machine: m, kind: k.key }) : null}
                         />
                       )
@@ -153,6 +171,8 @@ export default function MachineryRenewal() {
           company={current}
           machine={dialog.machine}
           kind={dialog.kind}
+          insurers={insurers}
+          onInsurers={setInsurers}
           history={renewals.filter((r) => r.machine_id === dialog.machine.id && r.kind === dialog.kind)}
           canEdit={canEdit}
           canDelete={access.can('machines', 'delete')}
@@ -185,7 +205,7 @@ function HeadCells() {
 }
 
 // Days-left chip: green (> 90 days), amber (≤ 90), red (expired), grey (no record).
-function CoverCells({ c, onEdit }) {
+function CoverCells({ c, sub, onEdit }) {
   const chip =
     c.days == null ? (
       <Badge>N/A</Badge>
@@ -204,7 +224,7 @@ function CoverCells({ c, onEdit }) {
         ) : (
           <span>{c.from ? day(c.from) : 'N/A'}</span>
         )}
-        {c.ref && <span className="block text-xs text-slate-400">{c.ref}</span>}
+        {(sub || c.ref) && <span className="block text-xs text-slate-500">{[sub, c.ref].filter(Boolean).join(' · ')}</span>}
       </td>
       <td className="px-3 py-2 text-slate-700">{c.to ? day(c.to) : '—'}</td>
       <td className="px-3 py-2 text-center">{chip}</td>
@@ -213,7 +233,7 @@ function CoverCells({ c, onEdit }) {
 }
 
 // Record a renewal (like the old CMMS "Edit Renewal …" dialog), with history.
-function RenewalDialog({ company, machine, kind, history, canEdit, canDelete, onClose, onSaved }) {
+function RenewalDialog({ company, machine, kind, insurers, onInsurers, history, canEdit, canDelete, onClose, onSaved }) {
   const def = RENEWAL_KINDS.find((k) => k.key === kind)
   const latest = history[0]
   const [f, setF] = useState({
@@ -221,12 +241,15 @@ function RenewalDialog({ company, machine, kind, history, canEdit, canDelete, on
     months: machine[`${kind}_months`] || latest?.months || (kind === 'puspakom' ? 6 : 12),
     insured_amount: latest?.insured_amount ?? machine.insurance_amount ?? '',
     premium: latest?.premium ?? machine.insurance_premium ?? '',
+    // the company of the last renewal: usually renewed with the same one
+    insurer_id: latest?.insurer_id && insurers.some((i) => i.id === latest.insurer_id) ? latest.insurer_id : '',
     last_date: today(),
     doc_path: '',
     notes: ''
   })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [adding, setAdding] = useState(false) // the small 'new insurance company' form
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }))
   const expiry = expiryOf(f.last_date, f.months)
 
@@ -257,6 +280,8 @@ function RenewalDialog({ company, machine, kind, history, canEdit, canDelete, on
         months: Number(f.months) || 12,
         insured_amount: kind === 'insurance' && f.insured_amount !== '' ? Number(f.insured_amount) : null,
         premium: kind === 'insurance' && f.premium !== '' ? Number(f.premium) : null,
+        // only sent when one is chosen (the column comes with the insurers migration)
+        ...(kind === 'insurance' && f.insurer_id ? { insurer_id: f.insurer_id } : {}),
         last_date: f.last_date,
         expiry_date: expiry,
         doc_path: f.doc_path || null,
@@ -301,6 +326,32 @@ function RenewalDialog({ company, machine, kind, history, canEdit, canDelete, on
         </Field>
         {kind === 'insurance' && (
           <>
+            <Field label="Insurance company">
+              <select
+                value={f.insurer_id}
+                onChange={(e) => (e.target.value === '+' ? setAdding(true) : setF((x) => ({ ...x, insurer_id: e.target.value })))}
+                className={cls}
+                disabled={!canEdit}
+              >
+                <option value="">Not chosen</option>
+                {insurers.map((i) => (
+                  <option key={i.id} value={i.id}>
+                    {i.name}
+                  </option>
+                ))}
+                {canEdit && <option value="+">+ Add insurance company…</option>}
+              </select>
+            </Field>
+            {adding && (
+              <NewInsurer
+                onCancel={() => setAdding(false)}
+                onAdded={(row) => {
+                  onInsurers((list) => [...list, row].sort((a, b) => a.name.localeCompare(b.name)))
+                  setF((x) => ({ ...x, insurer_id: row.id }))
+                  setAdding(false)
+                }}
+              />
+            )}
             <Field label="Actual insured amount">
               <input type="number" min="0" step="0.01" value={f.insured_amount} onChange={set('insured_amount')} className={cls} disabled={!canEdit} />
             </Field>
@@ -352,6 +403,7 @@ function RenewalDialog({ company, machine, kind, history, canEdit, canDelete, on
                 <div key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
                   <span className="font-medium text-slate-800">{day(r.last_date)}</span>
                   <span className="text-slate-500">to {day(r.expiry_date)}</span>
+                  {r.insurer_id && insurers.some((i) => i.id === r.insurer_id) && <span className="text-slate-500">{insurers.find((i) => i.id === r.insurer_id).name}</span>}
                   {r.ref_no && <span className="text-slate-500">{r.ref_no}</span>}
                   {r.premium != null && <span className="text-slate-500">premium {money(r.premium)}</span>}
                   <span className="flex-1" />
@@ -372,5 +424,46 @@ function RenewalDialog({ company, machine, kind, history, canEdit, canDelete, on
         )}
       </form>
     </Modal>
+  )
+}
+
+// A new insurance company, added from the renewal window (name and who to contact). The full
+// details (address, notes) are in Machinery Manage → Master setting → Insurance company.
+function NewInsurer({ onAdded, onCancel }) {
+  const [n, setN] = useState({ name: '', contact_person: '', phone: '', email: '' })
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const set = (k) => (e) => setN((x) => ({ ...x, [k]: e.target.value }))
+  async function add() {
+    if (!n.name.trim()) return setError('Enter the name of the insurance company.')
+    setBusy(true)
+    setError('')
+    try {
+      onAdded(await saveInsurer({ name: n.name.trim(), contact_person: n.contact_person.trim() || null, phone: n.phone.trim() || null, email: n.email.trim() || null }))
+    } catch (e) {
+      setError(e.message)
+      setBusy(false)
+    }
+  }
+  // not a <form>: this sits inside the renewal form
+  return (
+    <div className="my-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+      <p className="mb-2 text-sm font-semibold text-slate-800">New insurance company</p>
+      {error && <p className="mb-2 rounded-lg bg-red-100 p-2 text-sm text-red-700">{error}</p>}
+      <div className="grid gap-2 sm:grid-cols-2">
+        <input value={n.name} onChange={set('name')} maxLength={120} placeholder="Company name" aria-label="Company name" className={cls} autoFocus />
+        <input value={n.contact_person} onChange={set('contact_person')} maxLength={120} placeholder="Contact person / agent" aria-label="Contact person" className={cls} />
+        <input value={n.phone} onChange={set('phone')} maxLength={60} placeholder="Phone / WhatsApp" aria-label="Phone" className={cls} />
+        <input type="email" value={n.email} onChange={set('email')} maxLength={160} placeholder="E-mail" aria-label="E-mail" className={cls} />
+      </div>
+      <div className="mt-3 flex justify-end gap-2">
+        <Button type="button" size="sm" variant="secondary" onClick={onCancel} disabled={busy}>
+          Cancel
+        </Button>
+        <Button type="button" size="sm" onClick={add} disabled={busy}>
+          {busy ? 'Adding…' : 'Add company'}
+        </Button>
+      </div>
+    </div>
   )
 }
