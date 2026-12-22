@@ -1,7 +1,6 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { Link, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { MachineProfileIcon, MachineRecordIcon, RenewalIcon, SettingsIcon, SupplierIcon, WorkManageIcon } from '../../components/AppIcons.jsx'
-import { StatusDashboard } from '../../components/machinery/StatusDashboard.jsx'
 import { IconChevron } from '../../components/icons.jsx'
 import { EMBEDDED } from '../../components/Shell.jsx'
 import { Spinner } from '../../components/ui.jsx'
@@ -95,7 +94,6 @@ export default function CmmsLayout() {
   const tabKey = CMMS_PAGES.find((p) => path === p.path || path.startsWith(p.path + '/'))?.path || 'page'
   return (
     <div>
-      {perms.any(['work', 'machines']) && <StatusDashboard />}
       <div className="lg:flex lg:items-start lg:gap-6">
         <SideTab pages={pages} path={path} />
         {/* The page of the chosen tab, in a box that lines up with the side tab. The box keeps
