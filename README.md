@@ -11,7 +11,7 @@ that company's modules:
   - **Supplier Workshop List**: suppliers/workshops and the machines each handles (suppliers that handle a case's machine are proposed first).
   - **Machinery Profile**: the company's machines **and vehicles** (fuel, tank, usual driver, KPDN diesel subsidy tick).
   - **CMMS User Setting**: per company, Machinery Manage rights (Solve, Edit, Delete, Manage lists) and Diesel Manage rights (Access, Cash Claim, Report, Admin). Also where display names are set.
-  - The main page shows the modules as square icons: Machinery Manage, Fuel Manage, Worker CMMS, **MachTrek** (separate app, opens in a new tab) and User Access.
+  - The main page shows the modules as square icons: Machinery Manage, Fuel Manage, Worker CMMS, **MachTrek** (inside CMMS 2, see [MachTrek](#machtrek-inside-cmms-2)), Piece Rate and User Access.
   - Machinery Manage has a **side tab** on the left (a scrolling row on phones) and opens straight on Maintenance Work Manage, or the first page the person may view.
   - **Machinery Renewal** (`#/cmms/renewal`): insurance, road tax and Puspakom cover of each machine; shown to people who may view Machinery Profile. The list puts what is expired or due within 90 days first (insurance, then road tax, then Puspakom), the rest after. An insurance renewal can name its **insurance company**.
   - **Master Setting** (`#/cmms/settings`, super admins and Machinery Manage admins): benchmarks, and the **insurance companies** (name, contact person, phone, e-mail, address; `machinery_insurers`, migration `20270303120000_insurers.sql`). One list for all companies.
@@ -98,7 +98,23 @@ are recorded automatically; approved claims can no longer be edited by the claim
 in the same company. Receipts are compressed on the phone (max 1600 px) and kept in the private bucket
 `machinery_diesel_receipts/<company>/<user>/…`, opened with 60-second links by the owner, Report users and admins.
 
-MachTrek is a separate app and is **not modified** by this repo. Both use the **same Supabase project**; everything here uses new, `machinery_`-prefixed objects.
+MachTrek's own tables (`workrecords_*`) are in the **same Supabase project**; everything else here uses `machinery_`-prefixed objects.
+
+## MachTrek inside CMMS 2
+
+MachTrek (piece-rate work records of machine operators) used to be a separate app with its own PIN login. Its code now lives here, in `machtrek/` (data layer, offline sync and screens, copied from the MachTrek repo with the login removed), and is used by both pages:
+
+| Who | Where | What |
+|---|---|---|
+| HQ admin (office, web) | CMMS 2 → **MachTrek** (`#/machtrek`) | Records, payroll, claim forms, dashboard, settings (areas, site boundary, pay defaults) |
+| HQ admin (office, web) | CMMS 2 → **Piece Rate** (`#/piece-rates`) | Piece rates and hourly rate of each machine; MachTrek works out pay from them |
+| Operator / site admin (phone) | Worker CMMS → **MachTrek** (`worker/#/machtrek`) | Operator: start a job with a meter photo, finish it, month summary. Site admin: the company's records |
+
+- **No MachTrek login.** The person is whoever is signed in (CMMS 2, or Mantap through `mantap-login`). Operator records use the user's id.
+- **Machines and drivers come from Machinery Profile.** A machine's driver is its operator; an operator only sees the machines they drive. Companies, machines and operators are copied into MachTrek's own tables with the same ids (`linkFromCmms` in `machtrek/db/repo.js`) each time MachTrek is opened with signal.
+- **Who may use it.** Office: CMMS 2 User Access → MachTrek / Piece Rate. Phone: Worker CMMS System setting decides which system shows the MachTrek module; the system's own user setting decides who (Mantap: MANTAP User Setting → MachTrek (Operator) / MachTrek (Site admin)). Super admins, and office people who open Worker CMMS from CMMS 2 with MachTrek in User Access, can look at both phone looks.
+- **Database:** run `supabase/migrations/20270304120000_machtrek_in_cmms.sql` before deploying.
+- The old MachTrek app keeps working on the same data until it is switched off. Its old companies, machines and operators (PIN logins) stay as they are; they are not matched to the CMMS 2 ones.
 
 ## Stack (same as MachTrek)
 
@@ -169,7 +185,7 @@ Access rules inside the portal:
   user" is not enough); `gw-login` adds it automatically for people arriving from MJM Intranet.
 - RLS: portal admins can read messages and sign photo URLs (10-minute signed URLs). The browser cannot insert/update/delete;
   "Mark Reviewed" goes through the `machinery_set_whatsapp_reviewed` RPC, which records the real reviewer.
-- MachTrek operators/site admins (PIN logins) have no access, since they are not Supabase users.
+- The old MachTrek app's operators/site admins (PIN logins) have no access here, since they are not Supabase users.
 - Development (`npm run dev`) only: `/#/login` shows a developer e-mail/password form so the portal can be worked on
   without MJM Intranet. It is not in the production build.
 

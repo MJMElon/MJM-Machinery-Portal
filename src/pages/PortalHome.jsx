@@ -1,13 +1,11 @@
 import { Link } from 'react-router-dom'
 import { ModuleTile, TileGrid } from '../components/ModuleTile.jsx'
-import { DieselIcon, MachineRecordIcon, MachineryIcon, MachTrekIcon, UserAccessIcon, WorkerIcon } from '../components/AppIcons.jsx'
+import { DieselIcon, MachineRecordIcon, MachineryIcon, MachTrekIcon, PieceRateIcon, UserAccessIcon, WorkerIcon } from '../components/AppIcons.jsx'
 import { Card, Spinner } from '../components/ui.jsx'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { useCompany } from '../lib/CompanyContext.jsx'
 import { EMBEDDED } from '../components/Shell.jsx'
 import { portalModules, usePerms } from '../lib/perms.js'
-
-const MACHTREK_URL = import.meta.env.VITE_MACHTREK_URL || 'https://mjmelon.github.io/MachTrek/'
 
 // Portal main page: the selected company's modules in two boxes,
 // Operation (Machinery Manage, Fuel Manage, Worker CMMS, MachTrek) and HQ Admin
@@ -21,10 +19,10 @@ export default function PortalHome() {
   // User Access itself: super admins, and module admins (for their module).
   const show = portalModules(current, perms, isSuperAdmin)
   const userAccess = Boolean(show.userAccess)
-  const operation = show.cmms || show.fuel || show.worker
+  const operation = show.cmms || show.fuel || show.worker || show.machtrek
   // Machinery Record (meter readings, dipping): in HQ Admin
   const records = Boolean(current?.cmms_enabled && perms.can('records', 'view'))
-  const hq = userAccess || records
+  const hq = userAccess || records || show.pieceRate
   if (EMBEDDED) return <p className="p-6 text-center text-sm text-slate-500">This is the CMMS 2 main page. Close this window to go back to it.</p>
 
   if (!loaded || (current && !perms.loaded))
@@ -75,8 +73,8 @@ export default function PortalHome() {
               {show.fuel && <ModuleTile key="diesel" to="/diesel" label="Fuel Manage" Icon={DieselIcon} />}
               {/* Inside: the phone screens, and the System setting */}
               {show.worker && <ModuleTile key="worker" to="/worker-cmms" label="CMMS Worker Portal" Icon={WorkerIcon} />}
-              {/* A separate app (new tab), for the people of Machinery Manage */}
-              {show.cmms && <ModuleTile key="machtrek" href={MACHTREK_URL} label="MachTrek" Icon={MachTrekIcon} />}
+              {/* The office side of MachTrek: records, payroll, claim forms, dashboard */}
+              {show.machtrek && <ModuleTile key="machtrek" to="/machtrek" label="MachTrek" Icon={MachTrekIcon} />}
             </TileGrid>
           </Group>
         )}
@@ -84,6 +82,7 @@ export default function PortalHome() {
           <Group key="hq" title="HQ Admin">
             <TileGrid orderKey="home-hq">
               {records && <ModuleTile key="records" to="/cmms/records" label={'Machinery\nRecord'} Icon={MachineRecordIcon} />}
+              {show.pieceRate && <ModuleTile key="piece-rates" to="/piece-rates" label="Piece Rate" Icon={PieceRateIcon} />}
               {userAccess && <ModuleTile key="users" to="/settings/users" label="User Access" Icon={UserAccessIcon} />}
             </TileGrid>
           </Group>

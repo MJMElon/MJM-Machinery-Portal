@@ -19,6 +19,18 @@ const WorkerHome = lazyPage(() => import('./pages/worker/WorkerApp.jsx').then((m
 const WorkerService = lazyPage(() => import('./pages/worker/WorkerApp.jsx').then((m) => ({ default: m.WorkerService })))
 const WorkerServiceHistory = lazyPage(() => import('./pages/worker/WorkerApp.jsx').then((m) => ({ default: m.WorkerServiceHistory })))
 const WorkerBreakdown = lazyPage(() => import('./pages/worker/WorkerApp.jsx').then((m) => ({ default: m.WorkerBreakdown })))
+// MachTrek (piece-rate work records): MachTrek's own screens, in machtrek/ (shared with the office pages)
+const WorkerMachTrek = lazyPage(() => import('./pages/machtrek/WorkerMachTrek.jsx'))
+const MachTrekRole = lazyPage(() => import('./pages/machtrek/WorkerMachTrek.jsx').then((m) => ({ default: m.MachTrekRole })))
+const MachTrekStart = lazyPage(() => import('./pages/machtrek/WorkerMachTrek.jsx').then((m) => ({ default: m.MachTrekStart })))
+const MtOpenTasks = lazyPage(() => import('../../machtrek/pages/operator/OpenTasks.jsx'))
+const MtNewTask = lazyPage(() => import('../../machtrek/pages/operator/NewTask.jsx'))
+const MtCompleteTask = lazyPage(() => import('../../machtrek/pages/operator/CompleteTask.jsx'))
+const MtSummary = lazyPage(() => import('../../machtrek/pages/operator/OperatorSummary.jsx'))
+const MtRecords = lazyPage(() => import('../../machtrek/pages/admin/AdminRecords.jsx'))
+const MtEditTask = lazyPage(() => import('../../machtrek/pages/admin/EditTask.jsx'))
+const MtAddTask = lazyPage(() => import('../../machtrek/pages/admin/AddTask.jsx'))
+const MtWorklog = lazyPage(() => import('../../machtrek/pages/admin/Worklog.jsx'))
 const WorkerShell = lazyPage(() => import('./pages/worker/WorkerApp.jsx').then((m) => ({ default: m.WorkerShell })))
 
 export default function App() {
@@ -49,6 +61,26 @@ export default function App() {
                 <Route path="request/:id" element={<RequestStatus />} />
               </Route>
               <Route path="*" element={<Navigate to="/app" replace />} />
+            </Route>
+            <Route element={<SystemModule module="machtrek" />}>
+              <Route path="/machtrek" element={<WorkerShell />}>
+                <Route element={<WorkerMachTrek />}>
+                  <Route index element={<MachTrekStart />} />
+                  <Route element={<MachTrekRole role="operator" />}>
+                    <Route path="open" element={<MtOpenTasks />} />
+                    <Route path="open/new" element={<MtNewTask />} />
+                    <Route path="open/:id" element={<MtCompleteTask />} />
+                    <Route path="summary" element={<MtSummary />} />
+                  </Route>
+                  <Route element={<MachTrekRole role="siteadmin" />}>
+                    <Route path="records" element={<MtRecords />} />
+                    <Route path="task/:id" element={<MtEditTask />} />
+                    <Route path="add" element={<MtAddTask />} />
+                    <Route path="worklog/:operatorId" element={<MtWorklog />} />
+                  </Route>
+                  <Route path="*" element={<MachTrekStart />} />
+                </Route>
+              </Route>
             </Route>
           </Route>
           <Route path="*" element={<Navigate to="/app" replace />} />

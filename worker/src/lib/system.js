@@ -7,17 +7,20 @@ import { supabase } from './supabase.js'
 // CMMS 2 → Worker CMMS setting (table machinery_worker_systems).
 // A phone remembers the system it was last opened from, and the last setting
 // it saw, so it also works with no signal.
-export const WORKER_MODULES = ['fuel', 'service', 'breakdown']
+export const WORKER_MODULES = ['fuel', 'service', 'breakdown', 'machtrek']
 export const SYSTEM_TABLE = 'machinery_worker_systems'
 
 const KEY = 'wk_system'
 const CACHE = 'wk_systems'
 const PORTAL_HOME = new URL(import.meta.env.BASE_URL, window.location.origin).href
 
+// MachTrek is opened per system in the setting; a phone that has never loaded it does not show it.
+const OLD_MODULES = ['fuel', 'service', 'breakdown']
+
 // Used before the table exists (SQL not run yet), and for a phone that has never loaded the setting.
 const DEFAULTS = [
-  { key: 'cmms', name: 'CMMS 2', title: 'CMMS', home_url: '', modules: WORKER_MODULES, is_active: true },
-  { key: 'mantap', name: 'Mantap', title: 'MANTAP', home_url: 'https://mantap.opispro.com/#/m/home', modules: WORKER_MODULES, is_active: true }
+  { key: 'cmms', name: 'CMMS 2', title: 'CMMS', home_url: '', modules: OLD_MODULES, is_active: true },
+  { key: 'mantap', name: 'Mantap', title: 'MANTAP', home_url: 'https://mantap.opispro.com/#/m/home', modules: OLD_MODULES, is_active: true }
 ]
 
 const norm = (v) => String(v || '').trim().toLowerCase()

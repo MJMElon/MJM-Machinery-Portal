@@ -362,7 +362,9 @@ export async function removePerms(companyId, userId) {
 async function workerAccess(companyId) {
   const { data, error } = await supabase.rpc('machinery_worker_access', { p_company: companyId, p_system: getSystem().key })
   if (error || !data || typeof data !== 'object') return null
-  return { access: data.access === true, fuel: data.access === true && data.fuel === true, service: data.access === true && data.service === true }
+  // machtrek: 'operator' | 'siteadmin' | 'both' (may look at both) | '' (not given, or the SQL is not run yet)
+  const machtrek = data.access === true && ['operator', 'siteadmin', 'both'].includes(data.machtrek) ? data.machtrek : ''
+  return { access: data.access === true, fuel: data.access === true && data.fuel === true, service: data.access === true && data.service === true, machtrek }
 }
 
 /** The two phone rights (Diesel record: fuel_record add; requests: work add) as Worker CMMS says. */
@@ -417,7 +419,7 @@ export function usePerms(companyId) {
       loaded: state.loaded && state.key === key,
       super: isSuperAdmin,
       // Worker CMMS for this company and system: { access, fuel, service } (null: old database)
-      worker: isSuperAdmin ? { access: true, fuel: true, service: true } : state.worker || null,
+      worker: isSuperAdmin ? { access: true, fuel: true, service: true, machtrek: 'both' } : state.worker || null,
       can: (section, action) => isSuperAdmin || has(state.perms, section, action),
       any: (sections) => isSuperAdmin || hasAny(state.perms, sections),
       reviewable: (claimantId) => canReviewClaimant(state.perms, isSuperAdmin, claimantId),

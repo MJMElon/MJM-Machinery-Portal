@@ -194,6 +194,19 @@ export function MachTrekIcon({ className }) {
   )
 }
 
+// Piece Rate: a price tag.
+export function PieceRateIcon({ className }) {
+  return (
+    <span className={className}>
+      <Tile id="ic-rate" from="#0d9488" to="#0f766e" label="Piece Rate">
+        <path d="M14 14h18l18 18-18 18-18-18z" />
+        <circle cx="24" cy="24" r="3" />
+        <path d="M30 36l8-8" />
+      </Tile>
+    </span>
+  )
+}
+
 // Fuel Manage → User setting: two people.
 export function FuelUsersIcon({ className }) {
   return (

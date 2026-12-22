@@ -12,6 +12,8 @@ const MS = {
   Machinery: 'Jentera',
   Language: 'Bahasa',
   'Machinery breakdown': 'Kerosakan jentera',
+  'MachTrek is not open for you yet. Ask the office.': 'MachTrek belum dibuka untuk anda. Sila tanya pejabat.',
+  Records: 'Rekod',
   'Which machine broke down?': 'Jentera mana yang rosak?',
   'Tap the machine that broke down': 'Tekan jentera yang rosak',
   'No machine': 'Tiada jentera',

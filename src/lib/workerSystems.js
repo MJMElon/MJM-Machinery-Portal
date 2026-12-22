@@ -8,7 +8,8 @@ export const SYSTEM_TABLE = 'machinery_worker_systems'
 export const WORKER_MODULES = [
   { key: 'fuel', label: 'Diesel Usage Record' },
   { key: 'service', label: 'Machine Service & Maintenance' },
-  { key: 'breakdown', label: 'Machinery breakdown' }
+  { key: 'breakdown', label: 'Machinery breakdown' },
+  { key: 'machtrek', label: 'MachTrek' }
 ]
 
 /** The address a system links to: …/worker/?from=<key>#/app (path: '/app', '/app/fuel', '/app/service', '/app/breakdown'). */

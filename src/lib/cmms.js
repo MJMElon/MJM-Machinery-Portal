@@ -346,6 +346,16 @@ export async function listPortalPeople() {
   return data || []
 }
 
+/**
+ * Mantap worker logins of a company ({ user_id, full_name, email: their User ID }), so one can be
+ * picked as a machine's driver. [] before migration 20270304120000_machtrek_in_cmms.sql.
+ */
+export async function listMantapWorkers(companyId) {
+  const { data, error } = await supabase.rpc('machinery_machtrek_people', { p_company: companyId })
+  if (error) return []
+  return (data || []).filter((p) => p.is_mantap_worker)
+}
+
 /** Name to show for a portal user: full name, else the e-mail. */
 export const userLabel = (u) => (u ? u.full_name || u.email || u.user_id : '—')
 

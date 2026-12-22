@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Badge, Spinner } from '../../components/ui.jsx'
-import { IconBack, IconClock, IconFuel, IconWarning, IconWrench } from '../../components/icons.jsx'
+import { IconBack, IconClock, IconFuel, IconPin, IconWarning, IconWrench } from '../../components/icons.jsx'
 import { CompanyProvider, useCompany } from '../../lib/CompanyContext.jsx'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import { usePerms } from '../../lib/perms.js'
@@ -67,6 +67,7 @@ function PageHead() {
     : path === '/app/service' ? [t('Machine Service & Maintenance'), '/app']
     : path === '/app/service/history' ? [t('Service & repair history'), '/app/service']
     : path.startsWith('/app/request/') ? [t('Your request'), '/app/service']
+    : path.startsWith('/machtrek') ? ['MachTrek', '/app']
     : path === '/app/breakdown' ? [type ? t(type) : t('Machinery breakdown'), type ? '/app/breakdown' : null]
     : null
   if (!head) return null
@@ -274,7 +275,9 @@ function useWorker() {
     // Not given Worker CMMS in CMMS 2 User Access (for this company)
     noAccess: Boolean(perms.worker && !perms.worker.access),
     canFuel: Boolean(current?.diesel_enabled) && perms.can('fuel_record', 'add'),
-    canService: Boolean(current?.cmms_enabled) && perms.can('work', 'add')
+    canService: Boolean(current?.cmms_enabled) && perms.can('work', 'add'),
+    // MachTrek: 'operator' / 'siteadmin' / 'both' (the system's own user setting), '' = not given
+    machtrek: current?.cmms_enabled ? perms.worker?.machtrek || '' : ''
   }
 }
 
@@ -287,17 +290,19 @@ export function WorkerHome() {
   // A module this system may not open (CMMS 2 → Worker CMMS setting) is not shown at all.
   const fuel = system.allowed('fuel')
   const service = system.allowed('service')
+  const machtrek = system.allowed('machtrek')
   const pending = usePendingRequests(w.canService && service ? w.current : null, w.user)
   if (!w.ready || !system.loaded) return <Loading />
   if (!w.current) return <Notice title={t('No company')} body={t('No company is set up for this app yet. Ask the office.')} />
   if (w.noAccess) return <Notice title={t('No access')} body={t('Worker CMMS is not open for you in {company}. Ask the office to tick Worker CMMS for you in CMMS 2 User Access.', { company: w.current.name })} />
-  if (!fuel && !service) return <Notice title={t('Not available')} body={t('Nothing is open here for this system. Ask the office.')} />
+  if (!fuel && !service && !machtrek) return <Notice title={t('Not available')} body={t('Nothing is open here for this system. Ask the office.')} />
   return (
     <div className="mx-auto max-w-md space-y-4">
       <PendingRequests pending={pending} />
       <div className="grid grid-cols-2 gap-3 pt-2">
         {fuel && <ModuleTile tone="green" Icon={IconFuel} title={t('Diesel Usage Record')} disabled={!w.canFuel} note={t('No access')} onClick={() => navigate('/app/fuel')} />}
         {service && <ModuleTile tone="blue" Icon={IconWrench} title={t('Machine Service & Maintenance')} disabled={!w.canService} note={t('No access')} badge={pending.length} onClick={() => navigate('/app/service')} />}
+        {machtrek && <ModuleTile tone="amber" Icon={IconPin} title="MachTrek" disabled={!w.machtrek} note={t('No access')} onClick={() => navigate('/machtrek')} />}
       </div>
     </div>
   )

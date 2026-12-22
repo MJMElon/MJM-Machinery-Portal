@@ -39,6 +39,14 @@ export const MODULES = [
     ]
   },
   {
+    key: 'machtrek',
+    label: 'MachTrek',
+    sections: [
+      { key: 'machtrek', label: 'MachTrek', actions: ['view'], special: [], hint: 'Work records from the operators, payroll, claim forms and dashboard' },
+      { key: 'piece_rate', label: 'Piece Rate', actions: ['view', 'edit'], special: [], hint: 'Piece rates and hourly rate of each machine, used by MachTrek to work out pay' }
+    ]
+  },
+  {
     key: 'worker',
     label: 'Worker CMMS',
     sections: [
@@ -128,6 +136,26 @@ export const ROLE_MODEL = [
         section: 'worker_setting',
         label: 'System setting',
         options: [{ key: 'manage', label: 'Set which system may open which Worker CMMS module', actions: ['view', 'edit'] }]
+      }
+    ]
+  },
+  // MachTrek (piece-rate work records) and the Piece Rate setting it pays by.
+  // Operators record from the phone (Worker CMMS → MachTrek); this is the office side.
+  {
+    key: 'machtrek',
+    label: 'MachTrek',
+    adminKey: 'machinery',
+    sections: ['machtrek', 'piece_rate'],
+    pages: [
+      {
+        section: 'machtrek',
+        label: 'MachTrek',
+        options: [{ key: 'view', label: 'Records, payroll, claim forms and dashboard (HQ admin)', actions: ['view'] }]
+      },
+      {
+        section: 'piece_rate',
+        label: 'Piece Rate',
+        options: [{ key: 'manage', label: 'Set the piece rates and hourly rate of each machine', actions: ['view', 'edit'] }]
       }
     ]
   },
@@ -414,6 +442,9 @@ export function portalModules(company, perms, isSuperAdmin) {
     worker: Boolean(perms.can('worker', 'view') || (company.cmms_enabled && perms.can('worker_setting', 'edit'))),
     // Worker CMMS setting (one for every company): super admins, and people given it in User Access
     workerSetting: Boolean(isSuperAdmin || (company.cmms_enabled && perms.can('worker_setting', 'edit'))),
+    // MachTrek (office side) and the Piece Rate setting it pays by
+    machtrek: Boolean(company.cmms_enabled && perms.can('machtrek', 'view')),
+    pieceRate: Boolean(company.cmms_enabled && perms.can('piece_rate', 'view')),
     // User Access: super admins, and module admins (for their module)
     userAccess: Boolean(isSuperAdmin || perms.adminModules.length > 0)
   }

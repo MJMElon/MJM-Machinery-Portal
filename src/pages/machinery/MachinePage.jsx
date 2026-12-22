@@ -12,6 +12,7 @@ import {
   getMachine,
   isPdf,
   listPortalPeople,
+  listMantapWorkers,
   machineFileUrl,
   machineNo,
   openMachineFile,
@@ -97,17 +98,21 @@ export default function MachinePage({ mode }) {
   const load = useCallback(async () => {
     if (!current) return
     try {
-      const [m, pp, perms, locs] = await Promise.all([
+      const [m, pp, perms, locs, workers] = await Promise.all([
         id ? getMachine(id) : null,
         listPortalPeople().catch(() => []),
         listCompanyPerms(current.id).catch(() => []),
-        listLocations(current.id).catch(() => [])
+        listLocations(current.id).catch(() => []),
+        // Mantap worker logins of this company: a machine's driver is its MachTrek operator
+        listMantapWorkers(current.id)
       ])
       setLocations(locs)
       if (id && (!m || m.company_id !== current.id)) throw new Error('Machine not found in this company.')
       // Drivers: the users who have CMMS 2 access (Intranet icon or a role here).
       const withRole = new Set(perms.filter((p) => Object.keys(p.perms || {}).length).map((p) => p.user_id))
-      setPeople(pp.filter((p) => p.is_super_admin || p.intranet_cmms || p.intranet_fuel || withRole.has(p.user_id) || m?.driver_ids?.includes(p.user_id)))
+      const office = pp.filter((p) => p.is_super_admin || p.intranet_cmms || p.intranet_fuel || withRole.has(p.user_id) || m?.driver_ids?.includes(p.user_id))
+      const seen = new Set(office.map((p) => p.user_id))
+      setPeople([...office, ...workers.filter((w) => !seen.has(w.user_id))])
       setMachine(m)
       if (m) {
         const f = { ...EMPTY }

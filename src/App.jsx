@@ -26,6 +26,18 @@ const CmmsUsers = lazyPage(() => import('./pages/machinery/CmmsUsers.jsx'))
 const UserAccessEdit = lazyPage(() => import('./pages/machinery/UserAccessEdit.jsx'))
 const CompanySettings = lazyPage(() => import('./pages/settings/CompanySettings.jsx'))
 const WorkerSystems = lazyPage(() => import('./pages/settings/WorkerSystems.jsx'))
+// MachTrek (records, payroll, dashboard) and Piece Rate: MachTrek's own code in machtrek/
+const MachTrekLayout = lazyPage(() => import('./pages/machtrek/MachTrekLayout.jsx'))
+const MtDashboard = lazyPage(() => import('../machtrek/pages/admin/Dashboard.jsx'))
+const MtRecords = lazyPage(() => import('../machtrek/pages/admin/AdminRecords.jsx'))
+const MtEditTask = lazyPage(() => import('../machtrek/pages/admin/EditTask.jsx'))
+const MtAddTask = lazyPage(() => import('../machtrek/pages/admin/AddTask.jsx'))
+const MtWorklog = lazyPage(() => import('../machtrek/pages/admin/Worklog.jsx'))
+const MtPayroll = lazyPage(() => import('../machtrek/pages/admin/PayrollReport.jsx'))
+const MtClaimForm = lazyPage(() => import('../machtrek/pages/admin/ClaimForm.jsx'))
+const MtAllClaims = lazyPage(() => import('../machtrek/pages/admin/AllClaims.jsx'))
+const MtSettings = lazyPage(() => import('../machtrek/pages/admin/Settings.jsx'))
+const MtPieceRates = lazyPage(() => import('../machtrek/pages/admin/Settings.jsx').then((m) => ({ default: m.PieceRates })))
 const WorkerCmmsHome = lazyPage(() => import('./pages/WorkerCmmsHome.jsx'))
 const DieselHome = lazyPage(() => import('./pages/diesel/DieselHome.jsx'))
 const DieselClaims = lazyPage(() => import('./pages/diesel/DieselClaims.jsx'))
@@ -104,6 +116,21 @@ export default function App() {
             <Route path="settings" element={<DieselSettings />} />
           </Route>
           {/* Old links (Machinery System / Maintenance Request / Incoming Photos) */}
+          <Route path="/machtrek" element={<MachTrekLayout />}>
+            <Route index element={<Navigate to="/machtrek/records" replace />} />
+            <Route path="dashboard" element={<MtDashboard />} />
+            <Route path="records" element={<MtRecords />} />
+            <Route path="task/:id" element={<MtEditTask />} />
+            <Route path="add" element={<MtAddTask />} />
+            <Route path="worklog/:operatorId" element={<MtWorklog />} />
+            <Route path="payroll" element={<MtPayroll />} />
+            <Route path="claim/:operatorId" element={<MtClaimForm />} />
+            <Route path="claims/:companyId" element={<MtAllClaims />} />
+            <Route path="settings" element={<MtSettings />} />
+          </Route>
+          <Route path="/piece-rates" element={<MachTrekLayout section="piece_rate" />}>
+            <Route index element={<MtPieceRates />} />
+          </Route>
           <Route path="/renewal" element={<Navigate to="/cmms/renewal" replace />} />
           <Route path="/machinery" element={<Navigate to="/cmms" replace />} />
           <Route path="/machinery/*" element={<Navigate to="/cmms/work" replace />} />
