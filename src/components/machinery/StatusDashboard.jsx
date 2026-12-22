@@ -7,7 +7,7 @@ import { useCompany } from '../../lib/CompanyContext.jsx'
 import { CASE_TYPES, caseNo } from '../../lib/cases.js'
 import { benchmarkOf, daysText, hoursText, jobHours, jobStart, listBenchmarks, listCaseActions, listFleet, listJobs, listLocationsOf } from '../../lib/cmms.js'
 
-// Machinery Manage → status dashboard, on top of the side tab and its pages.
+// CMMS 2 main page → status dashboard, above the module boxes.
 //   Machinery status   running / all active machines (not inactive, not insurance only, no HQ
 //                      vehicles); a machine is down while it has an open repair request with
 //                      "machine stopped" and no "fixed on" day. "All companies" shows one small
@@ -31,6 +31,7 @@ export function StatusDashboard() {
   const [error, setError] = useState('')
   const [openJob, setOpenJob] = useState(null)
   const [listOf, setListOf] = useState(null) // the column whose machine list is open
+  const [boardOf, setBoardOf] = useState(null) // the column whose own dashboard is open
 
   const scope = useMemo(() => {
     const list = (companies || []).filter((c) => c.cmms_enabled)
@@ -109,6 +110,14 @@ export function StatusDashboard() {
         </div>
         <h2 className="mt-3 text-center font-display text-lg font-extrabold uppercase tracking-[0.18em] text-slate-800 sm:text-xl">Status dashboard</h2>
       </div>
+      {/* the sum of everything on the board: this company, or all companies */}
+      {fleet != null && columns.length > 0 && (
+        <div className="mb-4 grid gap-2 sm:grid-cols-3">
+          <Sum label="Urgent case" value={mine.filter((j) => j.status === 'pending' && j.urgent).length} tone="red" />
+          <Sum label="Repair in progress" value={open.length} tone="amber" />
+          <Sum label="Machines running" value={`${columns.reduce((n, c) => n + c.running, 0)}/${columns.reduce((n, c) => n + c.total, 0)}`} tone="green" />
+        </div>
+      )}
       {error && <p className="mb-3 rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {fleet == null ? (
         <div className="flex justify-center py-10 text-brand">
@@ -120,11 +129,12 @@ export function StatusDashboard() {
         <div className="-mx-1 overflow-x-auto px-1 pb-2">
           <div className="flex min-w-full items-stretch divide-x-2 divide-slate-300/70">
             {columns.map((col) => (
-              <div key={col.key} className="w-[280px] min-w-[260px] flex-1 px-4 first:pl-0 last:pr-0">
-                <div className="mb-3 rounded-xl bg-slate-800 px-3 py-2 text-center">
-                  {col.company && col.name && <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-300">{col.company}</p>}
-                  <p className="truncate text-lg font-extrabold tracking-tight text-white">{col.name || col.company || 'All machines'}</p>
-                </div>
+              <div key={col.key} className="w-0 min-w-[270px] flex-1 px-4">
+                {/* every title box the same size; click it for this company / location's own dashboard */}
+                <button type="button" onClick={() => setBoardOf(col)} className="mb-3 flex h-16 w-full flex-col items-center justify-center rounded-xl bg-slate-800 px-3 text-center transition hover:bg-slate-700" title="Open this dashboard">
+                  {col.company && col.name && <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-300">{col.company}</span>}
+                  <span className="max-w-full truncate text-lg font-extrabold tracking-tight text-white">{col.name || col.company || 'All machines'}</span>
+                </button>
                 <StatBlock n={col} onOpen={() => setListOf(col)} />
                 <p className="mb-2 mt-4 text-center text-[11px] font-bold uppercase tracking-wide text-slate-400">
                   Machine in repair <span className="text-slate-400">({col.jobs.length})</span>
@@ -134,7 +144,7 @@ export function StatusDashboard() {
                 ) : (
                   <div className="space-y-2">
                     {col.jobs.map((j) => (
-                      <RepairBlock key={j.id} job={j} machine={byId.get(j.machine_id)} bench={benchmarkOf(j, bench)} down={isDown(j)} onOpen={() => setOpenJob(j)} />
+                      <RepairRow key={j.id} job={j} machine={byId.get(j.machine_id)} down={isDown(j)} onOpen={() => setOpenJob(j)} />
                     ))}
                   </div>
                 )}
@@ -143,9 +153,79 @@ export function StatusDashboard() {
           </div>
         </div>
       )}
+      {boardOf &&
+        createPortal(
+          <ColumnBoard col={boardOf} onClose={() => setBoardOf(null)} onMachines={() => setListOf(boardOf)}>
+            {boardOf.jobs.map((j) => (
+              <RepairBlock key={j.id} job={j} machine={byId.get(j.machine_id)} bench={benchmarkOf(j, bench)} down={isDown(j)} onOpen={() => setOpenJob(j)} />
+            ))}
+          </ColumnBoard>,
+          document.body
+        )}
       {listOf && createPortal(<MachineList col={listOf} down={down} onClose={() => setListOf(null)} />, document.body)}
       {openJob && createPortal(<Progress job={openJob} machine={byId.get(openJob.machine_id)} bench={benchmarkOf(openJob, bench)} onClose={() => setOpenJob(null)} />, document.body)}
     </section>
+  )
+}
+
+// One total of the board.
+function Sum({ label, value, tone }) {
+  const c = { red: 'text-red-600', amber: 'text-amber-600', green: 'text-emerald-600' }[tone]
+  return (
+    <div className="flex items-baseline justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5">
+      <span className="text-xs font-bold uppercase tracking-wide text-slate-500">{label}</span>
+      <span className={`text-2xl font-extrabold tabular-nums ${c}`}>{value}</span>
+    </div>
+  )
+}
+
+// A machine in repair on the board, short: case no. over the reg no., type and model under it,
+// the downtime in hours on the right with days + hours under it. Click for the details.
+function RepairRow({ job, machine, down, onOpen }) {
+  const h = jobHours(job)
+  return (
+    <button type="button" onClick={onOpen} className="flex w-full items-center justify-between gap-3 rounded-xl border border-white bg-white px-3 py-2.5 text-left shadow-sm transition hover:border-brand/30 hover:shadow-md">
+      <span className="min-w-0">
+        {job.case_no != null && <span className="block text-[11px] font-semibold tabular-nums text-slate-400">{caseNo(job)}</span>}
+        <span className="block truncate text-sm font-bold text-slate-900">{machine?.reg_no || machine?.name || job.machine_name || 'Machine'}</span>
+        <span className="block truncate text-xs text-slate-500">{[machine?.machine_type, machine?.model].filter(Boolean).join(' · ') || '—'}</span>
+      </span>
+      <span className="shrink-0 text-right">
+        <span className={`block text-lg font-extrabold tabular-nums ${down ? 'text-red-600' : 'text-slate-900'}`}>{hoursText(h)}</span>
+        {daysText(h) && <span className="block text-xs font-medium text-slate-400">{daysText(h)}</span>}
+      </span>
+    </button>
+  )
+}
+
+// The float window of one company / location: its own dashboard (more to come here).
+function ColumnBoard({ col, onClose, onMachines, children }) {
+  useEffect(() => {
+    const esc = (e) => e.key === 'Escape' && onClose()
+    document.addEventListener('keydown', esc)
+    return () => document.removeEventListener('keydown', esc)
+  }, [onClose])
+  return (
+    <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-900/30 p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-slate-50 shadow-2xl">
+        <div className="flex items-center justify-between gap-3 bg-slate-800 px-5 py-3">
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-300">Status dashboard</p>
+            <p className="truncate text-lg font-extrabold text-white">{[col.company, col.name].filter(Boolean).join(' · ') || 'All machines'}</p>
+          </div>
+          <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white" aria-label="Close">
+            <IconX width={18} height={18} />
+          </button>
+        </div>
+        <div className="overflow-y-auto p-5">
+          <div className="mx-auto max-w-xs">
+            <StatBlock n={col} onOpen={onMachines} />
+          </div>
+          <p className="mb-2 mt-5 text-center text-[11px] font-bold uppercase tracking-wide text-slate-400">Machine in repair ({col.jobs.length})</p>
+          {col.jobs.length === 0 ? <p className="rounded-xl border border-dashed border-slate-300 px-3 py-4 text-center text-sm text-slate-500">All running</p> : <div className="grid gap-3 sm:grid-cols-2">{children}</div>}
+        </div>
+      </div>
+    </div>
   )
 }
 

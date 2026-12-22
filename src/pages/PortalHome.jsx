@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { ModuleTile, TileGrid } from '../components/ModuleTile.jsx'
 import { DieselIcon, MachineRecordIcon, MachineryIcon, MachTrekIcon, PieceRateIcon, UserAccessIcon, WorkerIcon } from '../components/AppIcons.jsx'
+import { StatusDashboard } from '../components/machinery/StatusDashboard.jsx'
 import { Card, Spinner } from '../components/ui.jsx'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { useCompany } from '../lib/CompanyContext.jsx'
@@ -64,7 +65,8 @@ export default function PortalHome() {
   // The boxes one under the other, all the same width. Press and hold a box's title (or the space
   // around its icons) to drag the boxes into another order; press and hold an icon to move the icons.
   return (
-    <div className="pt-4 sm:pt-10">
+    <div className="pt-4 sm:pt-6">
+      {show.cmms && perms.any(['work', 'machines']) && <StatusDashboard />}
       <TileGrid orderKey="home-sections" layout="sections">
         {operation && (
           <Group key="operation" title="Operation">
