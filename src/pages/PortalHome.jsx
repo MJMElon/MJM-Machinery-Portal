@@ -4,7 +4,6 @@ import { DieselIcon, MachineryIcon, RenewalIcon, UserAccessIcon, WorkerIcon } fr
 import { Card, Spinner } from '../components/ui.jsx'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { useCompany } from '../lib/CompanyContext.jsx'
-import { useWindows } from '../components/Windows.jsx'
 import { EMBEDDED } from '../components/Shell.jsx'
 import { portalModules, usePerms } from '../lib/perms.js'
 
@@ -15,7 +14,6 @@ import { portalModules, usePerms } from '../lib/perms.js'
 export default function PortalHome() {
   const { isSuperAdmin } = useAuth()
   const { current, loaded, error } = useCompany()
-  const { open } = useWindows()
   const perms = usePerms(current?.id)
   // Only the modules the person has access to (User Access) are shown.
   // User Access itself: super admins, and module admins (for their module).
@@ -61,40 +59,30 @@ export default function PortalHome() {
       </Card>
     )
 
+  // The boxes one under the other, all the same width. Press and hold a box's title (or the space
+  // around its icons) to drag the boxes into another order; press and hold an icon to move the icons.
   return (
-    <div className="mx-auto flex max-w-5xl flex-wrap items-start justify-center gap-5 pt-4 sm:gap-6 sm:pt-10">
-      {operation && (
-        <Group title="Operation">
-          <TileGrid orderKey="home-operation">
-            {show.cmms && <ModuleTile key="cmms" to="/cmms" label="Machinery Manage" Icon={MachineryIcon} />}
-            {show.fuel && <ModuleTile key="diesel" to="/diesel" label="Fuel Manage" Icon={DieselIcon} />}
-            {/* Inside: the phone screens, and the System setting */}
-            {show.worker && <ModuleTile key="worker" to="/worker-cmms" label="Worker CMMS" Icon={WorkerIcon} />}
-          </TileGrid>
-        </Group>
-      )}
-      {hq && (
-        <Group title="HQ Admin">
-          <TileGrid orderKey="home-hq">
-            {show.renewal && (
-              <ModuleTile
-                key="renewal"
-                onClick={() => open({ key: 'renewal', label: 'Machinery\nRenewal', Icon: RenewalIcon, path: '/renewal' })}
-                label={'Machinery\nRenewal'}
-                Icon={RenewalIcon}
-              />
-            )}
-            {userAccess && (
-              <ModuleTile
-                key="users"
-                onClick={() => open({ key: 'users', label: 'User Access', Icon: UserAccessIcon, path: '/settings/users' })}
-                label="User Access"
-                Icon={UserAccessIcon}
-              />
-            )}
-          </TileGrid>
-        </Group>
-      )}
+    <div className="pt-4 sm:pt-10">
+      <TileGrid orderKey="home-sections" layout="sections">
+        {operation && (
+          <Group key="operation" title="Operation">
+            <TileGrid orderKey="home-operation">
+              {show.cmms && <ModuleTile key="cmms" to="/cmms" label="Machinery Manage" Icon={MachineryIcon} />}
+              {show.fuel && <ModuleTile key="diesel" to="/diesel" label="Fuel Manage" Icon={DieselIcon} />}
+              {/* Inside: the phone screens, and the System setting */}
+              {show.worker && <ModuleTile key="worker" to="/worker-cmms" label="Worker CMMS" Icon={WorkerIcon} />}
+            </TileGrid>
+          </Group>
+        )}
+        {hq && (
+          <Group key="hq" title="HQ Admin">
+            <TileGrid orderKey="home-hq">
+              {show.renewal && <ModuleTile key="renewal" to="/renewal" label={'Machinery\nRenewal'} Icon={RenewalIcon} />}
+              {userAccess && <ModuleTile key="users" to="/settings/users" label="User Access" Icon={UserAccessIcon} />}
+            </TileGrid>
+          </Group>
+        )}
+      </TileGrid>
     </div>
   )
 }
@@ -102,8 +90,8 @@ export default function PortalHome() {
 // A category box on the main page: its name on top, the module icons inside.
 function Group({ title, children }) {
   return (
-    <section className="rounded-3xl border border-white/80 bg-white/55 px-4 pb-4 pt-3 shadow-sm backdrop-blur-sm sm:px-6 sm:pb-5">
-      <h2 className="mb-3 text-xs font-bold uppercase tracking-[0.18em] text-slate-500">{title}</h2>
+    <section className="w-full rounded-3xl border border-white/80 bg-white/55 px-4 pb-4 pt-3 shadow-sm backdrop-blur-sm sm:px-6 sm:pb-5">
+      <h2 className="mb-3 cursor-default text-xs font-bold uppercase tracking-[0.18em] text-slate-500">{title}</h2>
       {children}
     </section>
   )

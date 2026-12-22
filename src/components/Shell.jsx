@@ -66,6 +66,7 @@ export function Shell() {
 function pageTitle(path) {
   if (path === '/') return ''
   if (path.startsWith('/cmms/records')) return 'Machinery Record'
+  if (path.startsWith('/cmms/settings')) return 'Master setting'
   if (path.startsWith('/cmms')) return 'Machinery Manage'
   if (path.startsWith('/diesel/claims/review')) return 'All Claims Manage'
   if (path.startsWith('/diesel/claims')) return 'Fuel Claims'
@@ -118,6 +119,11 @@ function TopBar({ title, gutter }) {
   const fuelHome = path === '/diesel'
   const fuelModule = /^\/diesel\/(claims|records|usage|cards|users|report)(\/review)?$/.test(path)
   const toIntranet = home || fuelHome
+  // Machinery Manage: each module page goes back to the Machinery Manage main page
+  const cmmsModule = /^\/cmms\/(work|machines|suppliers|records|settings)$/.test(path)
+  // pages opened from the CMMS 2 main page go back to it
+  const homeModule = path === '/settings/users'
+  const workerModule = path === '/settings/worker'
   return (
     <header className="pt-safe sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur print:hidden">
       <div
@@ -129,7 +135,11 @@ function TopBar({ title, gutter }) {
             <BackButton href={intranetUrl(current)} label="Back to MJM Intranet" top />
           ) : fuelModule ? (
             <BackButton to="/diesel" label="Back to Fuel Manage" />
-          ) : moduleRoot ? (
+          ) : workerModule ? (
+            <BackButton to="/worker-cmms" label="Back to Worker CMMS" />
+          ) : cmmsModule ? (
+            <BackButton to="/cmms" label="Back to Machinery Manage" />
+          ) : moduleRoot || homeModule ? (
             <BackButton to="/" label="Back to CMMS main page" />
           ) : (
             <BackButton onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/'))} label="Back" />
