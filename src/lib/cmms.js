@@ -522,3 +522,12 @@ export async function listJobs(since) {
   if (error) throw friendly(error)
   return data || []
 }
+
+/** Locations of these companies (id, name, short_name, company_id), in their order; [] before the locations migration. */
+export async function listLocationsOf(companyIds) {
+  if (!companyIds.length) return []
+  let { data, error } = await supabase.from('machinery_company_locations').select('id, name, short_name, company_id, sort_order, is_active').in('company_id', companyIds)
+  if (error && ['42703', 'PGRST204'].includes(error.code)) ({ data, error } = await supabase.from('machinery_company_locations').select('id, name, company_id').in('company_id', companyIds))
+  if (error) return []
+  return (data || []).sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || String(a.name).localeCompare(String(b.name)))
+}

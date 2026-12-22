@@ -11,6 +11,7 @@ import { useAuth } from '../auth/AuthContext.jsx'
 // `onClick`. `disabled` shows it greyed out with `note` under the name.
 const SIZES = {
   md: { tile: 'w-[112px] sm:w-[132px]', icon: 'h-[72px] w-[72px] sm:h-20 sm:w-20', text: 'text-[13px] sm:text-sm' },
+  lg: { tile: 'w-[128px] sm:w-[148px]', icon: 'h-[84px] w-[84px] sm:h-24 sm:w-24', text: 'text-[13px] sm:text-sm' },
   sm: { tile: 'w-[104px] sm:w-[120px]', icon: 'h-16 w-16 sm:h-[72px] sm:w-[72px]', text: 'text-[12px] sm:text-[13px]' }
 }
 

@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { ModuleTile, TileGrid } from '../components/ModuleTile.jsx'
-import { DieselIcon, MachineryIcon, RenewalIcon, UserAccessIcon, WorkerIcon } from '../components/AppIcons.jsx'
+import { DieselIcon, MachineRecordIcon, MachineryIcon, RenewalIcon, UserAccessIcon, WorkerIcon } from '../components/AppIcons.jsx'
 import { Card, Spinner } from '../components/ui.jsx'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { useCompany } from '../lib/CompanyContext.jsx'
@@ -20,7 +20,9 @@ export default function PortalHome() {
   const show = portalModules(current, perms, isSuperAdmin)
   const userAccess = Boolean(show.userAccess)
   const operation = show.cmms || show.fuel || show.worker
-  const hq = show.renewal || userAccess
+  // Machinery Record (meter readings, dipping): in HQ Admin
+  const records = Boolean(current?.cmms_enabled && perms.can('records', 'view'))
+  const hq = show.renewal || userAccess || records
   if (EMBEDDED) return <p className="p-6 text-center text-sm text-slate-500">This is the CMMS 2 main page. Close this window to go back to it.</p>
 
   if (!loaded || (current && !perms.loaded))
@@ -77,6 +79,7 @@ export default function PortalHome() {
         {hq && (
           <Group key="hq" title="HQ Admin">
             <TileGrid orderKey="home-hq">
+              {records && <ModuleTile key="records" to="/cmms/records" label={'Machinery\nRecord'} Icon={MachineRecordIcon} />}
               {show.renewal && <ModuleTile key="renewal" to="/renewal" label={'Machinery\nRenewal'} Icon={RenewalIcon} />}
               {userAccess && <ModuleTile key="users" to="/settings/users" label="User Access" Icon={UserAccessIcon} />}
             </TileGrid>

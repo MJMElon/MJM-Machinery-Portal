@@ -4,7 +4,7 @@ import { Spinner } from '../ui.jsx'
 import { IconX } from '../icons.jsx'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { CASE_TYPES, caseNo } from '../../lib/cases.js'
-import { benchmarkOf, daysText, hoursText, jobHours, jobStart, listBenchmarks, listCaseActions, listFleet, listJobs } from '../../lib/cmms.js'
+import { benchmarkOf, daysText, hoursText, jobHours, jobStart, listBenchmarks, listCaseActions, listFleet, listJobs, listLocationsOf } from '../../lib/cmms.js'
 
 // Machinery Manage main page → status dashboard.
 //   Machinery status   running / all active machines (not inactive, not insurance only, no HQ
@@ -26,6 +26,7 @@ export function StatusDashboard() {
   const [fleet, setFleet] = useState(null)
   const [jobs, setJobs] = useState([])
   const [bench, setBench] = useState([])
+  const [locs, setLocs] = useState([])
   const [error, setError] = useState('')
   const [openJob, setOpenJob] = useState(null)
 
@@ -40,12 +41,13 @@ export function StatusDashboard() {
     let live = true
     setFleet(null)
     setError('')
-    Promise.all([listFleet(ids.split(',')), listJobs(monthStart()), listBenchmarks().catch(() => [])])
-      .then(([f, j, b]) => {
+    Promise.all([listFleet(ids.split(',')), listJobs(monthStart()), listBenchmarks().catch(() => []), listLocationsOf(ids.split(','))])
+      .then(([f, j, b, l]) => {
         if (!live) return
         setFleet(f)
         setJobs(j)
         setBench(b)
+        setLocs(l)
       })
       .catch((e) => live && (setError(e.message || 'Could not load the machinery status.'), setFleet([])))
     return () => {
@@ -60,29 +62,67 @@ export function StatusDashboard() {
 
   if (!current) return null
   const byId = new Map((fleet || []).map((m) => [m.id, m]))
-  const coOf = (id) => scope.find((c) => c.id === id)
   const mine = jobs.filter((j) => byId.has(j.machine_id))
   const open = mine.filter((j) => j.status === 'pending' && j.case_type === 'repair_request')
   const isDown = (j) => j.machine_stopped && !j.fixed_on
   const down = new Set(open.filter(isDown).map((j) => j.machine_id))
-  const count = (coId) => {
-    const ms = (fleet || []).filter((m) => !coId || m.company_id === coId)
-    return { total: ms.length, running: ms.filter((m) => !down.has(m.id)).length }
-  }
-  const total = count()
   const finished = mine.filter((j) => j.status === 'solved' && j.solved_at >= monthStart() && benchmarkOf(j, bench))
   const onTime = finished.filter((j) => jobHours(j) <= Number(benchmarkOf(j, bench).target_hours)).length
-  // longest down first
-  const blocks = [...open].sort((a, b) => isDown(b) - isDown(a) || jobStart(a) - jobStart(b))
+  const allRunning = (fleet || []).filter((m) => !down.has(m.id)).length
+
+  // One column per location (a company with no locations: one column for the company).
+  // Machines with no location, in a company that has locations: a "No location" column.
+  const columns = []
+  for (const co of scope) {
+    const ms = (fleet || []).filter((m) => m.company_id === co.id)
+    const coLocs = locs.filter((l) => l.company_id === co.id && l.is_active !== false)
+    const coName = co.short_name || co.name
+    const add = (key, name, list) => {
+      const set = new Set(list.map((m) => m.id))
+      const jobsHere = open.filter((j) => set.has(j.machine_id)).sort((a, b) => isDown(b) - isDown(a) || jobStart(a) - jobStart(b))
+      columns.push({ key, name, company: all ? coName : '', total: list.length, running: list.filter((m) => !down.has(m.id)).length, jobs: jobsHere })
+    }
+    if (!coLocs.length) {
+      if (ms.length || all) add(co.id, all ? '' : 'All machines', ms)
+      continue
+    }
+    for (const l of coLocs) {
+      const here = ms.filter((m) => m.location_id === l.id)
+      if (here.length) add(l.id, l.short_name || l.name, here)
+    }
+    const none = ms.filter((m) => !coLocs.some((l) => l.id === m.location_id))
+    if (none.length) add(`${co.id}-none`, 'No location', none)
+  }
 
   return (
-    <section className="mx-auto mb-8 max-w-5xl">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500">Status dashboard</h2>
+    <section className="mx-auto mb-8 w-full max-w-[84rem] rounded-3xl border border-white/80 bg-white/60 p-4 shadow-sm backdrop-blur-sm sm:p-6">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+          <h2 className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500">Status dashboard</h2>
+          {fleet && (
+            <>
+              <span className="text-sm text-slate-600">
+                <b className={`tabular-nums ${allRunning === fleet.length ? 'text-emerald-600' : 'text-amber-600'}`}>
+                  {allRunning}/{fleet.length}
+                </b>{' '}
+                running
+              </span>
+              <span className="text-sm text-slate-600">
+                <b className="tabular-nums text-slate-900">{open.length}</b> in repair
+              </span>
+              {bench.length > 0 && (
+                <span className="text-sm text-slate-600" title="Repair and service requests finished this month that took no longer than their benchmark (Master setting)">
+                  Within benchmark this month{' '}
+                  <b className="tabular-nums text-slate-900">{finished.length ? `${onTime}/${finished.length} (${Math.round((onTime / finished.length) * 100)}%)` : '—'}</b>
+                </span>
+              )}
+            </>
+          )}
+        </div>
         <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 text-sm font-semibold shadow-sm">
           {[
-            [false, current.short_name || current.name],
-            [true, 'Consolidate']
+            [false, 'This company'],
+            [true, 'All companies']
           ].map(([v, label]) => (
             <button key={String(v)} type="button" onClick={() => toggle(v)} className={`rounded-lg px-3 py-1.5 ${all === v ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>
               {label}
@@ -95,41 +135,28 @@ export function StatusDashboard() {
         <div className="flex justify-center py-10 text-brand">
           <Spinner className="h-6 w-6" />
         </div>
+      ) : columns.length === 0 ? (
+        <p className="py-6 text-center text-sm text-slate-500">No active machine yet.</p>
       ) : (
-        <>
-          <div className="flex flex-wrap gap-3">
-            {all ? (
-              scope.map((c) => {
-                const n = count(c.id)
-                return <StatBlock key={c.id} label={c.short_name || c.name} n={n} title={c.name} />
-              })
-            ) : (
-              <StatBlock label="Machinery status" n={total} />
-            )}
-            {bench.length > 0 && (
-              <div className="min-w-[180px] rounded-2xl border border-white bg-white/90 px-4 py-3 shadow-sm" title="Repair and service requests finished this month that took no longer than their benchmark (Master setting)">
-                <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Within benchmark · this month</p>
-                <p className="mt-1 text-2xl font-extrabold tabular-nums text-slate-900">
-                  {finished.length ? `${onTime}/${finished.length}` : '—'}
-                </p>
-                <p className="text-xs text-slate-500">{finished.length ? `${Math.round((onTime / finished.length) * 100)}% on time` : 'No job finished yet'}</p>
-              </div>
-            )}
-          </div>
-
-          <h3 className="mb-2 mt-6 text-sm font-bold text-slate-800">
-            Machine in repair <span className="font-semibold text-slate-400">({blocks.length})</span>
-          </h3>
-          {blocks.length === 0 ? (
-            <p className="rounded-2xl border border-dashed border-slate-300 bg-white/50 px-4 py-6 text-center text-sm text-slate-500">No machine in repair. All running.</p>
-          ) : (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {blocks.map((j) => (
-                <RepairBlock key={j.id} job={j} machine={byId.get(j.machine_id)} co={all ? coOf(byId.get(j.machine_id)?.company_id) : null} bench={benchmarkOf(j, bench)} down={isDown(j)} onOpen={() => setOpenJob(j)} />
-              ))}
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] items-start gap-4">
+          {columns.map((col) => (
+            <div key={col.key} className="rounded-2xl bg-slate-100/80 p-3">
+              <StatBlock label={[col.company, col.name].filter(Boolean).join(' · ')} n={col} />
+              <p className="mb-2 mt-3 px-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">
+                Machine in repair <span className="text-slate-400">({col.jobs.length})</span>
+              </p>
+              {col.jobs.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-slate-300 px-3 py-3 text-center text-xs text-slate-500">All running</p>
+              ) : (
+                <div className="space-y-2">
+                  {col.jobs.map((j) => (
+                    <RepairBlock key={j.id} job={j} machine={byId.get(j.machine_id)} bench={benchmarkOf(j, bench)} down={isDown(j)} onOpen={() => setOpenJob(j)} />
+                  ))}
+                </div>
+              )}
             </div>
-          )}
-        </>
+          ))}
+        </div>
       )}
       {openJob && <Progress job={openJob} machine={byId.get(openJob.machine_id)} bench={benchmarkOf(openJob, bench)} onClose={() => setOpenJob(null)} />}
     </section>
@@ -139,7 +166,7 @@ export function StatusDashboard() {
 function StatBlock({ label, n, title }) {
   const ok = n.total > 0 && n.running === n.total
   return (
-    <div className="min-w-[150px] rounded-2xl border border-white bg-white/90 px-4 py-3 shadow-sm" title={title}>
+    <div className="rounded-xl border border-white bg-white px-4 py-3 shadow-sm" title={title}>
       <p className="truncate text-[11px] font-bold uppercase tracking-wide text-slate-400">{label}</p>
       <p className="mt-1 flex items-baseline gap-2">
         <span className={`text-2xl font-extrabold tabular-nums ${ok ? 'text-emerald-600' : n.total ? 'text-amber-600' : 'text-slate-400'}`}>
@@ -155,19 +182,19 @@ function StatBlock({ label, n, title }) {
 }
 
 // One machine in repair, as a card: name, problem, downtime so far, benchmark bar.
-function RepairBlock({ job, machine, co, bench, down, onOpen }) {
+function RepairBlock({ job, machine, bench, down, onOpen }) {
   const h = jobHours(job)
   const target = bench ? Number(bench.target_hours) : null
   const pct = target ? Math.min(100, (h / target) * 100) : 0
   const over = target != null && h > target
   const bar = over ? 'bg-red-500' : pct >= 75 ? 'bg-amber-500' : 'bg-emerald-500'
   return (
-    <button type="button" onClick={onOpen} className="group flex flex-col rounded-2xl border border-white bg-white/90 p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-brand/30 hover:shadow-md">
+    <button type="button" onClick={onOpen} className="group flex w-full flex-col rounded-xl border border-white bg-white p-3 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-brand/30 hover:shadow-md">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="truncate text-sm font-bold text-slate-900">{machine?.reg_no || machine?.name || job.machine_name || 'Machine'}</p>
           <p className="truncate text-xs text-slate-500">
-            {[co?.short_name || co?.name, machine?.reg_no && machine?.name !== machine?.reg_no ? machine?.name : null, job.case_no != null ? caseNo(job) : null].filter(Boolean).join(' · ')}
+            {[machine?.reg_no && machine?.name !== machine?.reg_no ? machine?.name : null, job.case_no != null ? caseNo(job) : null].filter(Boolean).join(' · ')}
           </p>
         </div>
         <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${down ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'}`}>{down ? 'Down' : 'Repair pending'}</span>

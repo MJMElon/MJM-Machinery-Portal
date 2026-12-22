@@ -120,9 +120,9 @@ function TopBar({ title, gutter }) {
   const fuelModule = /^\/diesel\/(claims|records|usage|cards|users|report)(\/review)?$/.test(path)
   const toIntranet = home || fuelHome
   // Machinery Manage: each module page goes back to the Machinery Manage main page
-  const cmmsModule = /^\/cmms\/(work|machines|suppliers|records|settings)$/.test(path)
+  const cmmsModule = /^\/cmms\/(work|machines|suppliers|settings)$/.test(path)
   // pages opened from the CMMS 2 main page go back to it
-  const homeModule = path === '/settings/users'
+  const homeModule = path === '/settings/users' || path === '/cmms/records'
   const workerModule = path === '/settings/worker'
   return (
     <header className="pt-safe sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur print:hidden">
