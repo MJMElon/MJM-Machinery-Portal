@@ -4,20 +4,15 @@ import PageHeader from '../../components/PageHeader.jsx'
 import { Button, Card, Select } from '../../components/ui.jsx'
 import { IconPlus } from '../../components/icons.jsx'
 import { DipRecordForm, MeterReadingForm } from '../../components/machinery/RecordForms.jsx'
-import { Empty, ErrorBox, Loading, MonthSelect, Stats, monthsOf } from '../../components/diesel/shared.jsx'
+import { Empty, ErrorBox, Loading, MonthSelect, monthsOf } from '../../components/diesel/shared.jsx'
 import MeterReadingGrid from '../../components/machinery/MeterReadingGrid.jsx'
 import DipYearGrid from '../../components/machinery/DipYearGrid.jsx'
 import { listTanks, listVehicles, vehicleLabel } from '../../lib/diesel.js'
 import { listLocations } from '../../lib/companies.js'
-import { deleteDipRecord, deleteMeterReading, listDipRecords, listMeterReadings, meterMonth, saveDipRecord, saveMeterReading } from '../../lib/machineryRecords.js'
+import { deleteDipRecord, deleteMeterReading, listDipRecords, listMeterReadings, saveDipRecord, saveMeterReading } from '../../lib/machineryRecords.js'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { usePerms } from '../../lib/perms.js'
-import { num, thisMonth, today } from '../../lib/format.js'
-
-const TABS = [
-  ['meter', 'Meter Reading'],
-  ['dipping', 'Dipping']
-]
+import { thisMonth, today } from '../../lib/format.js'
 
 // Machinery Manage → Machinery Record: the machines' SMU / meter readings by
 // month (usage = latest reading − 1st day of the month) and the diesel tanks'
@@ -25,7 +20,7 @@ const TABS = [
 export default function MachineryRecord() {
   const { current: company } = useCompany()
   const perms = usePerms(company?.id)
-  const [params, setParams] = useSearchParams()
+  const [params] = useSearchParams()
   const tab = params.get('tab') === 'dipping' ? 'dipping' : 'meter'
   const [machines, setMachines] = useState([])
   const [locations, setLocations] = useState([])
@@ -83,7 +78,6 @@ export default function MachineryRecord() {
   const inLoc = machines.filter((mc) => !hasLocations || !loc || locOf(mc) === loc)
   const gridMachines = inLoc.filter((mc) => (!machineId || mc.id === machineId) && (mc.is_active !== false || readingsOf(mc.id).some((r) => r.reading_date.startsWith(month))))
   const months = monthsOf(readings.map((r) => r.reading_date), thisMonth())
-  const usages = gridMachines.map((mc) => meterMonth(readingsOf(mc.id), month))
   // Dipping: the years with records and this year, newest first; tanks in use, or with dips that year.
   const years = [...new Set([thisMonth().slice(0, 4), ...dips.map((d) => String(d.dip_date).slice(0, 4))])].sort().reverse()
   const gridTanks = tanks.filter((t) => (!tankId || t.id === tankId) && (t.is_active !== false || dips.some((d) => d.tank_id === t.id && String(d.dip_date).startsWith(year))))
@@ -117,8 +111,7 @@ export default function MachineryRecord() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Machinery Record"
-        subtitle={`${company?.name || ''} · machine meter readings and diesel tank dipping`}
+        title={tab === 'meter' ? 'Monthly SMU Record' : 'Monthly Diesel Tank Dipping Record'}
         right={
           canAdd && (
             <Button onClick={() => (tab === 'meter' ? setEditReading({ machine_id: machineId || '' }) : setEditDip({ tank_id: tankId || '' }))} disabled={loading || (tab === 'dipping' && tanks.length === 0)}>
@@ -129,31 +122,8 @@ export default function MachineryRecord() {
       />
       <ErrorBox>{error}</ErrorBox>
 
-      <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5" role="tablist" aria-label="Record">
-        {TABS.map(([k, label]) => (
-          <button
-            key={k}
-            type="button"
-            role="tab"
-            aria-selected={tab === k}
-            onClick={() => setParams(k === 'meter' ? {} : { tab: k }, { replace: true })}
-            className={`h-10 rounded-md px-4 text-sm font-semibold ${tab === k ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
       {tab === 'meter' ? (
         <>
-          <Stats
-            items={[
-              ['Machines', num(gridMachines.length, 0)],
-              ['With readings this month', num(usages.filter((u) => u.count > 0).length, 0)],
-              ['Readings this month', num(usages.reduce((s, u) => s + u.count, 0), 0)],
-              ['Total usage', num(usages.reduce((s, u) => s + (u.usage || 0), 0), 1)]
-            ]}
-          />
           <Card className="overflow-hidden">
             <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-5 py-3">
               <MonthSelect months={months} value={month} onChange={setMonth} />
