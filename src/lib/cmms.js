@@ -422,3 +422,89 @@ export function expiryOf(last, months) {
 }
 /** Days from today to a date (negative = past). */
 export const daysLeft = (to) => (to ? Math.round((new Date(to + 'T00:00:00') - new Date(new Date().toDateString())) / 86400000) : null)
+
+// ---- status dashboard + benchmarks (Machinery Manage main page, Master setting) -----------
+
+const BENCH_SQL = 'Run supabase/migrations/20270301120000_work_benchmarks.sql in the Supabase SQL Editor first.'
+const missing = (error) => ['PGRST202', '42883', '42P01', 'PGRST205'].includes(error?.code)
+
+/** The benchmark list (Master setting), in order; [] before the migration. */
+export async function listBenchmarks() {
+  const { data, error } = await supabase.from('machinery_benchmarks').select('*').order('sort').order('name')
+  if (error) {
+    if (missing(error)) return []
+    throw friendly(error)
+  }
+  return data || []
+}
+
+/** Save the whole list (rows in the order shown). */
+export async function saveBenchmarks(rows) {
+  const { data, error } = await supabase.rpc('machinery_save_benchmarks', { p_rows: rows })
+  if (error) throw missing(error) ? new Error(BENCH_SQL) : friendly(error)
+  return data || []
+}
+
+/** May I change the benchmark list? false before the migration. */
+export async function canEditBenchmarks() {
+  const { data, error } = await supabase.rpc('machinery_benchmark_admin')
+  return !error && Boolean(data)
+}
+
+export async function setCaseBenchmark(id, benchmarkId) {
+  const { error } = await supabase.rpc('machinery_set_case_benchmark', { p_id: id, p_benchmark: benchmarkId || null })
+  if (error) throw missing(error) ? new Error(BENCH_SQL) : friendly(error)
+}
+
+/** The benchmark a case is measured against: its own choice, else the default of its type. */
+export function benchmarkOf(c, list) {
+  if (!list?.length) return null
+  if (c.benchmark_id) {
+    const own = list.find((b) => b.id === c.benchmark_id)
+    if (own) return own
+  }
+  const type = c.case_type || 'repair_request'
+  return list.find((b) => b.applies_to === type) || null
+}
+
+const dayStart = (d) => new Date(`${d}T00:00:00+08:00`)
+/** When the job started: the day the machine stopped, else when it was reported. */
+export const jobStart = (c) => (c.machine_stopped && c.stopped_from ? dayStart(c.stopped_from) : new Date(c.opened_at))
+/** When the job ended (null = still going): the day the machine ran again, else when it was solved. */
+export const jobEnd = (c) => (c.fixed_on ? dayStart(c.fixed_on) : c.status === 'solved' && c.solved_at ? new Date(c.solved_at) : null)
+/** Hours the job has taken so far (or took). */
+export const jobHours = (c, now = new Date()) => Math.max(0, ((jobEnd(c) || now) - jobStart(c)) / 3600000)
+/** "115 h" */
+export const hoursText = (h) => `${Math.round(h).toLocaleString('en-MY')} h`
+/** "4 d 19 h" (from a day up), else '' */
+export function daysText(h) {
+  const n = Math.round(h)
+  if (n < 24) return ''
+  return n % 24 ? `${Math.floor(n / 24)} d ${n % 24} h` : `${n / 24} d`
+}
+
+/** Active machines of these companies (not inactive / insurance only, no HQ vehicles). */
+export async function listFleet(companyIds) {
+  if (!companyIds.length) return []
+  const { data, error } = await supabase.from(MACHINES).select('*').in('company_id', companyIds).order('name')
+  if (error) throw friendly(error)
+  return (data || []).filter((m) => (m.status || (m.is_active === false ? 'inactive' : 'active')) === 'active' && !m.hq_vehicle)
+}
+
+/** Repair / service requests still open, and those finished since `since` (YYYY-MM-DD). */
+export async function listJobs(since) {
+  const cols = 'id, case_no, case_type, status, machine_id, machine_name, problem, category, machine_stopped, stopped_from, fixed_on, opened_at, solved_at, urgent, benchmark_id, sender_name'
+  const run = (c) =>
+    supabase
+      .from('machinery_cases')
+      .select(c)
+      .in('case_type', ['repair_request', 'service_request'])
+      .or(`status.eq.pending,solved_at.gte.${since}`)
+      .order('opened_at', { ascending: false })
+      .limit(1000)
+  let { data, error } = await run(cols)
+  // before the benchmark migration there is no benchmark_id column
+  if (error && /benchmark_id/.test(error.message || '')) ({ data, error } = await run(cols.replace(', benchmark_id', '')))
+  if (error) throw friendly(error)
+  return data || []
+}

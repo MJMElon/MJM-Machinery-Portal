@@ -1,19 +1,23 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Navigate, NavLink, Outlet, useLocation } from 'react-router-dom'
-import { MachineProfileIcon, MachineRecordIcon, RenewalIcon, SupplierIcon, WorkManageIcon } from '../../components/AppIcons.jsx'
+import { ReportIcon, MachineProfileIcon, MachineRecordIcon, RenewalIcon, SettingsIcon, SupplierIcon, WorkManageIcon } from '../../components/AppIcons.jsx'
 import { EMBEDDED } from '../../components/Shell.jsx'
 import { Spinner } from '../../components/ui.jsx'
+import { canEditBenchmarks } from '../../lib/cmms.js'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { usePerms } from '../../lib/perms.js'
 
-// The pages of Machinery Manage, in the order of the side tab. `section`: the
-// User Access section whose "view" shows it (Renewal goes with Machinery Profile).
+// The pages of Machinery Manage, in the order of the side tab. `sections`: the
+// User Access sections whose "view" shows it (Renewal goes with Machinery Profile);
+// `master`: super admins and Machinery Manage admins only.
 const CMMS_PAGES = [
-  { path: '/cmms/work', section: 'work', label: 'Maintenance Work Manage', Icon: WorkManageIcon },
-  { path: '/cmms/machines', section: 'machines', label: 'Machinery Profile', Icon: MachineProfileIcon },
-  { path: '/cmms/renewal', section: 'machines', label: 'Machinery Renewal', Icon: RenewalIcon },
-  { path: '/cmms/suppliers', section: 'suppliers', label: 'Supplier Workshop List', Icon: SupplierIcon },
-  { path: '/cmms/records', section: 'records', label: 'Machinery Record', Icon: MachineRecordIcon }
+  { path: '/cmms/work', sections: ['work'], label: 'Maintenance Work Manage', Icon: WorkManageIcon },
+  { path: '/cmms/dashboard', sections: ['work', 'machines'], label: 'Status Dashboard', Icon: ReportIcon },
+  { path: '/cmms/machines', sections: ['machines'], label: 'Machinery Profile', Icon: MachineProfileIcon },
+  { path: '/cmms/renewal', sections: ['machines'], label: 'Machinery Renewal', Icon: RenewalIcon },
+  { path: '/cmms/suppliers', sections: ['suppliers'], label: 'Supplier Workshop List', Icon: SupplierIcon },
+  { path: '/cmms/records', sections: ['records'], label: 'Machinery Record', Icon: MachineRecordIcon },
+  { path: '/cmms/settings', master: true, label: 'Master Setting', Icon: SettingsIcon }
 ]
 
 // Machinery Manage: a side tab on the left (a row that scrolls sideways on
@@ -22,6 +26,10 @@ const CMMS_PAGES = [
 export default function CmmsLayout() {
   const { current, loaded } = useCompany()
   const perms = usePerms(current?.id)
+  const [benchAdmin, setBenchAdmin] = useState(false) // admin of any company (the master lists are shared)
+  useEffect(() => {
+    canEditBenchmarks().then(setBenchAdmin)
+  }, [])
   const path = useLocation().pathname.replace(/\/$/, '')
 
   if (!loaded || !perms.loaded)
@@ -31,9 +39,9 @@ export default function CmmsLayout() {
       </div>
     )
 
-  const pages = CMMS_PAGES.filter((p) => perms.can(p.section, 'view'))
+  const pages = CMMS_PAGES.filter((p) => (p.master ? benchAdmin || perms.adminOf('machinery') : p.sections.some((s) => perms.can(s, 'view'))))
   // /cmms, or a page this person may not view (e.g. after changing company)
-  const notAllowed = CMMS_PAGES.some((p) => p.path === path) && !pages.some((p) => p.path === path)
+  const notAllowed = CMMS_PAGES.some((p) => p.path === path && !p.master) && !pages.some((p) => p.path === path)
   if (path === '/cmms' || notAllowed) {
     if (pages.length) return <Navigate to={pages[0].path} replace />
     return <p className="mx-auto mt-10 max-w-md text-center text-sm text-slate-500">No Machinery Manage access yet. Ask your admin to give you access in CMMS 2 User Access.</p>

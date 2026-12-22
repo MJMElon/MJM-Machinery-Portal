@@ -61,8 +61,9 @@ export function ModuleTile({ to, href, onClick, label, Icon, badge, disabled, no
 const HOLD_MS = 450
 
 // layout 'list': one wide button per row, top to bottom (Fuel Manage).
+// layout 'sections': the CMMS 2 main page boxes, one per row, all the same width.
 export function TileGrid({ children, orderKey, layout = 'grid' }) {
-  const list = layout === 'list' || layout === 'list2'
+  const list = layout === 'list' || layout === 'list2' || layout === 'sections'
   const items = Children.toArray(children).filter(Boolean)
   const { user } = useAuth()
   const storageKey = orderKey ? `tiles.order.${orderKey}.${user?.id || 'anon'}` : null
@@ -115,6 +116,8 @@ export function TileGrid({ children, orderKey, layout = 'grid' }) {
 
   function start(e, id) {
     if (!storageKey || e.button !== 0) return
+    // a grid inside a grid (icons inside a main page section): the inner one takes the press
+    e.stopPropagation()
     const r = e.currentTarget.getBoundingClientRect()
     gesture.current = { id, sx: e.clientX, sy: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top, w: r.width, h: r.height, moved: false, target: e.currentTarget, pointerId: e.pointerId }
     clearTimeout(hold.current)
@@ -179,7 +182,9 @@ export function TileGrid({ children, orderKey, layout = 'grid' }) {
       <div
         ref={gridRef}
         className={
-          layout === 'list2'
+          layout === 'sections'
+            ? 'mx-auto flex w-full max-w-3xl flex-col gap-5 sm:gap-6'
+            : layout === 'list2'
             ? 'mx-auto grid w-full max-w-3xl grid-cols-1 gap-3 sm:grid-cols-2'
             : list
             ? 'mx-auto flex w-full max-w-md flex-col gap-3'
