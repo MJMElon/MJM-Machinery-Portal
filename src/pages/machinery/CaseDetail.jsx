@@ -4,7 +4,7 @@ import PageHeader from '../../components/PageHeader.jsx'
 import { Badge, Button, Card, EmptyState, SectionTitle, Spinner } from '../../components/ui.jsx'
 import { IconChat, IconExternal, IconPencil, IconTrash } from '../../components/icons.jsx'
 import { CASE_TYPES, appCompanyId, caseNo, casePhotos, caseStage, caseSummary, caseType, fromApp, getCase, getDoneFor, isRequest, serviceGap, setCaseSolved, smuUnit } from '../../lib/cases.js'
-import { deleteCase, isVideo, listCaseActions, listMachines, listSuppliers, signCaseFiles, useCmmsAccess } from '../../lib/cmms.js'
+import { benchmarkOf, deleteCase, hoursText, isVideo, jobHours, listBenchmarks, listCaseActions, listMachines, listSuppliers, setCaseBenchmark, signCaseFiles, useCmmsAccess } from '../../lib/cmms.js'
 import { CaseEditModal } from '../../components/CaseEditModal.jsx'
 import { companyByNumber, listCompanies } from '../../lib/companies.js'
 import { formatSender, formatTime, signPaths } from '../../lib/whatsapp.js'
@@ -27,6 +27,10 @@ export default function CaseDetail() {
   const [req, setReq] = useState(null) // the request this record was done for
   const [done, setDone] = useState(null) // the record of the work done for this request
   const [log, setLog] = useState([]) // actions of this case (and of its request / record)
+  const [bench, setBench] = useState([]) // Master setting → Benchmark
+  useEffect(() => {
+    listBenchmarks().then(setBench).catch(() => setBench([]))
+  }, [])
   const companyId = company?.id ?? null
   const access = useCmmsAccess(companyId)
 
@@ -176,6 +180,45 @@ export default function CaseDetail() {
               <Info label="Type" value={`${CASE_TYPES[caseType(c)].label} · ${fromApp(c) ? 'Mobile app' : 'WhatsApp'}`} />
               <Info label="Status" value={caseStage(c, machine).label} />
               <Info label="Machine" value={c.machine_name} />
+              {isRequest(c) && bench.length > 0 && (
+                <div>
+                  <dt className="text-xs font-medium uppercase tracking-wide text-slate-400">Benchmark</dt>
+                  <dd className="mt-0.5 text-sm">
+                    <select
+                      value={c.benchmark_id || ''}
+                      disabled={!access.can_edit || busy}
+                      onChange={async (e) => {
+                        const v = e.target.value || null
+                        setBusy(true)
+                        try {
+                          await setCaseBenchmark(c.id, v)
+                          setC((x) => ({ ...x, benchmark_id: v }))
+                        } catch (err) {
+                          setError(err.message || 'Could not save the benchmark.')
+                        } finally {
+                          setBusy(false)
+                        }
+                      }}
+                      className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-sm disabled:bg-slate-50"
+                      title={access.can_edit ? 'The standard time this job is measured against (Master setting)' : 'No edit access'}
+                    >
+                      <option value="">Default{(() => { const d = benchmarkOf({ ...c, benchmark_id: null }, bench); return d ? ` (${d.name})` : '' })()}</option>
+                      {bench.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.name} · {hoursText(Number(b.target_hours))}
+                        </option>
+                      ))}
+                    </select>
+                    {(() => {
+                      const b = benchmarkOf(c, bench)
+                      if (!b) return null
+                      const h = jobHours(c)
+                      const over = h > Number(b.target_hours)
+                      return <span className={`ml-2 text-xs font-semibold ${over ? 'text-red-600' : 'text-emerald-600'}`}>{hoursText(h)} {over ? `· over by ${hoursText(h - Number(b.target_hours))}` : '· within'}</span>
+                    })()}
+                  </dd>
+                </div>
+              )}
               {c.urgent && <Info label="Urgent" value="Yes — marked urgent" />}
               {c.request_id && (
                 <div>

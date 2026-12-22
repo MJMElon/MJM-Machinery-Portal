@@ -22,6 +22,7 @@ const MachineImport = lazyPage(() => import('./pages/machinery/MachineImport.jsx
 const MachineryRenewal = lazyPage(() => import('./pages/machinery/MachineryRenewal.jsx'))
 const SupplierList = lazyPage(() => import('./pages/machinery/SupplierList.jsx'))
 const MachineryRecord = lazyPage(() => import('./pages/machinery/MachineryRecord.jsx'))
+const MasterSetting = lazyPage(() => import('./pages/machinery/MasterSetting.jsx'))
 const CmmsUsers = lazyPage(() => import('./pages/machinery/CmmsUsers.jsx'))
 const UserAccessEdit = lazyPage(() => import('./pages/machinery/UserAccessEdit.jsx'))
 const CompanySettings = lazyPage(() => import('./pages/settings/CompanySettings.jsx'))
@@ -75,6 +76,7 @@ export default function App() {
             <Route path="machines/:id/edit" element={<MachinePage key="edit" mode="edit" />} />
             <Route path="suppliers" element={<SupplierList />} />
             <Route path="records" element={<MachineryRecord />} />
+            <Route path="settings" element={<MasterSetting />} />
             <Route path="users" element={<Navigate to="/settings/users" replace />} />
           </Route>
           <Route path="/diesel" element={<DieselLayout />}>

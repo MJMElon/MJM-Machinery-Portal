@@ -1,0 +1,267 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { Spinner } from '../ui.jsx'
+import { IconX } from '../icons.jsx'
+import { useCompany } from '../../lib/CompanyContext.jsx'
+import { CASE_TYPES, caseNo } from '../../lib/cases.js'
+import { benchmarkOf, daysText, hoursText, jobHours, jobStart, listBenchmarks, listCaseActions, listFleet, listJobs } from '../../lib/cmms.js'
+
+// Machinery Manage main page → status dashboard.
+//   Machinery status   running / all active machines (not inactive, not insurance only, no HQ
+//                      vehicles); a machine is down while it has an open repair request with
+//                      "machine stopped" and no "fixed on" day. "All companies" shows one small
+//                      block per company ("MJSB : 6/7").
+//   Within benchmark   jobs finished this month that took no longer than their benchmark
+//                      (Master setting → Benchmark).
+//   Machine in repair  one block per open repair request: machine, downtime so far and its
+//                      benchmark; click a block for its progress (reported, down, sent out,
+//                      notes, completed).
+const ymd = (d) => d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kuala_Lumpur' })
+const dmy = (d) => new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kuala_Lumpur' })
+const monthStart = () => ymd(new Date()).slice(0, 8) + '01'
+
+export function StatusDashboard() {
+  const { current, companies } = useCompany()
+  const [all, setAll] = useState(() => localStorage.getItem('cmms.dash.all') === '1')
+  const [fleet, setFleet] = useState(null)
+  const [jobs, setJobs] = useState([])
+  const [bench, setBench] = useState([])
+  const [error, setError] = useState('')
+  const [openJob, setOpenJob] = useState(null)
+
+  const scope = useMemo(() => {
+    const list = (companies || []).filter((c) => c.cmms_enabled)
+    return all ? list : list.filter((c) => c.id === current?.id)
+  }, [all, companies, current?.id])
+  const ids = scope.map((c) => c.id).join(',')
+
+  useEffect(() => {
+    if (!ids) return
+    let live = true
+    setFleet(null)
+    setError('')
+    Promise.all([listFleet(ids.split(',')), listJobs(monthStart()), listBenchmarks().catch(() => [])])
+      .then(([f, j, b]) => {
+        if (!live) return
+        setFleet(f)
+        setJobs(j)
+        setBench(b)
+      })
+      .catch((e) => live && (setError(e.message || 'Could not load the machinery status.'), setFleet([])))
+    return () => {
+      live = false
+    }
+  }, [ids])
+
+  const toggle = (v) => {
+    setAll(v)
+    localStorage.setItem('cmms.dash.all', v ? '1' : '0')
+  }
+
+  if (!current) return null
+  const byId = new Map((fleet || []).map((m) => [m.id, m]))
+  const coOf = (id) => scope.find((c) => c.id === id)
+  const mine = jobs.filter((j) => byId.has(j.machine_id))
+  const open = mine.filter((j) => j.status === 'pending' && j.case_type === 'repair_request')
+  const isDown = (j) => j.machine_stopped && !j.fixed_on
+  const down = new Set(open.filter(isDown).map((j) => j.machine_id))
+  const count = (coId) => {
+    const ms = (fleet || []).filter((m) => !coId || m.company_id === coId)
+    return { total: ms.length, running: ms.filter((m) => !down.has(m.id)).length }
+  }
+  const total = count()
+  const finished = mine.filter((j) => j.status === 'solved' && j.solved_at >= monthStart() && benchmarkOf(j, bench))
+  const onTime = finished.filter((j) => jobHours(j) <= Number(benchmarkOf(j, bench).target_hours)).length
+  // longest down first
+  const blocks = [...open].sort((a, b) => isDown(b) - isDown(a) || jobStart(a) - jobStart(b))
+
+  return (
+    <section className="mx-auto mb-8 max-w-5xl">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500">Status dashboard</h2>
+        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 text-sm font-semibold shadow-sm">
+          {[
+            [false, current.short_name || current.name],
+            [true, 'Consolidate']
+          ].map(([v, label]) => (
+            <button key={String(v)} type="button" onClick={() => toggle(v)} className={`rounded-lg px-3 py-1.5 ${all === v ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {error && <p className="mb-3 rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {fleet == null ? (
+        <div className="flex justify-center py-10 text-brand">
+          <Spinner className="h-6 w-6" />
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-wrap gap-3">
+            {all ? (
+              scope.map((c) => {
+                const n = count(c.id)
+                return <StatBlock key={c.id} label={c.short_name || c.name} n={n} title={c.name} />
+              })
+            ) : (
+              <StatBlock label="Machinery status" n={total} />
+            )}
+            {bench.length > 0 && (
+              <div className="min-w-[180px] rounded-2xl border border-white bg-white/90 px-4 py-3 shadow-sm" title="Repair and service requests finished this month that took no longer than their benchmark (Master setting)">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Within benchmark · this month</p>
+                <p className="mt-1 text-2xl font-extrabold tabular-nums text-slate-900">
+                  {finished.length ? `${onTime}/${finished.length}` : '—'}
+                </p>
+                <p className="text-xs text-slate-500">{finished.length ? `${Math.round((onTime / finished.length) * 100)}% on time` : 'No job finished yet'}</p>
+              </div>
+            )}
+          </div>
+
+          <h3 className="mb-2 mt-6 text-sm font-bold text-slate-800">
+            Machine in repair <span className="font-semibold text-slate-400">({blocks.length})</span>
+          </h3>
+          {blocks.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-slate-300 bg-white/50 px-4 py-6 text-center text-sm text-slate-500">No machine in repair. All running.</p>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {blocks.map((j) => (
+                <RepairBlock key={j.id} job={j} machine={byId.get(j.machine_id)} co={all ? coOf(byId.get(j.machine_id)?.company_id) : null} bench={benchmarkOf(j, bench)} down={isDown(j)} onOpen={() => setOpenJob(j)} />
+              ))}
+            </div>
+          )}
+        </>
+      )}
+      {openJob && <Progress job={openJob} machine={byId.get(openJob.machine_id)} bench={benchmarkOf(openJob, bench)} onClose={() => setOpenJob(null)} />}
+    </section>
+  )
+}
+
+function StatBlock({ label, n, title }) {
+  const ok = n.total > 0 && n.running === n.total
+  return (
+    <div className="min-w-[150px] rounded-2xl border border-white bg-white/90 px-4 py-3 shadow-sm" title={title}>
+      <p className="truncate text-[11px] font-bold uppercase tracking-wide text-slate-400">{label}</p>
+      <p className="mt-1 flex items-baseline gap-2">
+        <span className={`text-2xl font-extrabold tabular-nums ${ok ? 'text-emerald-600' : n.total ? 'text-amber-600' : 'text-slate-400'}`}>
+          {n.running}/{n.total}
+        </span>
+        <span className="text-xs font-medium text-slate-500">running</span>
+      </p>
+      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100">
+        <div className={`h-full rounded-full ${ok ? 'bg-emerald-500' : 'bg-amber-500'}`} style={{ width: `${n.total ? (n.running / n.total) * 100 : 0}%` }} />
+      </div>
+    </div>
+  )
+}
+
+// One machine in repair, as a card: name, problem, downtime so far, benchmark bar.
+function RepairBlock({ job, machine, co, bench, down, onOpen }) {
+  const h = jobHours(job)
+  const target = bench ? Number(bench.target_hours) : null
+  const pct = target ? Math.min(100, (h / target) * 100) : 0
+  const over = target != null && h > target
+  const bar = over ? 'bg-red-500' : pct >= 75 ? 'bg-amber-500' : 'bg-emerald-500'
+  return (
+    <button type="button" onClick={onOpen} className="group flex flex-col rounded-2xl border border-white bg-white/90 p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-brand/30 hover:shadow-md">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="truncate text-sm font-bold text-slate-900">{machine?.reg_no || machine?.name || job.machine_name || 'Machine'}</p>
+          <p className="truncate text-xs text-slate-500">
+            {[co?.short_name || co?.name, machine?.reg_no && machine?.name !== machine?.reg_no ? machine?.name : null, job.case_no != null ? caseNo(job) : null].filter(Boolean).join(' · ')}
+          </p>
+        </div>
+        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${down ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'}`}>{down ? 'Down' : 'Repair pending'}</span>
+      </div>
+      <p className="mt-2 line-clamp-2 min-h-[2.5em] text-xs text-slate-600">{[job.category, job.problem].filter(Boolean).join(' · ') || '—'}</p>
+      <div className="mt-3 flex items-baseline justify-between gap-2">
+        <span className="text-xs font-medium text-slate-500">{down ? 'Downtime' : 'Open for'}</span>
+        <span className="flex items-baseline gap-1.5">
+          {daysText(h) && <span className="text-xs font-medium text-slate-400">{daysText(h)}</span>}
+          <span className={`text-lg font-extrabold tabular-nums ${over ? 'text-red-600' : 'text-slate-900'}`}>{hoursText(h)}</span>
+        </span>
+      </div>
+      {bench ? (
+        <>
+          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
+            <div className={`h-full rounded-full ${bar}`} style={{ width: `${pct}%` }} />
+          </div>
+          <p className={`mt-1 text-[11px] font-medium ${over ? 'text-red-600' : 'text-slate-400'}`}>
+            {bench.name} · {hoursText(target)}
+            {over ? ` · over by ${hoursText(h - target)}` : ''}
+          </p>
+        </>
+      ) : (
+        <p className="mt-1 text-[11px] text-slate-400">No benchmark</p>
+      )}
+    </button>
+  )
+}
+
+// The float panel: the repair's progress, oldest first.
+const ACTION = { sent: 'Sent to workshop', note: 'Note', update: 'Update', closed: 'Completed', reopened: 'Reopened' }
+function Progress({ job, machine, bench, onClose }) {
+  const [log, setLog] = useState(null)
+  useEffect(() => {
+    listCaseActions(job.id)
+      .then(setLog)
+      .catch(() => setLog([]))
+  }, [job.id])
+  useEffect(() => {
+    const esc = (e) => e.key === 'Escape' && onClose()
+    document.addEventListener('keydown', esc)
+    return () => document.removeEventListener('keydown', esc)
+  }, [onClose])
+
+  const steps = [{ at: job.opened_at, label: 'Reported', text: [job.category, job.problem].filter(Boolean).join(' · ') + (job.sender_name ? ` (by ${job.sender_name})` : ''), tone: 'slate' }]
+  if (job.machine_stopped && job.stopped_from) steps.push({ at: `${job.stopped_from}T00:00:00+08:00`, label: 'Down', text: 'Machine stopped', tone: 'red' })
+  for (const a of log || [])
+    steps.push({ at: a.created_at, label: a.kind === 'sent' ? `Sent to ${a.supplier_name || 'workshop'}` : ACTION[a.kind] || a.kind, text: a.body || '', tone: a.kind === 'closed' ? 'green' : 'blue' })
+  if (job.fixed_on) steps.push({ at: `${job.fixed_on}T00:00:00+08:00`, label: 'Running again', text: '', tone: 'green' })
+  if (job.status === 'solved' && !(log || []).some((a) => a.kind === 'closed')) steps.push({ at: job.solved_at, label: 'Completed', text: '', tone: 'green' })
+  steps.sort((a, b) => new Date(a.at) - new Date(b.at))
+  const dot = { slate: 'bg-slate-400', red: 'bg-red-500', blue: 'bg-sky-500', green: 'bg-emerald-500' }
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/20 p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white shadow-2xl">
+        <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">{CASE_TYPES[job.case_type]?.label || 'Repair request'} {job.case_no != null ? caseNo(job) : ''}</p>
+            <p className="truncate text-lg font-bold text-slate-900">{machine?.reg_no || machine?.name || job.machine_name}</p>
+            <p className="text-xs text-slate-500">
+              {job.machine_stopped && !job.fixed_on ? 'Downtime' : 'Time taken'} {hoursText(jobHours(job))}
+              {bench ? ` · benchmark ${bench.name} ${hoursText(Number(bench.target_hours))}` : ''}
+            </p>
+          </div>
+          <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close">
+            <IconX width={18} height={18} />
+          </button>
+        </div>
+        {log == null ? (
+          <div className="flex justify-center py-8 text-brand">
+            <Spinner className="h-5 w-5" />
+          </div>
+        ) : (
+          <ol className="px-5 py-4">
+            {steps.map((s, i) => (
+              <li key={i} className="relative flex gap-3 pb-4 last:pb-0">
+                {i < steps.length - 1 && <span className="absolute left-[5px] top-4 h-full w-px bg-slate-200" aria-hidden="true" />}
+                <span className={`relative mt-1.5 h-[11px] w-[11px] shrink-0 rounded-full ring-2 ring-white ${dot[s.tone]}`} />
+                <div className="min-w-0">
+                  <p className="text-xs font-medium tabular-nums text-slate-400">{dmy(s.at)}</p>
+                  <p className="text-sm font-semibold text-slate-800">{s.label}</p>
+                  {s.text && <p className="whitespace-pre-line text-sm text-slate-600">{s.text}</p>}
+                </div>
+              </li>
+            ))}
+          </ol>
+        )}
+        <div className="border-t border-slate-100 px-5 py-3 text-right">
+          <Link to={`/cmms/work/case/${job.id}`} className="text-sm font-semibold text-brand hover:underline">
+            Open the case →
+          </Link>
+        </div>
+      </div>
+    </div>
+  )
+}
