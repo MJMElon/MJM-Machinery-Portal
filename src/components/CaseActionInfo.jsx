@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { IconChat, IconMail, IconPlus, IconUser, IconWrench } from './icons.jsx'
+import { IconChat, IconMail, IconPlus, IconSend, IconUser, IconWrench } from './icons.jsx'
 import { Spinner } from './ui.jsx'
 import { caseNo, isRequest, jobMessage } from '../lib/cases.js'
+import { setSupplierContact } from '../lib/cmms.js'
 import { formatSender, formatShort } from '../lib/whatsapp.js'
 
 // The "who" of a case as icons in the Action column of Work Manage:
@@ -180,6 +181,14 @@ export function WorkshopInfo({ job, machine, supplier, suppliers, company, ownMe
     }
   }
 
+  // Fill in the workshop's missing email / phone here: saved to the supplier list.
+  const [, bump] = useState(0)
+  async function addContact(field, value) {
+    const row = await setSupplierContact(supplier.id, { [field]: value })
+    Object.assign(supplier, row) // the list the page holds: every row of this workshop sees it
+    bump((n) => n + 1)
+  }
+
   const message = jobMessage(job, machine)
   const subject = `${company ? company + ' · ' : ''}Case ${caseNo(job)}${job.machine_name ? ` · ${job.machine_name}` : ''}`
   const phone = waNumber(supplier?.phone)
@@ -256,10 +265,9 @@ export function WorkshopInfo({ job, machine, supplier, suppliers, company, ownMe
       <>
         <Title>Send to {supplier.name} by</Title>
         <div className="space-y-2">
-          <Way href={links.email} icon={<IconMail width={18} height={18} />} name="Email" to={supplier.email} missing="No email for this workshop" onOpen={() => setStep('email')} />
-          <Way href={links.whatsapp} icon={<IconChat width={18} height={18} />} name="WhatsApp" to={supplier.phone} missing="No phone number for this workshop" onOpen={() => setStep('whatsapp')} />
+          <Way href={links.email} icon={<IconMail width={18} height={18} />} name="Email" to={supplier.email} missing="No email" field="email" onAdd={addContact} onOpen={() => setStep('email')} />
+          <Way href={links.whatsapp} icon={<IconChat width={18} height={18} />} name="WhatsApp" to={supplier.phone} missing="No phone number" field="phone" onAdd={addContact} onOpen={() => setStep('whatsapp')} />
         </div>
-        {(!links.email || !links.whatsapp) && <p className="mt-2 text-xs text-slate-500">Add it in Supplier Workshop List.</p>}
         <div className="mt-3 flex justify-end">
           <Small onClick={() => setStep(null)}>Back</Small>
         </div>
@@ -318,9 +326,15 @@ export function WorkshopInfo({ job, machine, supplier, suppliers, company, ownMe
             {sent ? (
               VIA[sentTime ? job.sent_via : ''] || <span className="text-slate-500">Not recorded</span>
             ) : editable && !needsApproval ? (
-              <Small primary onClick={() => setStep('send')}>
-                Send out
-              </Small>
+              <button
+                type="button"
+                title="Send out"
+                aria-label="Send out"
+                onClick={() => setStep('send')}
+                className="btn-3d inline-flex h-10 w-11 items-center justify-center rounded-lg bg-brand text-white hover:bg-brand-dark"
+              >
+                <IconSend width={18} height={18} />
+              </button>
             ) : (
               <span className="text-slate-500">Not sent yet</span>
             )}
@@ -371,19 +385,70 @@ function Small({ primary, type = 'button', ...props }) {
   )
 }
 
-function Way({ href, icon, name, to, missing, onOpen }) {
+// One way to send. Nothing to send to yet: a + on the right opens a box to type it in;
+// Save puts it in the supplier list (onAdd(field, value)).
+function Way({ href, icon, name, to, missing, field, onAdd, onOpen }) {
+  const [adding, setAdding] = useState(false)
+  const [value, setValue] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
   const look = 'flex w-full items-center gap-3 rounded-lg border px-3 py-2'
   const text = (
-    <span className="min-w-0">
+    <span className="min-w-0 flex-1">
       <span className="block font-semibold">{name}</span>
       <span className="block truncate text-xs text-slate-500">{href ? to : missing}</span>
     </span>
   )
+  async function save(e) {
+    e.preventDefault()
+    const v = value.trim()
+    if (!v) return
+    setBusy(true)
+    setError('')
+    try {
+      await onAdd(field, v)
+      setAdding(false)
+    } catch (err) {
+      setError(err.message || 'Could not save.')
+    } finally {
+      setBusy(false)
+    }
+  }
   if (!href)
     return (
-      <div aria-disabled="true" className={`${look} border-slate-200 bg-slate-50 text-slate-500`}>
-        {icon}
-        {text}
+      <div className={`rounded-lg border border-slate-200 bg-slate-50 text-slate-500`}>
+        <div className="flex w-full items-center gap-3 px-3 py-2">
+          {icon}
+          {text}
+          {onAdd && !adding && (
+            <button
+              type="button"
+              title={`Add ${field === 'email' ? 'an email' : 'a phone number'}`}
+              aria-label={`Add ${field === 'email' ? 'an email' : 'a phone number'}`}
+              onClick={() => setAdding(true)}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-brand hover:border-brand"
+            >
+              <IconPlus width={16} height={16} />
+            </button>
+          )}
+        </div>
+        {adding && (
+          <form onSubmit={save} className="flex gap-2 border-t border-slate-200 px-3 py-2">
+            <input
+              autoFocus
+              type={field === 'email' ? 'email' : 'tel'}
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              placeholder={field === 'email' ? 'name@workshop.com' : '012-345 6789'}
+              aria-label={field === 'email' ? 'Email' : 'Phone number'}
+              className="h-9 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 text-slate-900 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30"
+            />
+            <Small type="submit" primary disabled={busy || !value.trim()}>
+              {busy ? 'Saving…' : 'Save'}
+            </Small>
+          </form>
+        )}
+        {error && <p className="px-3 pb-2 text-xs text-red-600">{error}</p>}
       </div>
     )
   return (

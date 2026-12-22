@@ -125,6 +125,14 @@ export async function listSuppliers(companyId) {
 export const saveSupplier = (companyId, s) => save(SUPPLIERS, companyId, s)
 export const deleteSupplier = (id) => remove(SUPPLIERS, id)
 
+/** Fill in a workshop's email or phone (from the Send out card); returns the saved row. */
+export async function setSupplierContact(id, patch) {
+  const { data, error } = await supabase.from(SUPPLIERS).update(patch).eq('id', id).select('*')
+  if (error) throw friendly(error)
+  if (!data?.length) throw new Error('You have no access to change the supplier list.')
+  return data[0]
+}
+
 async function save(table, companyId, { id, ...fields }) {
   const q = id
     ? supabase.from(table).update(fields).eq('id', id)
