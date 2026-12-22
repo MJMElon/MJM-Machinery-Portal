@@ -89,8 +89,10 @@ const NEXT = {
  * runs the case's next step (approve / solve / cost). `supplier` = the case's
  * workshop, `onAssign` / `onSent` save from the workshop card.
  */
-export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], company, access = {}, busy, urgent, onNext, onReopen, onCost, onWork, onEdit, onDelete, onPin, onAssign, onSent }) {
+export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], company, access = {}, busy, urgent, onNext, onReopen, onCost, onWork, onEdit, onDelete, onPin, onAssign, onSent, onOpen }) {
   const navigate = useNavigate()
+  // Work Manage opens the case in a floating window (onOpen); elsewhere its own page
+  const open = () => (onOpen ? onOpen(head.id) : navigate(caseLink(head.id)))
   const photos = casePhotos(c)
   const files = (c.attachments || []).length
   const solved = c.status === 'solved'
@@ -110,19 +112,12 @@ export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], compa
   }
   const n = (v) => Math.abs(Number(v)).toLocaleString('en-MY', { maximumFractionDigits: 1 })
   const urgentTag = urgent && <span className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">Urgent</span>
-  // Request date, then what followed in order.
-  const dates = [
-    ['Request', head.opened_at],
-    ['Assigned', job.supplier_id && job.assigned_at],
-    ['Sent out', job.sent_at && (job.sent_out_at || job.sent_at + 'T00:00:00')],
-    ['Solved', solved && c.solved_at]
-  ].filter(([, at]) => at)
   return (
     <div
       role="link"
       tabIndex={0}
-      onClick={() => navigate(caseLink(head.id))}
-      onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && navigate(caseLink(head.id))}
+      onClick={open}
+      onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && open()}
       className={`block cursor-pointer gap-3 px-4 py-3.5 hover:bg-brand-light/40 ${COLS} ${c.pinned_at ? 'bg-amber-50/70' : ''}`}
     >
       <span className="flex flex-wrap items-center gap-2">
@@ -135,14 +130,8 @@ export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], compa
           <Badge color={type.color}>{type.label}</Badge>
         </span>
       </span>
-      <span className="mt-1 flex flex-wrap gap-x-3 text-xs xl:mt-0 xl:block">
-        {dates.map(([label, at]) => (
-          <span key={label} className="flex justify-between gap-1.5 xl:leading-5">
-            <span className="text-[11px] text-slate-500">{label}</span>
-            <span className={`tabular-nums ${label === 'Request' ? 'font-semibold text-slate-800' : 'text-slate-700'}`}>{formatShort(at, false)}</span>
-          </span>
-        ))}
-      </span>
+      {/* Request date */}
+      <span className="mt-1 block text-xs font-semibold tabular-nums text-slate-800 xl:mt-0">{formatShort(head.opened_at, false)}</span>
       <span className="hidden xl:block">
         {urgentTag && <span className="mb-1 block leading-none">{urgentTag}</span>}
         <Badge color={type.color} className="whitespace-normal text-center leading-tight">

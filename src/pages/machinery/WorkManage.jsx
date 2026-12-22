@@ -10,6 +10,7 @@ import { useCompany } from '../../lib/CompanyContext.jsx'
 import { CaseEditModal } from '../../components/CaseEditModal.jsx'
 import { CASE_TYPES, caseNo, caseStage, caseSummary, caseType, fromApp, isRequest, isUrgent, jobMessage, maintenanceKind } from '../../lib/cases.js'
 import { approveCase, assignCase, closeCase, daysText, hoursText, jobEnd, jobStart, deleteCase, listMachines, listSuppliers, markCaseSent, sendToSupplier, setCaseCost, setCasePinned, solveCase, useCmmsAccess } from '../../lib/cmms.js'
+import CaseDetail from './CaseDetail.jsx'
 import { CaseWorkflowModal } from '../../components/CaseWorkflowModal.jsx'
 import { downloadCsv } from '../../lib/format.js'
 
@@ -84,6 +85,7 @@ export default function WorkManage() {
   const supplierOf = (c) => supplierById.get(c.supplier_id || c._request?.supplier_id)
 
   const [editing, setEditing] = useState(null)
+  const [viewing, setViewing] = useState(null) // id of the case open in the floating window
   const [working, setWorking] = useState(null) // case open in the workflow window (send out, notes)
   const [solving, setSolving] = useState(null) // case open in the cost & solve dialog
   const [costing, setCosting] = useState(null) // solved case open in the cost dialog
@@ -288,6 +290,7 @@ export default function WorkManage() {
                 urgent
                 onNext={(action) => next(c, action)}
                 onWork={() => setWorking(c)}
+                onOpen={setViewing}
                 onAssign={(id) => assignWorkshop(c, id)}
                 onSent={(via, message) => sentOut(c, via, message)}
                 onPin={() => act(c, () => setCasePinned(c.id, !c.pinned_at))}
@@ -383,6 +386,7 @@ export default function WorkManage() {
                   onNext={(action) => next(c, action)}
                   onCost={() => setCosting(c)}
                   onWork={() => setWorking(c)}
+                  onOpen={setViewing}
                   urgent={isUrgent(c, machineById.get(c.machine_id))}
                   onReopen={isRequest(c) ? () => window.confirm(`Reopen case ${caseNo(c)}?`) && act(c, () => closeCase(c.id, false)) : undefined}
                   onAssign={(id) => assignWorkshop(c, id)}
@@ -403,6 +407,12 @@ export default function WorkManage() {
         Cases come from Worker CMMS (Machine Service & Maintenance) or WhatsApp (#number in the caption adds to a case). Tick the
         types to show under the Type title.
       </p>
+
+      {viewing && (
+        <Modal open wide="xl" onClose={() => setViewing(null)}>
+          <CaseDetail key={viewing} caseId={viewing} onClose={() => setViewing(null)} onOpenCase={setViewing} onChanged={reload} />
+        </Modal>
+      )}
 
       {working && (
         <CaseWorkflowModal
