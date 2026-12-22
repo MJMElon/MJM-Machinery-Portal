@@ -65,7 +65,6 @@ export function Shell() {
 // Centre title of the top bar for each page ('' = main page).
 function pageTitle(path) {
   if (path === '/') return ''
-  if (path.startsWith('/cmms/records')) return 'Machinery Record'
   if (path.startsWith('/cmms')) return 'Machinery Manage'
   if (path.startsWith('/diesel/claims/review')) return 'All Claims Manage'
   if (path.startsWith('/diesel/claims')) return 'Fuel Claims'
@@ -80,7 +79,6 @@ function pageTitle(path) {
   if (path.startsWith('/worker-cmms')) return 'Worker CMMS'
   if (path.startsWith('/settings/users')) return 'CMMS 2 user access'
   if (path.startsWith('/settings')) return 'Settings'
-  if (path.startsWith('/renewal')) return 'Machinery Renewal'
   return ''
 }
 
@@ -102,8 +100,8 @@ function intranetUrl(company) {
   }
 }
 
-// Module main pages (a desktop of icons): their back goes to the CMMS 2 main page.
-const MODULE_ROOTS = ['/cmms', '/diesel', '/settings', '/renewal', '/worker-cmms']
+// Module main pages, and the pages of Machinery Manage's side tab: their back goes to the CMMS 2 main page.
+const MODULE_ROOTS = ['/cmms', '/cmms/work', '/cmms/machines', '/cmms/renewal', '/cmms/suppliers', '/cmms/records', '/diesel', '/settings', '/worker-cmms']
 
 function TopBar({ title, gutter }) {
   const { user, logout, isSuperAdmin } = useAuth()

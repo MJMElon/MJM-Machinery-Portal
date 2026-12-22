@@ -346,7 +346,7 @@ export default function MachinePage({ mode }) {
             {ro && id && (
               <p className="pt-2 text-xs text-slate-500">
                 Renewals are recorded under{' '}
-                <Link to="/renewal" className="font-medium text-brand hover:underline">
+                <Link to="/cmms/renewal" className="font-medium text-brand hover:underline">
                   Machinery Renewal
                 </Link>
                 ; the newest one shows here.

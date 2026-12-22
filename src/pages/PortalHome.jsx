@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { ModuleTile, TileGrid } from '../components/ModuleTile.jsx'
-import { DieselIcon, MachineryIcon, RenewalIcon, UserAccessIcon, WorkerIcon } from '../components/AppIcons.jsx'
+import { DieselIcon, MachineryIcon, MachTrekIcon, UserAccessIcon, WorkerIcon } from '../components/AppIcons.jsx'
 import { Card, Spinner } from '../components/ui.jsx'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { useCompany } from '../lib/CompanyContext.jsx'
@@ -8,9 +8,11 @@ import { useWindows } from '../components/Windows.jsx'
 import { EMBEDDED } from '../components/Shell.jsx'
 import { portalModules, usePerms } from '../lib/perms.js'
 
+const MACHTREK_URL = import.meta.env.VITE_MACHTREK_URL || 'https://mjmelon.github.io/MachTrek/'
+
 // Portal main page: the selected company's modules in two boxes,
-// Operation (Machinery Manage, Fuel Manage, Worker CMMS) and HQ Admin
-// (Machinery Renewal, User Access). Only modules the person has access to
+// Operation (Machinery Manage, Fuel Manage, Worker CMMS, MachTrek) and HQ Admin
+// (User Access). Only modules the person has access to
 // (CMMS 2 User Access) are shown.
 export default function PortalHome() {
   const { isSuperAdmin } = useAuth()
@@ -22,7 +24,6 @@ export default function PortalHome() {
   const show = portalModules(current, perms, isSuperAdmin)
   const userAccess = Boolean(show.userAccess)
   const operation = show.cmms || show.fuel || show.worker
-  const hq = show.renewal || userAccess
   if (EMBEDDED) return <p className="p-6 text-center text-sm text-slate-500">This is the CMMS 2 main page. Close this window to go back to it.</p>
 
   if (!loaded || (current && !perms.loaded))
@@ -53,7 +54,7 @@ export default function PortalHome() {
       </Card>
     )
 
-  if (!operation && !hq)
+  if (!operation && !userAccess)
     return (
       <Card className="mx-auto mt-6 max-w-lg p-8 text-center">
         <p className="text-lg font-bold text-slate-800">No module access yet</p>
@@ -70,28 +71,20 @@ export default function PortalHome() {
             {show.fuel && <ModuleTile key="diesel" to="/diesel" label="Fuel Manage" Icon={DieselIcon} />}
             {/* Inside: the phone screens, and the System setting */}
             {show.worker && <ModuleTile key="worker" to="/worker-cmms" label="Worker CMMS" Icon={WorkerIcon} />}
+            {/* A separate app (new tab), for the people of Machinery Manage */}
+            {show.cmms && <ModuleTile key="machtrek" href={MACHTREK_URL} label="MachTrek" Icon={MachTrekIcon} />}
           </TileGrid>
         </Group>
       )}
-      {hq && (
+      {userAccess && (
         <Group title="HQ Admin">
           <TileGrid orderKey="home-hq">
-            {show.renewal && (
-              <ModuleTile
-                key="renewal"
-                onClick={() => open({ key: 'renewal', label: 'Machinery\nRenewal', Icon: RenewalIcon, path: '/renewal' })}
-                label={'Machinery\nRenewal'}
-                Icon={RenewalIcon}
-              />
-            )}
-            {userAccess && (
-              <ModuleTile
-                key="users"
-                onClick={() => open({ key: 'users', label: 'User Access', Icon: UserAccessIcon, path: '/settings/users' })}
-                label="User Access"
-                Icon={UserAccessIcon}
-              />
-            )}
+            <ModuleTile
+              key="users"
+              onClick={() => open({ key: 'users', label: 'User Access', Icon: UserAccessIcon, path: '/settings/users' })}
+              label="User Access"
+              Icon={UserAccessIcon}
+            />
           </TileGrid>
         </Group>
       )}
