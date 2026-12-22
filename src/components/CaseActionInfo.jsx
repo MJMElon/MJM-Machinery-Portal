@@ -228,7 +228,7 @@ export function WorkshopInfo({ job, machine, supplier, suppliers, company, ownMe
       >
         <Title>Assign to</Title>
         {suppliers.length === 0 ? (
-          <p className="text-slate-600">No workshops yet. Add one in Supplier Workshop List first.</p>
+          <p className="text-slate-600">No workshops yet. Add one in Supplier / Workshop Profile List first.</p>
         ) : (
           <>
             <select

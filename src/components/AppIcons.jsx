@@ -154,11 +154,11 @@ export function MachineProfileIcon({ className }) {
   )
 }
 
-// Supplier Workshop List: workshop roof over a wrench.
+// Supplier / Workshop Profile List: workshop roof over a wrench.
 export function SupplierIcon({ className }) {
   return (
     <span className={className}>
-      <Tile id="ic-supp" from="#0f766e" to="#115e59" label="Supplier Workshop List">
+      <Tile id="ic-supp" from="#0f766e" to="#115e59" label="Supplier / Workshop Profile List">
         <path d="M12 28l20-14 20 14" />
         <path d="M17 26v24h30V26" />
         <path d="M27 50V38h10v12" />

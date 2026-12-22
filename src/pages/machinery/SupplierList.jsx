@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import PageHeader from '../../components/PageHeader.jsx'
-import { Button, Card, EmptyState, Field, Modal, Spinner, TextArea, TextInput } from '../../components/ui.jsx'
-import { IconPencil, IconPlus, IconTrash } from '../../components/icons.jsx'
+import { Button, Card, Field, Modal, Spinner, TextArea, TextInput } from '../../components/ui.jsx'
+import { IconEye, IconPencil, IconPlus, IconTrash } from '../../components/icons.jsx'
 import { deleteSupplier, listMachines, listSuppliers, saveSupplier, useCmmsAccess } from '../../lib/cmms.js'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 
@@ -15,6 +15,7 @@ export default function SupplierList() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [editing, setEditing] = useState(null) // supplier, or {} for new
+  const [viewing, setViewing] = useState(null) // the supplier opened with the eye icon
 
   const load = useCallback(async () => {
     if (!current) return
@@ -37,11 +38,22 @@ export default function SupplierList() {
 
   const machineName = (id) => machines.find((m) => m.id === id)?.name
 
+  const handled = (s) => (s.machine_ids || []).map((id) => machineName(id) || 'Removed machine')
+  async function remove(s) {
+    if (!window.confirm(`Delete supplier "${s.name}"?`)) return
+    try {
+      await deleteSupplier(s.id)
+      setViewing(null)
+      await load()
+    } catch (e) {
+      setError(e.message || 'Could not delete.')
+    }
+  }
+
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Supplier Workshop List"
-        subtitle={`${current?.name || ''} · ${suppliers.length} supplier${suppliers.length === 1 ? '' : 's'} / workshop${suppliers.length === 1 ? '' : 's'}${access.loaded && !access.can_suppliers ? ' · view only' : ''}`}
+        title="Supplier / Workshop Profile List"
         right={
           access.can_suppliers && (
             <Button onClick={() => setEditing({})}>
@@ -52,100 +64,134 @@ export default function SupplierList() {
       />
       {error && <p className="rounded-xl bg-red-100 p-3 text-sm text-red-700">{error}</p>}
 
-      {loading ? (
-        <div className="flex justify-center py-12 text-brand">
-          <Spinner className="h-7 w-7" />
+      <Card className="overflow-hidden">
+        <div className="border-b border-slate-200 px-5 py-3">
+          <h3 className="font-semibold text-slate-800">Listing</h3>
         </div>
-      ) : suppliers.length === 0 ? (
-        <EmptyState
-          title="No suppliers yet"
-          subtitle="Add the workshops and suppliers you send repairs to, and the machines each one handles."
-        />
-      ) : (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {suppliers.map((s) => (
-            <Card key={s.id} className="flex flex-col p-5">
-              <div className="flex items-start gap-3">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-lg font-bold tracking-tight text-slate-900">{s.name}</p>
-                  {s.services && <p className="text-sm text-slate-500">{s.services}</p>}
-                </div>
-                {access.can_suppliers && (
-                  <div className="flex gap-1">
-                    <button
-                      onClick={() => setEditing(s)}
-                      className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-brand"
-                      aria-label={`Edit ${s.name}`}
-                    >
-                      <IconPencil width={17} height={17} />
-                    </button>
-                    <button
-                      onClick={async () => {
-                        if (!window.confirm(`Delete supplier "${s.name}"?`)) return
-                        try {
-                          await deleteSupplier(s.id)
-                          await load()
-                        } catch (e) {
-                          setError(e.message || 'Could not delete.')
-                        }
-                      }}
-                      className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600"
-                      aria-label={`Delete ${s.name}`}
-                    >
-                      <IconTrash width={17} height={17} />
-                    </button>
-                  </div>
-                )}
-              </div>
-              <dl className="mt-3 space-y-1.5 text-sm">
-                {s.contact_person && <Line label="Contact" value={s.contact_person} />}
-                {s.phone && (
-                  <Line
-                    label="Phone"
-                    value={
-                      <a
-                        href={`https://wa.me/${s.phone.replace(/\D/g, '')}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-brand hover:underline"
-                      >
-                        {s.phone}
-                      </a>
-                    }
-                  />
-                )}
-                {s.email && (
-                  <Line
-                    label="Email"
-                    value={
-                      <a href={`mailto:${s.email}`} className="text-brand hover:underline">
-                        {s.email}
-                      </a>
-                    }
-                  />
-                )}
-                {s.notes && <Line label="Notes" value={s.notes} />}
-              </dl>
-              <div className="mt-auto pt-4">
-                <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">Machines handled</p>
-                {(s.machine_ids || []).length === 0 ? (
-                  <p className="text-sm text-slate-400">None selected</p>
+        {loading ? (
+          <div className="flex justify-center py-12 text-brand">
+            <Spinner className="h-7 w-7" />
+          </div>
+        ) : suppliers.length === 0 ? (
+          <p className="px-5 py-10 text-center text-sm text-slate-500">No suppliers yet. Add the workshops and suppliers you send repairs to, and the machines each one handles.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[760px] table-fixed text-sm">
+              <colgroup>
+                <col className="w-16" />
+                <col className="w-[28%]" />
+                <col />
+                <col className="w-[24%]" />
+                <col className="w-24" />
+              </colgroup>
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50/80 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <th className="px-5 py-2.5">No.</th>
+                  <th className="px-3 py-2.5">Supplier name</th>
+                  <th className="px-3 py-2.5">Major (machines handled)</th>
+                  <th className="px-3 py-2.5">Services</th>
+                  <th className="px-3 py-2.5 text-center">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {suppliers.map((s, i) => (
+                  <tr key={s.id} className="hover:bg-slate-50/60">
+                    <td className="px-5 py-3 font-semibold tabular-nums text-slate-500">{i + 1}</td>
+                    <td className="break-words px-3 py-3">
+                      <button type="button" onClick={() => setViewing(s)} className="text-left font-semibold text-slate-800 hover:text-brand">
+                        {s.name}
+                      </button>
+                    </td>
+                    <td className="px-3 py-3">
+                      {handled(s).length === 0 ? (
+                        <span className="text-slate-400">—</span>
+                      ) : (
+                        <div className="flex flex-wrap gap-1.5">
+                          {handled(s).map((n, k) => (
+                            <span key={k} className="rounded-full bg-brand-light px-2.5 py-0.5 text-xs font-semibold text-brand-dark">
+                              {n}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </td>
+                    <td className="break-words px-3 py-3 text-slate-700">{s.services || '—'}</td>
+                    <td className="px-3 py-3 text-center">
+                      <button type="button" onClick={() => setViewing(s)} className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-brand" title="View" aria-label={`View ${s.name}`}>
+                        <IconEye width={18} height={18} />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      {viewing && !editing && (
+        <Modal open wide onClose={() => setViewing(null)} title={viewing.name}>
+          <dl className="space-y-2 text-sm">
+            <Line label="Services" value={viewing.services || '—'} />
+            <Line label="Contact" value={viewing.contact_person || '—'} />
+            <Line
+              label="Phone"
+              value={
+                viewing.phone ? (
+                  <a href={`https://wa.me/${viewing.phone.replace(/\D/g, '')}`} target="_blank" rel="noopener noreferrer" className="text-brand hover:underline">
+                    {viewing.phone}
+                  </a>
                 ) : (
+                  '—'
+                )
+              }
+            />
+            <Line
+              label="Email"
+              value={
+                viewing.email ? (
+                  <a href={`mailto:${viewing.email}`} className="text-brand hover:underline">
+                    {viewing.email}
+                  </a>
+                ) : (
+                  '—'
+                )
+              }
+            />
+            <Line label="Notes" value={viewing.notes || '—'} />
+            <Line
+              label="Machines handled"
+              value={
+                handled(viewing).length ? (
                   <div className="flex flex-wrap gap-1.5">
-                    {s.machine_ids.map((id) => (
-                      <span
-                        key={id}
-                        className="rounded-full bg-brand-light px-2.5 py-0.5 text-xs font-semibold text-brand-dark"
-                      >
-                        {machineName(id) || 'Removed machine'}
+                    {handled(viewing).map((n, k) => (
+                      <span key={k} className="rounded-full bg-brand-light px-2.5 py-0.5 text-xs font-semibold text-brand-dark">
+                        {n}
                       </span>
                     ))}
                   </div>
-                )}
-              </div>
-            </Card>
-          ))}
-        </div>
+                ) : (
+                  'None selected'
+                )
+              }
+            />
+          </dl>
+          <div className="mt-5 flex justify-end gap-2">
+            {access.can_suppliers && (
+              <>
+                <Button size="sm" variant="secondary" onClick={() => remove(viewing)}>
+                  <IconTrash width={16} height={16} /> Delete
+                </Button>
+                <Button size="sm" onClick={() => setEditing(viewing)}>
+                  <IconPencil width={16} height={16} /> Edit
+                </Button>
+              </>
+            )}
+            <Button size="sm" variant="secondary" onClick={() => setViewing(null)}>
+              Close
+            </Button>
+          </div>
+        </Modal>
       )}
 
       {editing && (
@@ -155,6 +201,7 @@ export default function SupplierList() {
           onClose={() => setEditing(null)}
           onSave={async (values) => {
             await saveSupplier(current.id, values)
+            setViewing(null)
             await load()
           }}
         />
@@ -165,7 +212,7 @@ export default function SupplierList() {
 
 function Line({ label, value }) {
   return (
-    <div className="grid grid-cols-[72px_1fr] gap-2">
+    <div className="grid grid-cols-[130px_1fr] gap-2 border-b border-slate-100 pb-2">
       <dt className="text-slate-400">{label}</dt>
       <dd className="break-words text-slate-800">{value}</dd>
     </div>

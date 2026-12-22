@@ -15,7 +15,7 @@ import { usePerms } from '../../lib/perms.js'
 const CMMS_PAGES = [
   { path: '/cmms/work', sections: ['work'], label: 'Repair & Maintenance Work Manage', Icon: WorkManageIcon },
   { path: '/cmms/machines', sections: ['machines'], label: 'Machinery Profile', Icon: MachineProfileIcon },
-  { path: '/cmms/suppliers', sections: ['suppliers'], label: 'Supplier Profile', Icon: SupplierIcon },
+  { path: '/cmms/suppliers', sections: ['suppliers'], label: 'Supplier / Workshop Profile List', Icon: SupplierIcon },
   { path: '/cmms/renewal', sections: ['machines'], label: 'Machinery Renewal', Icon: RenewalIcon },
   { path: '/cmms/records', sections: ['records'], label: 'Monthly Record', Icon: MachineRecordIcon },
   { path: '/cmms/settings', master: true, label: 'Master Setting', Icon: SettingsIcon }
@@ -31,7 +31,7 @@ const NAV = [
     Icon: MachineProfileIcon,
     items: [
       { to: '/cmms/machines', label: 'Machinery Profile' },
-      { to: '/cmms/suppliers', label: 'Supplier Profile' }
+      { to: '/cmms/suppliers', label: 'Supplier / Workshop Profile List' }
     ]
   },
   { to: '/cmms/renewal', label: 'Machinery Renewal', Icon: RenewalIcon },
