@@ -95,10 +95,8 @@ export function StatusDashboard() {
 
   return (
     <section className="panel-3d mb-6 w-full rounded-3xl border border-slate-200 bg-white p-4 print:hidden sm:p-6">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-          <h2 className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500">Status dashboard</h2>
-        </div>
+      {/* the company switch at the top left, the title in the middle of the box under it */}
+      <div className="mb-4">
         <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 text-sm font-semibold shadow-sm">
           {[
             [false, 'This company'],
@@ -109,6 +107,7 @@ export function StatusDashboard() {
             </button>
           ))}
         </div>
+        <h2 className="mt-3 text-center font-display text-lg font-extrabold uppercase tracking-[0.18em] text-slate-800 sm:text-xl">Status dashboard</h2>
       </div>
       {error && <p className="mb-3 rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {fleet == null ? (
