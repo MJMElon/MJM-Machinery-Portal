@@ -152,7 +152,7 @@ export async function updateCaseDetails(id, { machine_id, machine_name, problem,
   if (error) throw friendly(error)
 }
 
-const ASSIGN_SQL = 'Run supabase/migrations/20270301120000_case_assign_and_send.sql in the Supabase SQL Editor first.'
+const ASSIGN_SQL = 'Run supabase/migrations/20270302120000_case_assign_and_send.sql in the Supabase SQL Editor first.'
 
 /** Choose (or change) the workshop of a pending case. */
 export async function assignCase(id, supplierId) {
