@@ -368,8 +368,16 @@ export default function MachinePage({ mode }) {
           <div>
             <Row ro={ro} label="Fuel" type="select" value={form.fuel_type} onChange={set('fuel_type')} options={[['diesel', 'Diesel'], ['petrol', 'Petrol'], ['none', 'None']]} show={{ diesel: 'Diesel', petrol: 'Petrol', none: 'None' }[form.fuel_type]} />
             <Row ro={ro} label="Tank capacity (L)" type="number" step="1" value={form.tank_capacity_l} onChange={set('tank_capacity_l')} />
-            <Tick label="HQ vehicle" checked={form.hq_vehicle} onChange={set('hq_vehicle')} ro={ro} />
-            <Tick label="General-use car" checked={form.general_use} onChange={set('general_use')} ro={ro} />
+            {/* one choice in place of the two ticks (HQ vehicle / General-use car); kept as the same two fields */}
+            <Row
+              ro={ro}
+              label="Vehicle use type"
+              type="select"
+              value={USE_TYPE(form)}
+              onChange={(e) => setForm((f) => ({ ...f, hq_vehicle: e.target.value.includes('hq'), general_use: e.target.value.includes('general') }))}
+              options={USE_TYPES}
+              show={form.hq_vehicle || form.general_use ? USE_TYPES.find(([k]) => k === USE_TYPE(form))[1] : ''}
+            />
             {form.general_use && (!machine || 'general_company_ids' in machine) && (
               <ShareCompanies
                 ro={ro}
@@ -414,6 +422,14 @@ export default function MachinePage({ mode }) {
 const box = 'h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30'
 
 // Label on the left, value / input on the right (the old CMMS layout).
+const USE_TYPES = [
+  ['', '— Normal —'],
+  ['hq', 'HQ vehicle'],
+  ['general', 'General-use car'],
+  ['hq+general', 'HQ vehicle + general-use car']
+]
+const USE_TYPE = (f) => [f.hq_vehicle && 'hq', f.general_use && 'general'].filter(Boolean).join('+')
+
 function Row({ label, required, type = 'text', value, onChange, options, show, hint, ro, list, ...rest }) {
   let control
   if (ro) {
