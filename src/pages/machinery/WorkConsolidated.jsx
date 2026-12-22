@@ -30,9 +30,15 @@ export default function WorkConsolidated() {
             : `${total} pending case${total === 1 ? '' : 's'} · ${enabled.length} compan${enabled.length === 1 ? 'y' : 'ies'}`
         }
         right={
-          <Button size="sm" variant="secondary" onClick={() => reload()} aria-label="Refresh">
-            <IconRefresh width={18} height={18} />
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button variant="secondary" onClick={() => reload()} aria-label="Refresh">
+              <IconRefresh width={18} height={18} />
+            </Button>
+            {/* the way back from All companies to the chosen company's cases */}
+            <Button onClick={() => navigate('/cmms/work')} title="Back to the cases of the chosen company only">
+              <IconBuilding width={20} height={20} /> This company
+            </Button>
+          </div>
         }
       />
 
