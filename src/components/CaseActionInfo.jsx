@@ -15,8 +15,9 @@ const GAP = 6
 const EDGE = 8
 
 // A card next to its button, drawn on top of the page (the table clips its
-// content). Stays inside the screen; opens upwards when there is no room below.
-function Float({ anchor, onClose, className = '', role, label, children }) {
+// content). Opens above its button and grows upwards, so it stays in place when
+// its content changes; below (`side="bottom"`, or no room above). Stays inside the screen.
+export function Float({ anchor, side = 'top', onClose, className = '', role, label, children }) {
   const box = useRef(null)
   const [pos, setPos] = useState(null)
 
@@ -27,7 +28,9 @@ function Float({ anchor, onClose, className = '', role, label, children }) {
       const { offsetWidth: w, offsetHeight: h } = box.current
       const left = Math.max(EDGE, Math.min(a.left + a.width / 2 - w / 2, window.innerWidth - w - EDGE))
       const below = a.bottom + GAP
-      const top = below + h > window.innerHeight - EDGE ? Math.max(EDGE, a.top - GAP - h) : below
+      const above = a.top - GAP - h
+      const fits = side === 'top' ? above >= EDGE : below + h > window.innerHeight - EDGE && above >= EDGE
+      const top = fits ? above : Math.min(below, Math.max(EDGE, window.innerHeight - EDGE - h))
       setPos((p) => (p && p.left === left && p.top === top ? p : { left, top }))
     }
     place()
@@ -40,7 +43,7 @@ function Float({ anchor, onClose, className = '', role, label, children }) {
       window.removeEventListener('scroll', place, true)
       window.removeEventListener('resize', place)
     }
-  }, [anchor])
+  }, [anchor, side])
 
   const close = useRef(onClose)
   close.current = onClose
@@ -126,8 +129,10 @@ export function RequestedBy({ c }) {
   const verb = isRequest(c) ? 'Requested by' : 'Recorded by' // work done in house was not requested
   return (
     <InfoIcon tip={`${verb} ${name}`} label={verb} open={open} setOpen={setOpen} tone="text-slate-500 hover:text-brand" icon={<IconUser width={17} height={17} />}>
+      <p className="text-slate-500">{verb}</p>
+      <p className="font-semibold">{name}</p>
       <p>
-        {verb} <b className="font-semibold">{name}</b> on <span className="tabular-nums">{formatShort(c.opened_at)}</span>
+        on <span className="tabular-nums">{formatShort(c.opened_at)}</span>
       </p>
     </InfoIcon>
   )

@@ -122,7 +122,7 @@ A case groups the WhatsApp texts and photos about one breakdown (`machinery_case
 3. A **photo without caption** from someone who added to a pending case in the last 30 minutes → that case.
 4. Otherwise a **new case** is opened. Machine and problem are read from the text: `EX-03 hydraulic leak`, `TR 11 - flat tyre`, or `Machine: …` / `Problem: …` lines (also `Mesin:` / `Masalah:`). Anything else becomes the problem; both can be edited on the portal.
 
-Portal: CMMS 2 → Maintenance Work Manage lists cases (Case · Type · Machine · Problem · Status · Action) under All / Pending / Solved. In Action, the person icon shows who requested it and when; the spanner icon shows the workshop (assigned / sent out), assigns one (+), and sends the job from the user's own e-mail or WhatsApp (the user confirms it was sent); the case page shows all photos and messages, edits machine/problem, and marks it solved.
+Portal: CMMS 2 → Maintenance Work Manage lists cases (Case · Date · Type · Machine · Problem · Status · Action) under All / Solved (All: pinned, then cases to arrange, then sent out, then solved). The Type title is a filter (tick the types). In Action, the person icon shows who requested it and when; the spanner icon shows the workshop (assigned / sent out), assigns one (+), and sends the job from the user's own e-mail or WhatsApp (the user confirms it was sent); the case page shows all photos and messages, edits machine/problem, and marks it solved.
 
 ## Case workflow (Solve window)
 
@@ -130,7 +130,7 @@ The Solve icon on a pending case opens: **1. Open case** (what was reported), **
 
 WhatsApp only allows free text to people who messaged the business number in the last 24 hours. To reach any supplier, create an approved message template with one body variable `{{1}}` and set the Supabase secret `WHATSAPP_SUPPLIER_TEMPLATE` (template name; optional `WHATSAPP_TEMPLATE_LANG`, default `en`). A failed send is logged with the reason and offers "Open in my WhatsApp".
 
-Hold a case number for 3 seconds to pin it to the top (max 3 per company); hold again to unpin.
+The pin icon in a case's Action column pins it to the top (max 6 per company); press it again to unpin.
 
 ## Sign-in: from MJM Intranet only (no login page)
 

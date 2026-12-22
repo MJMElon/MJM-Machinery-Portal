@@ -1,24 +1,26 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { IconChat, IconImage, IconPencil, IconPushpin, IconTrash, IconUndo } from './icons.jsx'
+import { IconChat, IconChevron, IconImage, IconPencil, IconPushpin, IconTrash, IconUndo } from './icons.jsx'
 import { Badge } from './ui.jsx'
-import { RequestedBy, WorkshopInfo } from './CaseActionInfo.jsx'
+import { Float, RequestedBy, WorkshopInfo } from './CaseActionInfo.jsx'
 import { CASE_TYPES, caseNo, casePhotos, caseStage, caseSummary, caseType, isStopped, serviceGap } from '../lib/cases.js'
-import { formatSender, formatTime } from '../lib/whatsapp.js'
+import { formatSender, formatShort, formatTime } from '../lib/whatsapp.js'
 
 export const caseLink = (id) => `/cmms/work/case/${id}`
 
 // Laptop: one row per case in columns. Smaller screens: the same row stacks.
 const COLS =
-  'lg:grid lg:grid-cols-[52px_110px_minmax(110px,180px)_minmax(150px,1fr)_minmax(96px,130px)_minmax(290px,320px)] lg:items-center'
+  'lg:grid lg:grid-cols-[52px_104px_112px_minmax(80px,1fr)_minmax(100px,2.2fr)_112px_308px] lg:items-center'
 
-export function CaseTableHeader() {
+/** `types` (a Set of case types, empty = all) and `onTypes` make the Type title a filter. */
+export function CaseTableHeader({ types, onTypes }) {
   return (
     <div
-      className={`hidden gap-2.5 border-b border-slate-200 bg-slate-50/80 px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500 ${COLS}`}
+      className={`hidden gap-3 border-b border-slate-200 bg-slate-50/80 px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500 ${COLS}`}
     >
       <span>Case</span>
-      <span>Type</span>
+      <span>Date</span>
+      {onTypes ? <TypeFilter types={types} onTypes={onTypes} /> : <span>Type</span>}
       <span>Machine</span>
       <span>Problem</span>
       <span>Status</span>
@@ -27,9 +29,56 @@ export function CaseTableHeader() {
   )
 }
 
+// The Type title: click to tick the case types to show (none ticked = all).
+export function TypeFilter({ types, onTypes, className = '' }) {
+  const anchor = useRef(null)
+  const [open, setOpen] = useState(false)
+  const toggle = (k) => {
+    const next = new Set(types)
+    if (!next.delete(k)) next.add(k)
+    onTypes(next)
+  }
+  return (
+    <span className={className}>
+      <button
+        ref={anchor}
+        type="button"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label="Filter by type"
+        title="Filter by type"
+        onClick={() => setOpen(!open)}
+        className={`-mx-1.5 -my-1 inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs font-semibold uppercase tracking-wide hover:bg-slate-200/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 ${types.size ? 'text-brand' : ''}`}
+      >
+        Type
+        {types.size > 0 && <span className="rounded-full bg-brand px-1.5 text-[10px] leading-4 text-white">{types.size}</span>}
+        <IconChevron width={12} height={12} strokeWidth={2.5} className="rotate-90" />
+      </button>
+      {open && (
+        <Float anchor={anchor} side="bottom" onClose={() => setOpen(false)} role="dialog" label="Filter by type" className="w-56 rounded-xl border border-slate-200 bg-white p-2 text-sm font-normal normal-case tracking-normal text-slate-800 shadow-xl">
+          {Object.entries(CASE_TYPES).map(([k, t]) => (
+            <label key={k} className="flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-2 hover:bg-slate-50">
+              <input type="checkbox" className="h-4 w-4 accent-[#2563eb]" checked={types.has(k)} onChange={() => toggle(k)} />
+              <Badge color={t.color}>{t.label}</Badge>
+            </label>
+          ))}
+          <button
+            type="button"
+            disabled={!types.size}
+            onClick={() => onTypes(new Set())}
+            className="mt-1 h-9 w-full rounded-lg text-[13px] font-semibold text-brand hover:bg-brand-light/50 disabled:text-slate-500 disabled:hover:bg-transparent"
+          >
+            Show all types
+          </button>
+        </Float>
+      )}
+    </span>
+  )
+}
+
+// "Send out" has no button of its own: it is in the workshop (spanner) card.
 const NEXT = {
   approve: { label: 'Approve & send', primary: true, need: 'can_send' },
-  send: { label: 'Send out', need: 'can_edit' },
   solve: { label: 'Mark solved', need: 'can_solve' },
   cost: { label: 'Add cost & solve', need: 'can_solve' }
 }
@@ -37,13 +86,11 @@ const NEXT = {
 /**
  * One case. `access` = { can_solve, can_edit, can_send, can_delete } for this
  * company; buttons the user may not use are shown disabled. `onNext(action)`
- * runs the case's next step (approve / solve / cost); "send" opens the
- * workshop card on the row itself. `supplier` = the case's workshop,
- * `onAssign` / `onSent` save from that card.
+ * runs the case's next step (approve / solve / cost). `supplier` = the case's
+ * workshop, `onAssign` / `onSent` save from the workshop card.
  */
 export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], company, access = {}, busy, urgent, onNext, onReopen, onCost, onWork, onEdit, onDelete, onPin, onAssign, onSent }) {
   const navigate = useNavigate()
-  const held = useRef(false) // a long press just happened: don't open the case
   const photos = casePhotos(c)
   const files = (c.attachments || []).length
   const solved = c.status === 'solved'
@@ -62,37 +109,42 @@ export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], compa
     fn?.()
   }
   const n = (v) => Math.abs(Number(v)).toLocaleString('en-MY', { maximumFractionDigits: 1 })
+  const urgentTag = urgent && <span className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">Urgent</span>
+  // Request date, then what followed in order.
+  const dates = [
+    ['Request', head.opened_at],
+    ['Assigned', job.supplier_id && job.assigned_at],
+    ['Sent out', job.sent_at && (job.sent_out_at || job.sent_at + 'T00:00:00')],
+    ['Solved', solved && c.solved_at]
+  ].filter(([, at]) => at)
   return (
     <div
       role="link"
       tabIndex={0}
-      onClick={() => {
-        if (held.current) {
-          held.current = false
-          return
-        }
-        navigate(caseLink(head.id))
-      }}
+      onClick={() => navigate(caseLink(head.id))}
       onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && navigate(caseLink(head.id))}
-      className={`block cursor-pointer gap-2.5 px-4 py-3.5 hover:bg-brand-light/40 ${COLS} ${c.pinned_at ? 'bg-amber-50/70' : ''}`}
+      className={`block cursor-pointer gap-3 px-4 py-3.5 hover:bg-brand-light/40 ${COLS} ${c.pinned_at ? 'bg-amber-50/70' : ''}`}
     >
-      <span className="flex items-center gap-2 lg:block">
-        <HoldToPin
-          pinned={Boolean(c.pinned_at)}
-          disabled={!onPin || !access.can_edit || solved}
-          onDone={() => {
-            held.current = true
-            onPin?.()
-          }}
-        >
+      <span className="flex flex-wrap items-center gap-2">
+        <span className="inline-flex items-center gap-1 font-bold tabular-nums text-brand">
+          {c.pinned_at && <IconPushpin width={14} height={14} className="text-amber-500" aria-label="Pinned" />}
           {caseNo(head)}
-        </HoldToPin>
-        <span className="lg:hidden">
+        </span>
+        <span className="contents lg:hidden">
+          {urgentTag}
           <Badge color={type.color}>{type.label}</Badge>
         </span>
-        {urgent && <span className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white lg:mt-1 lg:inline-block">Urgent</span>}
+      </span>
+      <span className="mt-1 flex flex-wrap gap-x-3 text-xs lg:mt-0 lg:block">
+        {dates.map(([label, at]) => (
+          <span key={label} className="flex justify-between gap-1.5 lg:leading-5">
+            <span className="text-[11px] text-slate-500">{label}</span>
+            <span className={`tabular-nums ${label === 'Request' ? 'font-semibold text-slate-800' : 'text-slate-700'}`}>{formatShort(at, false)}</span>
+          </span>
+        ))}
       </span>
       <span className="hidden lg:block">
+        {urgentTag && <span className="mb-1 block leading-none">{urgentTag}</span>}
         <Badge color={type.color} className="whitespace-normal text-center leading-tight">
           {type.label}
         </Badge>
@@ -137,8 +189,8 @@ export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], compa
         </Badge>
         {solved && c.cost != null && <span className="mt-0.5 block text-xs text-slate-500">RM {Number(c.cost).toLocaleString('en-MY', { minimumFractionDigits: 2 })}</span>}
       </span>
-      {/* Action: who requested it, the workshop, the next step as a button, then edit / delete */}
-      <span className="mt-2 flex items-center justify-end gap-0.5 lg:mt-0">
+      {/* Action: who requested it, the workshop, the next step as a button, then pin / work / edit / delete */}
+      <span className="mt-2 flex items-center gap-0.5 lg:mt-0">
         <RequestedBy c={head} />
         <WorkshopInfo
           job={job}
@@ -153,37 +205,47 @@ export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], compa
           onAssign={onAssign}
           onSent={onSent}
         />
-        {solved ? (
-          <>
-            {onCost && (
-              <button
-                disabled={!(access.can_solve || access.can_edit) || busy}
-                title={access.can_solve || access.can_edit ? 'Cost of this case' : 'No access'}
-                onClick={stop(onCost)}
-                className="mx-1 min-h-9 flex-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-[13px] font-semibold leading-tight text-slate-800 transition hover:border-brand hover:text-brand disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                {c.cost == null ? 'Add cost' : 'Edit cost'}
-              </button>
-            )}
-            {onReopen && (
-              <IconButton title={access.can_solve ? 'Reopen case' : 'No solve access'} disabled={!access.can_solve || busy} onClick={stop(onReopen)} tone="green">
-                <IconUndo width={17} height={17} />
-              </IconButton>
-            )}
-          </>
-        ) : (
-          next && (
-            <button
-              disabled={!access[next.need] || busy}
-              title={access[next.need] ? next.label : 'No access'}
-              onClick={stop(() => (stage.action === 'send' ? setWorkshopOpen(true) : onNext?.(stage.action)))}
-              className={`mx-1 min-h-9 flex-1 rounded-lg px-2 py-1 text-[13px] font-semibold leading-tight transition disabled:cursor-not-allowed disabled:opacity-40 ${
-                next.primary ? 'bg-brand text-white hover:bg-brand-dark' : 'border border-slate-300 bg-white text-slate-800 hover:border-brand hover:text-brand'
-              }`}
-            >
-              {next.label}
-            </button>
-          )
+        <span className="mx-1 flex min-w-0 flex-1">
+          {solved
+            ? onCost && (
+                <button
+                  disabled={!(access.can_solve || access.can_edit) || busy}
+                  title={access.can_solve || access.can_edit ? 'Cost of this case' : 'No access'}
+                  onClick={stop(onCost)}
+                  className="min-h-9 w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-[13px] font-semibold leading-tight text-slate-800 transition hover:border-brand hover:text-brand disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {c.cost == null ? 'Add cost' : 'Edit cost'}
+                </button>
+              )
+            : next && (
+                <button
+                  disabled={!access[next.need] || busy}
+                  title={access[next.need] ? next.label : 'No access'}
+                  onClick={stop(() => onNext?.(stage.action))}
+                  className={`min-h-9 w-full rounded-lg px-2 py-1 text-[13px] font-semibold leading-tight transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                    next.primary ? 'bg-brand text-white hover:bg-brand-dark' : 'border border-slate-300 bg-white text-slate-800 hover:border-brand hover:text-brand'
+                  }`}
+                >
+                  {next.label}
+                </button>
+              )}
+        </span>
+        {solved && onReopen && (
+          <IconButton title={access.can_solve ? 'Reopen case' : 'No solve access'} disabled={!access.can_solve || busy} onClick={stop(onReopen)} tone="green">
+            <IconUndo width={17} height={17} />
+          </IconButton>
+        )}
+        {!solved && onPin && (
+          <IconButton
+            title={!access.can_edit ? 'No edit access' : c.pinned_at ? 'Unpin' : 'Pin to the top (max 6)'}
+            aria-pressed={Boolean(c.pinned_at)}
+            disabled={!access.can_edit || busy}
+            onClick={stop(onPin)}
+            tone="amber"
+            className={c.pinned_at ? 'bg-amber-100 text-amber-600' : ''}
+          >
+            <IconPushpin width={16} height={16} />
+          </IconButton>
         )}
         {onWork && !solved && (
           <IconButton title="Work on the case: supplier, notes, update to the worker" disabled={busy} onClick={stop(onWork)}>
@@ -204,65 +266,16 @@ export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], compa
 const TONES = {
   red: 'hover:bg-red-50 hover:text-red-600',
   green: 'hover:bg-emerald-50 hover:text-emerald-600',
-  blue: 'hover:bg-slate-100 hover:text-brand'
+  blue: 'hover:bg-slate-100 hover:text-brand',
+  amber: 'hover:bg-amber-50 hover:text-amber-600'
 }
 
-const HOLD_MS = 3000
-
-// Case number: press and hold 3 seconds to pin (or unpin). A ring fills while
-// holding; letting go early cancels.
-function HoldToPin({ pinned, disabled, onDone, children }) {
-  const [holding, setHolding] = useState(false)
-  const timer = useRef(null)
-  const cancel = () => {
-    clearTimeout(timer.current)
-    setHolding(false)
-  }
-  useEffect(() => cancel, [])
-  return (
-    <span
-      title={disabled ? undefined : pinned ? 'Hold 3 seconds to unpin' : 'Hold 3 seconds to pin to the top'}
-      onPointerDown={(e) => {
-        if (disabled || e.button !== 0) return
-        setHolding(true)
-        timer.current = setTimeout(() => {
-          setHolding(false)
-          onDone()
-        }, HOLD_MS)
-      }}
-      onPointerUp={cancel}
-      onPointerLeave={cancel}
-      onContextMenu={(e) => !disabled && e.preventDefault()}
-      className="relative inline-flex select-none items-center gap-1 font-bold tabular-nums text-brand"
-    >
-      {pinned && <IconPushpin width={14} height={14} className="text-amber-500" />}
-      {children}
-      {holding && (
-        <svg viewBox="0 0 36 36" className="pointer-events-none absolute -left-2 -top-2.5 h-11 w-11 -rotate-90">
-          <circle cx="18" cy="18" r="15" fill="none" stroke="#e2e8f0" strokeWidth="3" />
-          <circle
-            cx="18"
-            cy="18"
-            r="15"
-            fill="none"
-            stroke={pinned ? '#64748b' : '#f59e0b'}
-            strokeWidth="3"
-            strokeLinecap="round"
-            strokeDasharray="94.25"
-            className="animate-[pin-hold_3s_linear_forwards]"
-          />
-        </svg>
-      )}
-    </span>
-  )
-}
-
-function IconButton({ children, tone = 'blue', ...props }) {
+function IconButton({ children, tone = 'blue', className = '', ...props }) {
   return (
     <button
       {...props}
       aria-label={props.title}
-      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-500 transition disabled:cursor-not-allowed disabled:opacity-30 ${TONES[tone]}`}
+      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-500 transition disabled:cursor-not-allowed disabled:opacity-30 ${TONES[tone]} ${className}`}
     >
       {children}
     </button>

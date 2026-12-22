@@ -188,16 +188,6 @@ input[type='number'] {
   }
 }
 
-/* Hold-to-pin progress ring (case number). */
-@keyframes pin-hold {
-  from {
-    stroke-dashoffset: 94.25;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
 /* Module icons in "move" mode shake like a phone home screen. */
 .tile-wiggle {
   animation: tile-wiggle 0.5s ease-in-out infinite;
