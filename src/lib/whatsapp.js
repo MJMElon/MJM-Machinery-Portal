@@ -78,6 +78,14 @@ export function formatTime(iso) {
   })
 }
 
+/** 22/12/26 14:30 (or only the date). */
+export function formatShort(iso, time = true) {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  const date = d.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: '2-digit' })
+  return time ? `${date} ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : date
+}
+
 const STATUS = {
   received: { color: 'amber', label: 'Queued' },
   processing: { color: 'amber', label: 'Saving…' },

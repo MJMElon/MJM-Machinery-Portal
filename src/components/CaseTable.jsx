@@ -2,14 +2,15 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { IconChat, IconImage, IconPencil, IconPushpin, IconTrash, IconUndo } from './icons.jsx'
 import { Badge } from './ui.jsx'
-import { CASE_TYPES, caseNo, casePhotos, caseStage, caseSummary, caseType, fromApp, isStopped, serviceGap } from '../lib/cases.js'
+import { RequestedBy, WorkshopInfo } from './CaseActionInfo.jsx'
+import { CASE_TYPES, caseNo, casePhotos, caseStage, caseSummary, caseType, isStopped, serviceGap } from '../lib/cases.js'
 import { formatSender, formatTime } from '../lib/whatsapp.js'
 
 export const caseLink = (id) => `/cmms/work/case/${id}`
 
 // Laptop: one row per case in columns. Smaller screens: the same row stacks.
 const COLS =
-  'lg:grid lg:grid-cols-[52px_92px_minmax(96px,150px)_minmax(150px,1fr)_minmax(96px,130px)_minmax(96px,130px)_78px_minmax(96px,120px)_minmax(170px,210px)] lg:items-center'
+  'lg:grid lg:grid-cols-[52px_110px_minmax(110px,180px)_minmax(150px,1fr)_minmax(96px,130px)_minmax(290px,320px)] lg:items-center'
 
 export function CaseTableHeader() {
   return (
@@ -19,20 +20,12 @@ export function CaseTableHeader() {
       <span>Case</span>
       <span>Type</span>
       <span>Machine</span>
-      <span>Problem / Job</span>
-      <span>Sent by</span>
-      <span>Supplier</span>
-      <span>Sent out</span>
+      <span>Problem</span>
       <span>Status</span>
       <span className="text-center">Action</span>
     </div>
   )
 }
-
-const fmtDate = (d) =>
-  d
-    ? new Date(d + (d.length === 10 ? 'T00:00:00' : '')).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })
-    : null
 
 const NEXT = {
   approve: { label: 'Approve & send', primary: true, need: 'can_send' },
@@ -44,10 +37,11 @@ const NEXT = {
 /**
  * One case. `access` = { can_solve, can_edit, can_send, can_delete } for this
  * company; buttons the user may not use are shown disabled. `onNext(action)`
- * runs the case's next step (approve / send / solve / cost); `onSupplier`
- * opens the supplier choice.
+ * runs the case's next step (approve / solve / cost); "send" opens the
+ * workshop card on the row itself. `supplier` = the case's workshop,
+ * `onAssign` / `onSent` save from that card.
  */
-export function CaseTableRow({ c, urls, machine, supplierName, access = {}, busy, urgent, onNext, onReopen, onCost, onWork, onEdit, onDelete, onPin, onSupplier }) {
+export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], company, access = {}, busy, urgent, onNext, onReopen, onCost, onWork, onEdit, onDelete, onPin, onAssign, onSent }) {
   const navigate = useNavigate()
   const held = useRef(false) // a long press just happened: don't open the case
   const photos = casePhotos(c)
@@ -60,11 +54,13 @@ export function CaseTableRow({ c, urls, machine, supplierName, access = {}, busy
   const next = NEXT[stage.action]
   // A request's record shows as the request: same case number, opens the request.
   const head = c._request || c
+  // The case that carries the workshop: the request, for a request's record.
+  const job = c._request && (!c.supplier_id || c.supplier_id === c._request.supplier_id) ? c._request : c
+  const [workshopOpen, setWorkshopOpen] = useState(false)
   const stop = (fn) => (e) => {
     e.stopPropagation()
     fn?.()
   }
-  const label = (text) => <span className="mr-1 text-xs font-medium text-slate-400 lg:hidden">{text}:</span>
   const n = (v) => Math.abs(Number(v)).toLocaleString('en-MY', { maximumFractionDigits: 1 })
   return (
     <div
@@ -77,7 +73,7 @@ export function CaseTableRow({ c, urls, machine, supplierName, access = {}, busy
         }
         navigate(caseLink(head.id))
       }}
-      onKeyDown={(e) => e.key === 'Enter' && navigate(caseLink(head.id))}
+      onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && navigate(caseLink(head.id))}
       className={`block cursor-pointer gap-2.5 px-4 py-3.5 hover:bg-brand-light/40 ${COLS} ${c.pinned_at ? 'bg-amber-50/70' : ''}`}
     >
       <span className="flex items-center gap-2 lg:block">
@@ -135,38 +131,28 @@ export function CaseTableRow({ c, urls, machine, supplierName, access = {}, busy
           </span>
         )}
       </span>
-      <span className="mt-2 block min-w-0 text-sm lg:mt-0">
-        <span className="block truncate font-medium text-slate-800">
-          {c.sender_name || formatSender(c.wa_from)} <span className="font-normal text-slate-500">· {fromApp(c) ? 'App' : 'WhatsApp'}</span>
-        </span>
-        <span className="block truncate text-xs text-slate-500">{formatTime(c.opened_at)}</span>
-      </span>
-      <span className="mt-1 block min-w-0 text-sm lg:mt-0">
-        {label('Supplier')}
-        {supplierName ? (
-          <span className="line-clamp-2 font-medium text-slate-800">{supplierName}</span>
-        ) : ['repair_done', 'service_done'].includes(caseType(c)) && !c._request ? (
-          <span className="text-slate-700">Own mechanic</span>
-        ) : !solved && access.can_edit && onSupplier ? (
-          <button onClick={stop(onSupplier)} className="rounded-lg border border-dashed border-brand/60 bg-brand-light/40 px-2.5 py-1 text-sm font-medium text-brand hover:bg-brand-light">
-            Choose…
-          </button>
-        ) : (
-          <span className="text-slate-400">—</span>
-        )}
-      </span>
-      <span className="mt-1 block text-sm lg:mt-0">
-        {label('Sent out')}
-        {fmtDate(c.sent_at || c._request?.sent_at) || <span className="text-slate-400">—</span>}
-      </span>
       <span className="mt-2 block lg:mt-0">
         <Badge color={stage.color} className="whitespace-normal leading-tight">
           {stage.label}
         </Badge>
         {solved && c.cost != null && <span className="mt-0.5 block text-xs text-slate-500">RM {Number(c.cost).toLocaleString('en-MY', { minimumFractionDigits: 2 })}</span>}
       </span>
-      {/* Action: the next step as a button, then edit / delete */}
+      {/* Action: who requested it, the workshop, the next step as a button, then edit / delete */}
       <span className="mt-2 flex items-center justify-end gap-0.5 lg:mt-0">
+        <RequestedBy c={head} />
+        <WorkshopInfo
+          job={job}
+          machine={machine}
+          supplier={supplier}
+          suppliers={suppliers}
+          company={company}
+          ownMechanic={!supplier && !c._request && ['repair_done', 'service_done'].includes(caseType(c))}
+          canEdit={Boolean(access.can_edit)}
+          open={workshopOpen}
+          setOpen={setWorkshopOpen}
+          onAssign={onAssign}
+          onSent={onSent}
+        />
         {solved ? (
           <>
             {onCost && (
@@ -174,7 +160,7 @@ export function CaseTableRow({ c, urls, machine, supplierName, access = {}, busy
                 disabled={!(access.can_solve || access.can_edit) || busy}
                 title={access.can_solve || access.can_edit ? 'Cost of this case' : 'No access'}
                 onClick={stop(onCost)}
-                className="mr-1 min-h-9 flex-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-[13px] font-semibold leading-tight text-slate-800 transition hover:border-brand hover:text-brand disabled:cursor-not-allowed disabled:opacity-40"
+                className="mx-1 min-h-9 flex-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-[13px] font-semibold leading-tight text-slate-800 transition hover:border-brand hover:text-brand disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {c.cost == null ? 'Add cost' : 'Edit cost'}
               </button>
@@ -190,8 +176,8 @@ export function CaseTableRow({ c, urls, machine, supplierName, access = {}, busy
             <button
               disabled={!access[next.need] || busy}
               title={access[next.need] ? next.label : 'No access'}
-              onClick={stop(() => onNext?.(stage.action))}
-              className={`mr-1 min-h-9 flex-1 rounded-lg px-2 py-1 text-[13px] font-semibold leading-tight transition disabled:cursor-not-allowed disabled:opacity-40 ${
+              onClick={stop(() => (stage.action === 'send' ? setWorkshopOpen(true) : onNext?.(stage.action)))}
+              className={`mx-1 min-h-9 flex-1 rounded-lg px-2 py-1 text-[13px] font-semibold leading-tight transition disabled:cursor-not-allowed disabled:opacity-40 ${
                 next.primary ? 'bg-brand text-white hover:bg-brand-dark' : 'border border-slate-300 bg-white text-slate-800 hover:border-brand hover:text-brand'
               }`}
             >

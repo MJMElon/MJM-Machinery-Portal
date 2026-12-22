@@ -3,8 +3,6 @@ import { Button, Field, Modal, Select, TextArea, TextInput } from './ui.jsx'
 import { caseNo } from '../lib/cases.js'
 import { updateCaseDetails } from '../lib/cmms.js'
 
-const today = () => new Date().toISOString().slice(0, 10)
-
 // Edit a case: machine (from the machinery profile, or typed), problem, the
 // supplier/workshop it is sent to, and the date it was sent out. Suppliers that
 // handle the chosen machine are listed first.
@@ -38,7 +36,7 @@ export function CaseEditModal({ c, machines, suppliers, onClose, onSaved }) {
         machine_name: machineName.trim(),
         problem: problem.trim(),
         supplier_id: supplierId || null,
-        sent_at: supplierId ? sentAt || null : sentAt || null
+        sent_at: sentAt || null
       })
       await onSaved()
       onClose()
@@ -78,12 +76,9 @@ export function CaseEditModal({ c, machines, suppliers, onClose, onSaved }) {
           >
             <Select
               value={supplierId}
-              onChange={(e) => {
-                setSupplierId(e.target.value)
-                if (e.target.value && !sentAt) setSentAt(today())
-              }}
+              onChange={(e) => setSupplierId(e.target.value)}
             >
-              <option value="">— Not sent yet —</option>
+              <option value="">— Not assigned —</option>
               {sortedSuppliers.map((s) => (
                 <option key={s.id} value={s.id}>
                   {handles(s) ? '★ ' : ''}

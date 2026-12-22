@@ -218,6 +218,20 @@ export const IconWorkshop = (p) => (
   </svg>
 )
 
+export const IconUser = (p) => (
+  <svg {...base} {...p}>
+    <circle cx="12" cy="8" r="3.6" />
+    <path d="M5 20.5c0-3.7 3.1-6.5 7-6.5s7 2.8 7 6.5" />
+  </svg>
+)
+
+export const IconMail = (p) => (
+  <svg {...base} {...p}>
+    <rect x="3" y="5" width="18" height="14" rx="2" />
+    <path d="M3.5 7l8.5 6 8.5-6" />
+  </svg>
+)
+
 export const IconUsers = (p) => (
   <svg {...base} {...p}>
     <circle cx="9" cy="8" r="3.2" />

@@ -114,6 +114,16 @@ export default function SupplierList() {
                     }
                   />
                 )}
+                {s.email && (
+                  <Line
+                    label="Email"
+                    value={
+                      <a href={`mailto:${s.email}`} className="text-brand hover:underline">
+                        {s.email}
+                      </a>
+                    }
+                  />
+                )}
                 {s.notes && <Line label="Notes" value={s.notes} />}
               </dl>
               <div className="mt-auto pt-4">
@@ -167,6 +177,7 @@ function SupplierForm({ supplier, machines, onClose, onSave }) {
     name: supplier.name || '',
     contact_person: supplier.contact_person || '',
     phone: supplier.phone || '',
+    email: supplier.email || '',
     services: supplier.services || '',
     notes: supplier.notes || '',
     machine_ids: supplier.machine_ids || []
@@ -190,6 +201,7 @@ function SupplierForm({ supplier, machines, onClose, onSave }) {
         name: v.name.trim(),
         contact_person: t(v.contact_person),
         phone: t(v.phone),
+        email: t(v.email),
         services: t(v.services),
         notes: t(v.notes),
         machine_ids: v.machine_ids
@@ -217,6 +229,9 @@ function SupplierForm({ supplier, machines, onClose, onSave }) {
           </Field>
           <Field label="Phone / WhatsApp">
             <TextInput value={v.phone} onChange={set('phone')} placeholder="60123456789" />
+          </Field>
+          <Field label="Email">
+            <TextInput type="email" value={v.email} onChange={set('email')} placeholder="workshop@example.com" />
           </Field>
         </div>
         <Field label="Notes">
