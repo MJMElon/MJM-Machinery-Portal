@@ -18,6 +18,7 @@ const TABS = [
   { to: '/machtrek/dashboard', label: 'Dashboard' },
   { to: '/machtrek/records', label: 'Records' },
   { to: '/machtrek/payroll', label: 'Payroll' },
+  { to: '/machtrek/users', label: 'User setting' },
   { to: '/machtrek/settings', label: 'Settings' }
 ]
 

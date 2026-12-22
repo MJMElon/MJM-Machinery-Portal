@@ -136,6 +136,89 @@ $function$;
 revoke all on function public.machinery_machtrek_people(uuid) from public, anon;
 grant execute on function public.machinery_machtrek_people(uuid) to authenticated;
 
+-- 6. MachTrek → User setting (office): the people given MachTrek, and the machines each one drives.
+--    Who is listed:
+--      * given MachTrek by a system's own user setting (Mantap: MANTAP User Setting → MachTrek).
+--        They appear after they have opened that system once (that is when the answer is kept here).
+--      * anyone who is already the driver of a machine of this company (role '').
+--    The machines are Machinery Profile's own driver list (machinery_machines.driver_ids), so
+--    a change here shows there too, and the other way round.
+create or replace function public.machinery_machtrek_can_manage(p_company uuid)
+returns boolean language sql stable security definer set search_path to 'public' as $function$
+  select coalesce(public.is_machinery_super_admin()
+      or (public.is_machinery_portal_admin() and public.machinery_in_company(p_company)
+          and exists (select 1 from public.machinery_user_perms up
+                       where up.user_id = auth.uid() and up.company_id = p_company and (up.perms -> 'machtrek') ? 'view')), false);
+$function$;
+revoke all on function public.machinery_machtrek_can_manage(uuid) from public, anon;
+grant execute on function public.machinery_machtrek_can_manage(uuid) to authenticated;
+
+create or replace function public.machinery_machtrek_users(p_company uuid)
+returns table (user_id uuid, full_name text, login text, role text, machine_ids uuid[])
+language sql stable security definer set search_path to 'public' as $function$
+  with given as (
+    -- Mantap worker logins of this company with MachTrek switched on
+    select w.user_id, coalesce(nullif(btrim(w.full_name), ''), w.user_code, 'Worker') as full_name, w.user_code as login,
+           w.perms -> 'machtrek' ->> 0 as role
+      from public.machinery_mantap_workers w
+     where w.company_id = p_company and (w.perms -> 'machtrek' ->> 0) in ('operator', 'siteadmin')
+    union all
+    -- People with their own CMMS 2 login, given MachTrek by a system's user setting, who have Worker CMMS in this company
+    select a.user_id, coalesce(nullif(btrim(a.full_name), ''), a.email), a.email,
+           case when bool_or(r.machtrek = 'siteadmin') then 'siteadmin' else 'operator' end
+      from public.machinery_worker_rights r
+      join public.machinery_portal_admins a on a.user_id = r.user_id
+     where r.machtrek in ('operator', 'siteadmin')
+       and not exists (select 1 from public.machinery_mantap_workers w where w.user_id = r.user_id)
+       and exists (select 1 from public.machinery_user_perms up
+                    where up.user_id = r.user_id and up.company_id = p_company and (up.perms -> 'worker') ? 'view')
+     group by a.user_id, a.full_name, a.email
+  ), drivers as (
+    select d.uid as user_id, array_agg(m.id order by m.name) as machine_ids
+      from public.machinery_machines m, unnest(m.driver_ids) as d(uid)
+     where m.company_id = p_company
+     group by d.uid
+  ), names as (
+    select w.user_id, coalesce(nullif(btrim(w.full_name), ''), w.user_code, 'Worker') as full_name, w.user_code as login from public.machinery_mantap_workers w
+    union all
+    select a.user_id, coalesce(nullif(btrim(a.full_name), ''), a.email), a.email from public.machinery_portal_admins a
+     where not exists (select 1 from public.machinery_mantap_workers w where w.user_id = a.user_id)
+  )
+  select coalesce(g.user_id, d.user_id),
+         coalesce(g.full_name, n.full_name, 'Unknown'),
+         coalesce(g.login, n.login, ''),
+         coalesce(g.role, ''),
+         coalesce(d.machine_ids, '{}')
+    from given g
+    full join drivers d on d.user_id = g.user_id
+    left join names n on n.user_id = d.user_id
+   where public.machinery_machtrek_can_manage(p_company)
+   order by 2;
+$function$;
+revoke all on function public.machinery_machtrek_users(uuid) from public, anon;
+grant execute on function public.machinery_machtrek_users(uuid) to authenticated;
+
+-- Set the machines (of this company) a person drives: added as a driver of the ones listed,
+-- taken off the others. Other drivers of a machine are kept.
+create or replace function public.machinery_machtrek_set_machines(p_company uuid, p_user uuid, p_machines uuid[])
+returns void language plpgsql security definer set search_path to 'public' as $function$
+begin
+  if not public.machinery_machtrek_can_manage(p_company) then
+    raise exception 'You do not have access to MachTrek user setting in this company.' using errcode = '42501';
+  end if;
+  if not exists (select 1 from auth.users u where u.id = p_user) then
+    raise exception 'Person not found.';
+  end if;
+  update public.machinery_machines m
+     set driver_ids = array_remove(m.driver_ids, p_user), updated_at = now()
+   where m.company_id = p_company and p_user = any (m.driver_ids) and not (m.id = any (coalesce(p_machines, '{}')));
+  update public.machinery_machines m
+     set driver_ids = m.driver_ids || p_user, updated_at = now()
+   where m.company_id = p_company and m.id = any (coalesce(p_machines, '{}')) and not (p_user = any (m.driver_ids));
+end $function$;
+revoke all on function public.machinery_machtrek_set_machines(uuid, uuid, uuid[]) from public, anon;
+grant execute on function public.machinery_machtrek_set_machines(uuid, uuid, uuid[]) to authenticated;
+
 notify pgrst, 'reload schema';
 
 -- Check

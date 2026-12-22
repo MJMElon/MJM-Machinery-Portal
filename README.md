@@ -112,6 +112,7 @@ MachTrek (piece-rate work records of machine operators) used to be a separate ap
 
 - **No MachTrek login.** The person is whoever is signed in (CMMS 2, or Mantap through `mantap-login`). Operator records use the user's id.
 - **Machines and drivers come from Machinery Profile.** A machine's driver is its operator; an operator only sees the machines they drive. Companies, machines and operators are copied into MachTrek's own tables with the same ids (`linkFromCmms` in `machtrek/db/repo.js`) each time MachTrek is opened with signal.
+- **Which machines a person drives** can also be set in MachTrek → **User setting** (`#/machtrek/users`): it lists the people given MachTrek and writes Machinery Profile's driver list.
 - **Who may use it.** Office: CMMS 2 User Access → MachTrek / Piece Rate. Phone: Worker CMMS System setting decides which system shows the MachTrek module; the system's own user setting decides who (Mantap: MANTAP User Setting → MachTrek (Operator) / MachTrek (Site admin)). Super admins, and office people who open Worker CMMS from CMMS 2 with MachTrek in User Access, can look at both phone looks.
 - **Database:** run `supabase/migrations/20270304120000_machtrek_in_cmms.sql` before deploying.
 - The old MachTrek app keeps working on the same data until it is switched off. Its old companies, machines and operators (PIN logins) stay as they are; they are not matched to the CMMS 2 ones.

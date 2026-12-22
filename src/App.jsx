@@ -28,6 +28,7 @@ const CompanySettings = lazyPage(() => import('./pages/settings/CompanySettings.
 const WorkerSystems = lazyPage(() => import('./pages/settings/WorkerSystems.jsx'))
 // MachTrek (records, payroll, dashboard) and Piece Rate: MachTrek's own code in machtrek/
 const MachTrekLayout = lazyPage(() => import('./pages/machtrek/MachTrekLayout.jsx'))
+const MachTrekUsers = lazyPage(() => import('./pages/machtrek/MachTrekUsers.jsx'))
 const MtDashboard = lazyPage(() => import('../machtrek/pages/admin/Dashboard.jsx'))
 const MtRecords = lazyPage(() => import('../machtrek/pages/admin/AdminRecords.jsx'))
 const MtEditTask = lazyPage(() => import('../machtrek/pages/admin/EditTask.jsx'))
@@ -126,6 +127,7 @@ export default function App() {
             <Route path="payroll" element={<MtPayroll />} />
             <Route path="claim/:operatorId" element={<MtClaimForm />} />
             <Route path="claims/:companyId" element={<MtAllClaims />} />
+            <Route path="users" element={<MachTrekUsers />} />
             <Route path="settings" element={<MtSettings />} />
           </Route>
           <Route path="/piece-rates" element={<MachTrekLayout section="piece_rate" />}>
