@@ -289,9 +289,9 @@ export default function MachinePage({ mode }) {
       />
       {error && <p className="rounded-xl bg-red-100 p-3 text-sm text-red-700">{error}</p>}
 
-      <Card className="p-5 sm:p-6">
-        <h3 className="mb-4 font-display text-lg font-bold text-slate-900 underline decoration-slate-300 underline-offset-4">Machine Particular</h3>
-        <div className="grid gap-x-10 gap-y-1 lg:grid-cols-2">
+      <Card className="p-4 sm:p-5">
+        <h3 className="mb-2 font-display text-lg font-bold text-slate-900 underline decoration-slate-300 underline-offset-4">Machine Particular</h3>
+        <div className="grid gap-x-8 gap-y-1 lg:grid-cols-2 xl:grid-cols-3">
           <div>
             <Row ro label="Machine no." value={mode === 'new' ? 'Given on save' : machineNo(machine)} />
             <Row ro={ro} label="Code / name" required value={form.name} onChange={set('name')} placeholder="e.g. VNL1234 or EX-03" />
@@ -323,6 +323,8 @@ export default function MachinePage({ mode }) {
             <Row ro={ro} label="Serial no." value={form.serial_no} onChange={set('serial_no')} />
             <Row ro={ro} label="Chassis no." value={form.chassis_no} onChange={set('chassis_no')} />
             <Row ro={ro} label="Engine no." value={form.engine_no} onChange={set('engine_no')} />
+          </div>
+          <div>
             <Row ro={ro} label="Market value" type="number" step="0.01" value={form.market_value} onChange={set('market_value')} show={form.market_value !== '' ? money(form.market_value) : ''} />
             <Row ro={ro} label="Ideal fuel consumption" type="number" step="0.001" value={form.ideal_fuel_consumption} onChange={set('ideal_fuel_consumption')} />
             <Row ro={ro} label="Possible working units" type="number" step="0.01" value={form.possible_working_units} onChange={set('possible_working_units')} />
@@ -330,42 +332,6 @@ export default function MachinePage({ mode }) {
             <Row ro={ro} label="Service every" type="number" step="1" min="1" value={form.service_interval} onChange={set('service_interval')} placeholder={`e.g. ${hourly ? '500' : '10000'}`} show={form.service_interval !== '' ? `${Number(form.service_interval).toLocaleString('en-MY')} ${smu}` : ''} hint={`In ${smu} (from the service unit above). Workers can request a service ${hourly ? '50 hr' : '500 km'} before it is due.`} />
             <Row ro={ro} label="Last service at" type="number" step="0.1" min="0" value={form.last_service_smu} onChange={set('last_service_smu')} placeholder={`Meter reading (${smu})`} show={form.last_service_smu !== '' ? `${Number(form.last_service_smu).toLocaleString('en-MY')} ${smu}` : ''} hint="Follows the service records by itself: the newest one. Delete it and this goes back to the one before." />
             <Row ro={ro} label="Last service date" type="date" value={form.last_service_date} onChange={set('last_service_date')} show={form.last_service_date ? day(form.last_service_date) : ''} />
-            <FileRow label="Reg card" path={form.reg_card_path} url={urls[form.reg_card_path]} ro={ro} busy={busy} onPick={setDoc('reg_card_path')} onClear={() => setForm((f) => ({ ...f, reg_card_path: '' }))} />
-            <FileRow label="Director circular resolution" path={form.resolution_path} url={urls[form.resolution_path]} ro={ro} busy={busy} onPick={setDoc('resolution_path')} onClear={() => setForm((f) => ({ ...f, resolution_path: '' }))} />
-          </div>
-          <div>
-            <Row ro={ro} label="ACC code" value={form.acc_code} onChange={set('acc_code')} placeholder="machinery00086" />
-            <Row ro={ro} label="Year made" type="number" step="1" min="1950" max="2100" value={form.year_made} onChange={set('year_made')} />
-            <Row ro={ro} label="Date purchase" type="date" value={form.purchase_date} onChange={set('purchase_date')} show={form.purchase_date ? day(form.purchase_date) : ''} />
-            <Row ro={ro} label="Purchase price" type="number" step="0.01" value={form.purchase_price} onChange={set('purchase_price')} show={form.purchase_price !== '' ? money(form.purchase_price) : ''} />
-            <Row ro={ro} label="Remarks" type="textarea" value={form.notes} onChange={set('notes')} />
-            <Photos photos={form.photos} urls={urls} ro={ro} busy={busy} onAdd={addPhotos} onRemove={(p) => setForm((f) => ({ ...f, photos: f.photos.filter((x) => x !== p) }))} />
-            <Period label="Insurance" from={form.insurance_from} to={form.insurance_to} ro={ro} onFrom={set('insurance_from')} onTo={set('insurance_to')} refNo={machine?.insurance_no} />
-            <Period label="Road tax" from={form.road_tax_from} to={form.road_tax_to} ro={ro} onFrom={set('road_tax_from')} onTo={set('road_tax_to')} refNo={machine?.road_tax_no} />
-            <Period label="Puspakom" from={form.puspakom_from} to={form.puspakom_to} ro={ro} onFrom={set('puspakom_from')} onTo={set('puspakom_to')} refNo={machine?.puspakom_no} />
-            {ro && id && (
-              <p className="pt-2 text-xs text-slate-500">
-                Renewals are recorded under{' '}
-                <Link to="/cmms/renewal" className="font-medium text-brand hover:underline">
-                  Machinery Renewal
-                </Link>
-                ; the newest one shows here.
-              </p>
-            )}
-          </div>
-        </div>
-        <datalist id="machine-types">
-          {MACHINE_TYPES.map((t) => (
-            <option key={t} value={t} />
-          ))}
-        </datalist>
-      </Card>
-
-      <Card className="p-5 sm:p-6">
-        <h3 className="mb-1 font-display text-lg font-bold text-slate-900 underline decoration-slate-300 underline-offset-4">Fuel &amp; drivers</h3>
-        <div className="mb-3" />
-        <div className="grid gap-x-10 gap-y-1 lg:grid-cols-2">
-          <div>
             <Row ro={ro} label="Fuel" type="select" value={form.fuel_type} onChange={set('fuel_type')} options={[['diesel', 'Diesel'], ['petrol', 'Petrol'], ['none', 'None']]} show={{ diesel: 'Diesel', petrol: 'Petrol', none: 'None' }[form.fuel_type]} />
             <Row ro={ro} label="Tank capacity (L)" type="number" step="1" value={form.tank_capacity_l} onChange={set('tank_capacity_l')} />
             {/* one choice in place of the two ticks (HQ vehicle / General-use car); kept as the same two fields */}
@@ -387,10 +353,9 @@ export default function MachinePage({ mode }) {
               />
             )}
             <Tick label="KPDN diesel subsidy" checked={form.kpdn_subsidy} onChange={set('kpdn_subsidy')} ro={ro} />
-          </div>
-          <div>
-            <div className="grid grid-cols-[180px_minmax(0,1fr)] items-start gap-3 border-b border-slate-100 py-2.5">
-              <span className="pt-2 text-sm font-semibold text-slate-700">Driver</span>
+            <p className="mt-3 border-b border-slate-200 pb-1 text-xs font-bold uppercase tracking-wide text-slate-500">Driver</p>
+            <div className="grid grid-cols-[150px_minmax(0,1fr)] items-start gap-2 border-b border-slate-100 py-1">
+              <span className="pt-1.5 text-sm font-semibold text-slate-700">Driver</span>
               {ro ? (
                 <p className="py-2 text-sm text-slate-800">{form.driver_ids[0] ? userLabel(person.get(form.driver_ids[0])) : <span className="text-slate-400">—</span>}</p>
               ) : (
@@ -402,7 +367,34 @@ export default function MachinePage({ mode }) {
               )}
             </div>
           </div>
+          <div>
+            <Row ro={ro} label="ACC code" value={form.acc_code} onChange={set('acc_code')} placeholder="machinery00086" />
+            <Row ro={ro} label="Year made" type="number" step="1" min="1950" max="2100" value={form.year_made} onChange={set('year_made')} />
+            <Row ro={ro} label="Date purchase" type="date" value={form.purchase_date} onChange={set('purchase_date')} show={form.purchase_date ? day(form.purchase_date) : ''} />
+            <Row ro={ro} label="Purchase price" type="number" step="0.01" value={form.purchase_price} onChange={set('purchase_price')} show={form.purchase_price !== '' ? money(form.purchase_price) : ''} />
+            <Row ro={ro} label="Remarks" type="textarea" value={form.notes} onChange={set('notes')} />
+            <Photos photos={form.photos} urls={urls} ro={ro} busy={busy} onAdd={addPhotos} onRemove={(p) => setForm((f) => ({ ...f, photos: f.photos.filter((x) => x !== p) }))} />
+            <Period label="Insurance" from={form.insurance_from} to={form.insurance_to} ro={ro} onFrom={set('insurance_from')} onTo={set('insurance_to')} refNo={machine?.insurance_no} />
+            <Period label="Road tax" from={form.road_tax_from} to={form.road_tax_to} ro={ro} onFrom={set('road_tax_from')} onTo={set('road_tax_to')} refNo={machine?.road_tax_no} />
+            <Period label="Puspakom" from={form.puspakom_from} to={form.puspakom_to} ro={ro} onFrom={set('puspakom_from')} onTo={set('puspakom_to')} refNo={machine?.puspakom_no} />
+            <FileRow label="Reg card" path={form.reg_card_path} url={urls[form.reg_card_path]} ro={ro} busy={busy} onPick={setDoc('reg_card_path')} onClear={() => setForm((f) => ({ ...f, reg_card_path: '' }))} />
+            <FileRow label="Director circular resolution" path={form.resolution_path} url={urls[form.resolution_path]} ro={ro} busy={busy} onPick={setDoc('resolution_path')} onClear={() => setForm((f) => ({ ...f, resolution_path: '' }))} />
+            {ro && id && (
+              <p className="pt-2 text-xs text-slate-500">
+                Renewals are recorded under{' '}
+                <Link to="/cmms/renewal" className="font-medium text-brand hover:underline">
+                  Machinery Renewal
+                </Link>
+                ; the newest one shows here.
+              </p>
+            )}
+          </div>
         </div>
+        <datalist id="machine-types">
+          {MACHINE_TYPES.map((t) => (
+            <option key={t} value={t} />
+          ))}
+        </datalist>
       </Card>
 
       {editing && (
@@ -419,7 +411,7 @@ export default function MachinePage({ mode }) {
   )
 }
 
-const box = 'h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30'
+const box = 'h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30'
 
 // Label on the left, value / input on the right (the old CMMS layout).
 const USE_TYPES = [
@@ -434,7 +426,7 @@ function Row({ label, required, type = 'text', value, onChange, options, show, h
   let control
   if (ro) {
     const text = show ?? (value === '' || value == null ? '' : String(value))
-    control = <p className="min-h-10 whitespace-pre-wrap py-2 text-sm text-slate-800">{text || <span className="text-slate-400">—</span>}</p>
+    control = <p className="min-h-8 whitespace-pre-wrap py-1.5 text-sm text-slate-800">{text || <span className="text-slate-400">—</span>}</p>
   } else if (type === 'select') {
     control = (
       <select value={value} onChange={onChange} className={box}>
@@ -446,13 +438,13 @@ function Row({ label, required, type = 'text', value, onChange, options, show, h
       </select>
     )
   } else if (type === 'textarea') {
-    control = <textarea rows={3} value={value} onChange={onChange} className={`${box} h-auto py-2`} {...rest} />
+    control = <textarea rows={2} value={value} onChange={onChange} className={`${box} h-auto py-2`} {...rest} />
   } else {
     control = <input type={type} value={value} onChange={onChange} list={list} className={box} {...rest} />
   }
   return (
-    <div className="grid grid-cols-[180px_minmax(0,1fr)] items-start gap-3 border-b border-slate-100 py-2.5">
-      <span className="pt-2 text-sm font-semibold text-slate-700">
+    <div className="grid grid-cols-[150px_minmax(0,1fr)] items-start gap-2 border-b border-slate-100 py-1">
+      <span className="pt-1.5 text-sm font-semibold text-slate-700">
         {label} {required && !ro && <span className="text-red-500">*</span>}
       </span>
       <div>
@@ -465,9 +457,9 @@ function Row({ label, required, type = 'text', value, onChange, options, show, h
 
 function Tick({ label, checked, onChange, ro, hint }) {
   return (
-    <div className="grid grid-cols-[180px_minmax(0,1fr)] items-start gap-3 border-b border-slate-100 py-2.5">
-      <span className="pt-2 text-sm font-semibold text-slate-700">{label}</span>
-      <div className="pt-2.5">
+    <div className="grid grid-cols-[150px_minmax(0,1fr)] items-start gap-2 border-b border-slate-100 py-1">
+      <span className="pt-1.5 text-sm font-semibold text-slate-700">{label}</span>
+      <div className="pt-2">
         <input type="checkbox" checked={Boolean(checked)} onChange={onChange} disabled={ro} className="h-5 w-5 rounded border-slate-300 text-brand disabled:opacity-100" title={hint} />
       </div>
     </div>
@@ -483,8 +475,8 @@ function ShareCompanies({ companies, value, onChange, ro }) {
   const label = (c) => c.short_name || c.name
   const picked = companies.filter((c) => on.has(c.id))
   return (
-    <div className="grid grid-cols-[180px_minmax(0,1fr)] items-start gap-3 border-b border-slate-100 py-2.5">
-      <span className="pt-2 text-sm font-semibold text-slate-700">
+    <div className="grid grid-cols-[150px_minmax(0,1fr)] items-start gap-2 border-b border-slate-100 py-1">
+      <span className="pt-1.5 text-sm font-semibold text-slate-700">
         Also for fuel claims of
         <span className="block text-xs font-normal text-slate-500">Other companies that may claim fuel for this general car</span>
       </span>
@@ -515,8 +507,8 @@ function Period({ label, from, to, ro, onFrom, onTo, refNo }) {
     </Badge>
   )
   return (
-    <div className="grid grid-cols-[180px_minmax(0,1fr)] items-start gap-3 border-b border-slate-100 py-2.5">
-      <span className="pt-2 text-sm font-semibold text-slate-700">{label}</span>
+    <div className="grid grid-cols-[150px_minmax(0,1fr)] items-start gap-2 border-b border-slate-100 py-1">
+      <span className="pt-1.5 text-sm font-semibold text-slate-700">{label}</span>
       {ro ? (
         <p className="py-2 text-sm text-slate-800">
           {from || to ? `From ${from ? day(from) : '—'} to ${to ? day(to) : '—'}` : <span className="text-slate-400">—</span>}
@@ -567,8 +559,8 @@ function FileRow({ label, path, url, ro, busy, onPick, onClear }) {
   // Dropping a file replaces the one there.
   const [over, drop] = useDrop((files) => onPick(files?.[0]), ro || busy)
   return (
-    <div {...drop} className={`grid grid-cols-[180px_minmax(0,1fr)] items-start gap-3 border-b border-slate-100 py-2.5 ${over ? 'rounded-lg bg-brand/5 ring-2 ring-brand' : ''}`}>
-      <span className="pt-2 text-sm font-semibold text-slate-700">{label}</span>
+    <div {...drop} className={`grid grid-cols-[150px_minmax(0,1fr)] items-start gap-2 border-b border-slate-100 py-1 ${over ? 'rounded-lg bg-brand/5 ring-2 ring-brand' : ''}`}>
+      <span className="pt-1.5 text-sm font-semibold text-slate-700">{label}</span>
       <div className="flex flex-wrap items-center gap-2 pt-1">
         {path ? (
           <>
@@ -603,8 +595,8 @@ function Photos({ photos, urls, ro, busy, onAdd, onRemove }) {
   const slots = [...photos, ...Array(Math.max(0, 4 - photos.length)).fill(null)].slice(0, 4)
   const [over, drop] = useDrop(onAdd, ro || busy || photos.length >= 4)
   return (
-    <div {...drop} className={`grid grid-cols-[180px_minmax(0,1fr)] items-start gap-3 border-b border-slate-100 py-2.5 ${over ? 'rounded-lg bg-brand/5 ring-2 ring-brand' : ''}`}>
-      <span className="pt-2 text-sm font-semibold text-slate-700">
+    <div {...drop} className={`grid grid-cols-[150px_minmax(0,1fr)] items-start gap-2 border-b border-slate-100 py-1 ${over ? 'rounded-lg bg-brand/5 ring-2 ring-brand' : ''}`}>
+      <span className="pt-1.5 text-sm font-semibold text-slate-700">
         Photos
         {!ro && photos.length < 4 && <span className="mt-0.5 block text-xs font-normal text-slate-400">Drag up to {4 - photos.length} here</span>}
       </span>
