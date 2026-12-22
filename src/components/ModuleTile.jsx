@@ -184,7 +184,7 @@ export function TileGrid({ children, orderKey, layout = 'grid' }) {
         ref={gridRef}
         className={
           layout === 'sections'
-            ? 'mx-auto flex w-full max-w-3xl flex-col gap-5 sm:gap-6'
+            ? 'mx-auto flex w-full max-w-[62rem] flex-col gap-5 sm:gap-6'
             : layout === 'list2'
             ? 'mx-auto grid w-full max-w-3xl grid-cols-1 gap-3 sm:grid-cols-2'
             : list

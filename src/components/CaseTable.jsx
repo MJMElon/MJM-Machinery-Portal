@@ -10,7 +10,7 @@ export const caseLink = (id) => `/cmms/work/case/${id}`
 
 // Laptop: one row per case in columns. Smaller screens: the same row stacks.
 const COLS =
-  'lg:grid lg:grid-cols-[52px_104px_112px_minmax(80px,1fr)_minmax(100px,2.2fr)_112px_308px] lg:items-center'
+  'xl:grid xl:grid-cols-[52px_104px_112px_minmax(80px,1fr)_minmax(120px,2.4fr)_124px_204px] xl:items-center'
 
 /** `types` (a Set of case types, empty = all) and `onTypes` make the Type title a filter. */
 export function CaseTableHeader({ types, onTypes }) {
@@ -130,29 +130,29 @@ export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], compa
           {c.pinned_at && <IconPushpin width={14} height={14} className="text-amber-500" aria-label="Pinned" />}
           {caseNo(head)}
         </span>
-        <span className="contents lg:hidden">
+        <span className="contents xl:hidden">
           {urgentTag}
           <Badge color={type.color}>{type.label}</Badge>
         </span>
       </span>
-      <span className="mt-1 flex flex-wrap gap-x-3 text-xs lg:mt-0 lg:block">
+      <span className="mt-1 flex flex-wrap gap-x-3 text-xs xl:mt-0 xl:block">
         {dates.map(([label, at]) => (
-          <span key={label} className="flex justify-between gap-1.5 lg:leading-5">
+          <span key={label} className="flex justify-between gap-1.5 xl:leading-5">
             <span className="text-[11px] text-slate-500">{label}</span>
             <span className={`tabular-nums ${label === 'Request' ? 'font-semibold text-slate-800' : 'text-slate-700'}`}>{formatShort(at, false)}</span>
           </span>
         ))}
       </span>
-      <span className="hidden lg:block">
+      <span className="hidden xl:block">
         {urgentTag && <span className="mb-1 block leading-none">{urgentTag}</span>}
         <Badge color={type.color} className="whitespace-normal text-center leading-tight">
           {type.label}
         </Badge>
       </span>
-      <span className="mt-1 block min-w-0 font-semibold text-slate-800 lg:mt-0">
+      <span className="mt-1 block min-w-0 font-semibold text-slate-800 xl:mt-0">
         <span className="line-clamp-2">{c.machine_name || <span className="font-normal text-slate-400">—</span>}</span>
       </span>
-      <span className="mt-1 block min-w-0 lg:mt-0">
+      <span className="mt-1 block min-w-0 xl:mt-0">
         <span className="line-clamp-2 text-sm text-slate-700">
           {caseSummary(c, machine) || <span className="italic text-slate-400">No description</span>}
           {gap && (gap.early || gap.late) && (
@@ -183,14 +183,37 @@ export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], compa
           </span>
         )}
       </span>
-      <span className="mt-2 block lg:mt-0">
+      <span className="mt-2 block xl:mt-0">
         <Badge color={stage.color} className="whitespace-normal leading-tight">
           {stage.label}
         </Badge>
         {solved && c.cost != null && <span className="mt-0.5 block text-xs text-slate-500">RM {Number(c.cost).toLocaleString('en-MY', { minimumFractionDigits: 2 })}</span>}
+          {solved
+            ? onCost && (
+                <button
+                  disabled={!(access.can_solve || access.can_edit) || busy}
+                  title={access.can_solve || access.can_edit ? 'Cost of this case' : 'No access'}
+                  onClick={stop(onCost)}
+                  className="mt-1.5 min-h-8 w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-[13px] font-semibold leading-tight text-slate-800 transition hover:border-brand hover:text-brand disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {c.cost == null ? 'Add cost' : 'Edit cost'}
+                </button>
+              )
+            : next && (
+                <button
+                  disabled={!access[next.need] || busy}
+                  title={access[next.need] ? next.label : 'No access'}
+                  onClick={stop(() => onNext?.(stage.action))}
+                  className={`mt-1.5 min-h-8 w-full rounded-lg px-2 py-1 text-[13px] font-semibold leading-tight transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                    next.primary ? 'bg-brand text-white hover:bg-brand-dark' : 'border border-slate-300 bg-white text-slate-800 hover:border-brand hover:text-brand'
+                  }`}
+                >
+                  {next.label}
+                </button>
+              )}
       </span>
-      {/* Action: who requested it, the workshop, the next step as a button, then pin / work / edit / delete */}
-      <span className="mt-2 flex items-center gap-0.5 lg:mt-0">
+      {/* Action: who requested it, the workshop, then pin / work / edit / delete (the next step is a button under Status) */}
+      <span className="mt-2 flex items-center gap-0.5 xl:mt-0">
         <RequestedBy c={head} />
         <WorkshopInfo
           job={job}
@@ -205,31 +228,7 @@ export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], compa
           onAssign={onAssign}
           onSent={onSent}
         />
-        <span className="mx-1 flex min-w-0 flex-1">
-          {solved
-            ? onCost && (
-                <button
-                  disabled={!(access.can_solve || access.can_edit) || busy}
-                  title={access.can_solve || access.can_edit ? 'Cost of this case' : 'No access'}
-                  onClick={stop(onCost)}
-                  className="min-h-9 w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-[13px] font-semibold leading-tight text-slate-800 transition hover:border-brand hover:text-brand disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  {c.cost == null ? 'Add cost' : 'Edit cost'}
-                </button>
-              )
-            : next && (
-                <button
-                  disabled={!access[next.need] || busy}
-                  title={access[next.need] ? next.label : 'No access'}
-                  onClick={stop(() => onNext?.(stage.action))}
-                  className={`min-h-9 w-full rounded-lg px-2 py-1 text-[13px] font-semibold leading-tight transition disabled:cursor-not-allowed disabled:opacity-40 ${
-                    next.primary ? 'bg-brand text-white hover:bg-brand-dark' : 'border border-slate-300 bg-white text-slate-800 hover:border-brand hover:text-brand'
-                  }`}
-                >
-                  {next.label}
-                </button>
-              )}
-        </span>
+        <span className="flex-1" />
         {solved && onReopen && (
           <IconButton title={access.can_solve ? 'Reopen case' : 'No solve access'} disabled={!access.can_solve || busy} onClick={stop(onReopen)} tone="green">
             <IconUndo width={17} height={17} />

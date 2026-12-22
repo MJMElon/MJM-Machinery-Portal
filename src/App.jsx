@@ -17,12 +17,12 @@ const WorkConsolidated = lazyPage(() => import('./pages/machinery/WorkConsolidat
 const CaseDetail = lazyPage(() => import('./pages/machinery/CaseDetail.jsx'))
 const MachineryProfile = lazyPage(() => import('./pages/machinery/MachineryProfile.jsx'))
 const MachinePage = lazyPage(() => import('./pages/machinery/MachinePage.jsx'))
-const CmmsHome = lazyPage(() => import('./pages/machinery/CmmsHome.jsx'))
 const MachineImport = lazyPage(() => import('./pages/machinery/MachineImport.jsx'))
 const MachineryRenewal = lazyPage(() => import('./pages/machinery/MachineryRenewal.jsx'))
 const SupplierList = lazyPage(() => import('./pages/machinery/SupplierList.jsx'))
 const MachineryRecord = lazyPage(() => import('./pages/machinery/MachineryRecord.jsx'))
 const MasterSetting = lazyPage(() => import('./pages/machinery/MasterSetting.jsx'))
+const StatusDashboard = lazyPage(() => import('./components/machinery/StatusDashboard.jsx').then((m) => ({ default: m.StatusDashboard })))
 const CmmsUsers = lazyPage(() => import('./pages/machinery/CmmsUsers.jsx'))
 const UserAccessEdit = lazyPage(() => import('./pages/machinery/UserAccessEdit.jsx'))
 const CompanySettings = lazyPage(() => import('./pages/settings/CompanySettings.jsx'))
@@ -57,23 +57,25 @@ export default function App() {
         <Route element={<Shell />}>
           <Route path="/" element={<PortalHome />} />
           <Route path="/settings" element={<CompanySettings />} />
-          <Route path="/renewal" element={<MachineryRenewal />} />
           <Route path="/worker-cmms" element={<WorkerCmmsHome />} />
           <Route path="/settings/worker" element={<WorkerSystems />} />
           <Route path="/settings/users" element={<CmmsUsers />} />
           <Route path="/settings/users/:userId" element={<UserAccessEdit />} />
           <Route path="/admin/companies" element={<Navigate to="/settings" replace />} />
           <Route path="/cmms" element={<CmmsLayout />}>
-            <Route index element={<CmmsHome />} />
+            {/* /cmms itself: CmmsLayout opens the first page the person may view */}
+            <Route index element={null} />
             <Route path="work" element={<WorkManage />} />
             <Route path="work/all" element={<WorkConsolidated />} />
             <Route path="work/mobile" element={<ToMantap to="/app/service" />} />
             <Route path="work/case/:id" element={<CaseDetail />} />
+            <Route path="dashboard" element={<StatusDashboard />} />
             <Route path="machines" element={<MachineryProfile />} />
             <Route path="machines/new" element={<MachinePage key="new" mode="new" />} />
             <Route path="machines/import" element={<MachineImport />} />
             <Route path="machines/:id" element={<MachinePage key="view" mode="view" />} />
             <Route path="machines/:id/edit" element={<MachinePage key="edit" mode="edit" />} />
+            <Route path="renewal" element={<MachineryRenewal />} />
             <Route path="suppliers" element={<SupplierList />} />
             <Route path="records" element={<MachineryRecord />} />
             <Route path="settings" element={<MasterSetting />} />
@@ -103,6 +105,7 @@ export default function App() {
             <Route path="settings" element={<DieselSettings />} />
           </Route>
           {/* Old links (Machinery System / Maintenance Request / Incoming Photos) */}
+          <Route path="/renewal" element={<Navigate to="/cmms/renewal" replace />} />
           <Route path="/machinery" element={<Navigate to="/cmms" replace />} />
           <Route path="/machinery/*" element={<Navigate to="/cmms/work" replace />} />
         </Route>

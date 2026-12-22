@@ -4,14 +4,17 @@
 
 function Tile({ id, label, children }) {
   return (
-    <svg viewBox="0 0 64 64" role="img" aria-label={label} className="h-full w-full drop-shadow-[0_2px_4px_rgba(15,23,42,0.12)]">
+    <svg viewBox="0 0 64 64" role="img" aria-label={label} className="h-full w-full drop-shadow-[0_3px_5px_rgba(15,23,42,0.16)]">
       <defs>
         <linearGradient id={`${id}-body`} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#ffffff" />
-          <stop offset="1" stopColor="#eef2f7" />
+          <stop offset="1" stopColor="#e6eaf0" />
         </linearGradient>
       </defs>
-      <rect x="2" y="2" width="60" height="60" rx="11" fill={`url(#${id}-body)`} stroke="#cbd5e1" strokeWidth="1" />
+      {/* the darker lower edge makes the tile stand up like a key */}
+      <rect x="2" y="4.5" width="60" height="58.5" rx="11" fill="#c3cad5" />
+      <rect x="2" y="2" width="60" height="58.5" rx="11" fill={`url(#${id}-body)`} stroke="#cbd5e1" strokeWidth="1" />
+      <path d="M13 3.2h38" stroke="#ffffff" strokeWidth="1.2" strokeLinecap="round" />
       {/* the symbol, drawn on a 64 grid and shown smaller (thicker stroke keeps the lines the same weight) */}
       <g transform="translate(32 32) scale(0.56) translate(-32 -32)" fill="none" stroke="#334155" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
         {children}

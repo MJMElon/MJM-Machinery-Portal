@@ -342,7 +342,7 @@ export default function WorkManage() {
             ))}
           </select>
           {/* Phones have no column titles: the type filter sits here */}
-          <TypeFilter types={types} onTypes={setTypes} className="ml-2 text-xs text-slate-500 lg:hidden" />
+          <TypeFilter types={types} onTypes={setTypes} className="ml-2 text-xs text-slate-500 xl:hidden" />
           {types.size > 0 && (
             <button onClick={() => setTypes(new Set())} className="h-9 rounded-full px-3 text-sm font-medium text-brand hover:bg-brand-light/50">
               Clear type filter ({types.size})

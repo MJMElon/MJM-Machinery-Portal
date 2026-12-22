@@ -412,7 +412,6 @@ export function portalModules(company, perms, isSuperAdmin) {
     fuel: Boolean(company.diesel_enabled && perms.any(['claims', 'usage', 'cards', 'report', 'fuel_record', 'topup'])),
     // Worker CMMS: the phone screens (worker), and / or its System setting
     worker: Boolean(perms.can('worker', 'view') || (company.cmms_enabled && perms.can('worker_setting', 'edit'))),
-    renewal: Boolean(company.cmms_enabled && perms.can('machines', 'view')),
     // Worker CMMS setting (one for every company): super admins, and people given it in User Access
     workerSetting: Boolean(isSuperAdmin || (company.cmms_enabled && perms.can('worker_setting', 'edit'))),
     // User Access: super admins, and module admins (for their module)

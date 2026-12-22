@@ -523,6 +523,35 @@ export async function listJobs(since) {
   return data || []
 }
 
+// ---- insurance companies (Master setting; chosen on an insurance renewal) ------------------
+
+const INSURERS = 'machinery_insurers'
+const INSURER_SQL = 'Run supabase/migrations/20270303120000_insurers.sql in the Supabase SQL Editor first.'
+
+/** The insurance companies, by name; [] before the migration. */
+export async function listInsurers() {
+  const { data, error } = await supabase.from(INSURERS).select('*').order('name')
+  if (error) {
+    if (missing(error)) return []
+    throw friendly(error)
+  }
+  return data || []
+}
+
+/** Add (no id) or change an insurance company; returns the saved row. */
+export async function saveInsurer({ id, ...fields }) {
+  const row = { ...fields, updated_at: new Date().toISOString() }
+  const q = id ? supabase.from(INSURERS).update(row).eq('id', id) : supabase.from(INSURERS).insert(row)
+  const { data, error } = await q.select('*').single()
+  if (error) throw missing(error) ? new Error(INSURER_SQL) : error.code === '23505' ? new Error('That insurance company is already in the list.') : friendly(error)
+  return data
+}
+
+export async function deleteInsurer(id) {
+  const { error } = await supabase.from(INSURERS).delete().eq('id', id)
+  if (error) throw friendly(error)
+}
+
 /** Locations of these companies (id, name, short_name, company_id), in their order; [] before the locations migration. */
 export async function listLocationsOf(companyIds) {
   if (!companyIds.length) return []

@@ -65,8 +65,6 @@ export function Shell() {
 // Centre title of the top bar for each page ('' = main page).
 function pageTitle(path) {
   if (path === '/') return ''
-  if (path.startsWith('/cmms/records')) return 'Machinery Record'
-  if (path.startsWith('/cmms/settings')) return 'Master setting'
   if (path.startsWith('/cmms/work')) return 'Maintenance Work Manage'
   if (path.startsWith('/cmms')) return 'Machinery Manage'
   if (path.startsWith('/diesel/claims/review')) return 'All Claims Manage'
@@ -82,7 +80,6 @@ function pageTitle(path) {
   if (path.startsWith('/worker-cmms')) return 'Worker CMMS'
   if (path.startsWith('/settings/users')) return 'CMMS 2 user access'
   if (path.startsWith('/settings')) return 'Settings'
-  if (path.startsWith('/renewal')) return 'Machinery Renewal'
   return ''
 }
 
@@ -104,8 +101,8 @@ function intranetUrl(company) {
   }
 }
 
-// Module main pages (a desktop of icons): their back goes to the CMMS 2 main page.
-const MODULE_ROOTS = ['/cmms', '/diesel', '/settings', '/renewal', '/worker-cmms']
+// Module main pages, and the pages of Machinery Manage's side tab: their back goes to the CMMS 2 main page.
+const MODULE_ROOTS = ['/cmms', '/cmms/work', '/cmms/dashboard', '/cmms/machines', '/cmms/renewal', '/cmms/suppliers', '/cmms/records', '/cmms/settings', '/diesel', '/settings', '/worker-cmms']
 
 function TopBar({ title, gutter }) {
   const { user, logout, isSuperAdmin } = useAuth()
@@ -120,8 +117,6 @@ function TopBar({ title, gutter }) {
   const fuelHome = path === '/diesel'
   const fuelModule = /^\/diesel\/(claims|records|usage|cards|users|report)(\/review)?$/.test(path)
   const toIntranet = home || fuelHome
-  // Machinery Manage: each module page goes back to the Machinery Manage main page
-  const cmmsModule = /^\/cmms\/(work|machines|suppliers|settings)$/.test(path)
   // pages opened from the CMMS 2 main page go back to it
   const homeModule = path === '/settings/users' || path === '/cmms/records'
   const workerModule = path === '/settings/worker'
@@ -138,8 +133,6 @@ function TopBar({ title, gutter }) {
             <BackButton to="/diesel" label="Back to Fuel Manage" />
           ) : workerModule ? (
             <BackButton to="/worker-cmms" label="Back to Worker CMMS" />
-          ) : cmmsModule ? (
-            <BackButton to="/cmms" label="Back to Machinery Manage" />
           ) : moduleRoot || homeModule ? (
             <BackButton to="/" label="Back to CMMS main page" />
           ) : (

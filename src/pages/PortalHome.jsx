@@ -1,15 +1,17 @@
 import { Link } from 'react-router-dom'
 import { ModuleTile, TileGrid } from '../components/ModuleTile.jsx'
-import { DieselIcon, MachineRecordIcon, MachineryIcon, RenewalIcon, UserAccessIcon, WorkerIcon } from '../components/AppIcons.jsx'
+import { DieselIcon, MachineRecordIcon, MachineryIcon, MachTrekIcon, UserAccessIcon, WorkerIcon } from '../components/AppIcons.jsx'
 import { Card, Spinner } from '../components/ui.jsx'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { useCompany } from '../lib/CompanyContext.jsx'
 import { EMBEDDED } from '../components/Shell.jsx'
 import { portalModules, usePerms } from '../lib/perms.js'
 
+const MACHTREK_URL = import.meta.env.VITE_MACHTREK_URL || 'https://mjmelon.github.io/MachTrek/'
+
 // Portal main page: the selected company's modules in two boxes,
-// Operation (Machinery Manage, Fuel Manage, Worker CMMS) and HQ Admin
-// (Machinery Renewal, User Access). Only modules the person has access to
+// Operation (Machinery Manage, Fuel Manage, Worker CMMS, MachTrek) and HQ Admin
+// (User Access). Only modules the person has access to
 // (CMMS 2 User Access) are shown.
 export default function PortalHome() {
   const { isSuperAdmin } = useAuth()
@@ -22,7 +24,7 @@ export default function PortalHome() {
   const operation = show.cmms || show.fuel || show.worker
   // Machinery Record (meter readings, dipping): in HQ Admin
   const records = Boolean(current?.cmms_enabled && perms.can('records', 'view'))
-  const hq = show.renewal || userAccess || records
+  const hq = userAccess || records
   if (EMBEDDED) return <p className="p-6 text-center text-sm text-slate-500">This is the CMMS 2 main page. Close this window to go back to it.</p>
 
   if (!loaded || (current && !perms.loaded))
@@ -73,6 +75,8 @@ export default function PortalHome() {
               {show.fuel && <ModuleTile key="diesel" to="/diesel" label="Fuel Manage" Icon={DieselIcon} />}
               {/* Inside: the phone screens, and the System setting */}
               {show.worker && <ModuleTile key="worker" to="/worker-cmms" label="Worker CMMS" Icon={WorkerIcon} />}
+              {/* A separate app (new tab), for the people of Machinery Manage */}
+              {show.cmms && <ModuleTile key="machtrek" href={MACHTREK_URL} label="MachTrek" Icon={MachTrekIcon} />}
             </TileGrid>
           </Group>
         )}
@@ -80,7 +84,6 @@ export default function PortalHome() {
           <Group key="hq" title="HQ Admin">
             <TileGrid orderKey="home-hq">
               {records && <ModuleTile key="records" to="/cmms/records" label={'Machinery\nRecord'} Icon={MachineRecordIcon} />}
-              {show.renewal && <ModuleTile key="renewal" to="/renewal" label={'Machinery\nRenewal'} Icon={RenewalIcon} />}
               {userAccess && <ModuleTile key="users" to="/settings/users" label="User Access" Icon={UserAccessIcon} />}
             </TileGrid>
           </Group>
@@ -93,7 +96,7 @@ export default function PortalHome() {
 // A category box on the main page: its name on top, the module icons inside.
 function Group({ title, children }) {
   return (
-    <section className="w-full rounded-3xl border border-white/80 bg-white/55 px-4 pb-4 pt-3 shadow-sm backdrop-blur-sm sm:px-6 sm:pb-5">
+    <section className="w-full panel-3d rounded-3xl border border-slate-200 bg-white px-4 pb-4 pt-3 sm:px-6 sm:pb-5">
       <h2 className="mb-3 cursor-default text-xs font-bold uppercase tracking-[0.18em] text-slate-500">{title}</h2>
       {children}
     </section>

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { Spinner } from '../ui.jsx'
 import { IconX } from '../icons.jsx'
@@ -6,7 +7,7 @@ import { useCompany } from '../../lib/CompanyContext.jsx'
 import { CASE_TYPES, caseNo } from '../../lib/cases.js'
 import { benchmarkOf, daysText, hoursText, jobHours, jobStart, listBenchmarks, listCaseActions, listFleet, listJobs, listLocationsOf } from '../../lib/cmms.js'
 
-// Machinery Manage main page → status dashboard.
+// Machinery Manage → Status Dashboard (side tab).
 //   Machinery status   running / all active machines (not inactive, not insurance only, no HQ
 //                      vehicles); a machine is down while it has an open repair request with
 //                      "machine stopped" and no "fixed on" day. "All companies" shows one small
@@ -29,6 +30,7 @@ export function StatusDashboard() {
   const [locs, setLocs] = useState([])
   const [error, setError] = useState('')
   const [openJob, setOpenJob] = useState(null)
+  const [listOf, setListOf] = useState(null) // the column whose machine list is open
 
   const scope = useMemo(() => {
     const list = (companies || []).filter((c) => c.cmms_enabled)
@@ -66,9 +68,6 @@ export function StatusDashboard() {
   const open = mine.filter((j) => j.status === 'pending' && j.case_type === 'repair_request')
   const isDown = (j) => j.machine_stopped && !j.fixed_on
   const down = new Set(open.filter(isDown).map((j) => j.machine_id))
-  const finished = mine.filter((j) => j.status === 'solved' && j.solved_at >= monthStart() && benchmarkOf(j, bench))
-  const onTime = finished.filter((j) => jobHours(j) <= Number(benchmarkOf(j, bench).target_hours)).length
-  const allRunning = (fleet || []).filter((m) => !down.has(m.id)).length
 
   // One column per location (a company with no locations: one column for the company).
   // Machines with no location, in a company that has locations: a "No location" column.
@@ -80,7 +79,7 @@ export function StatusDashboard() {
     const add = (key, name, list) => {
       const set = new Set(list.map((m) => m.id))
       const jobsHere = open.filter((j) => set.has(j.machine_id)).sort((a, b) => isDown(b) - isDown(a) || jobStart(a) - jobStart(b))
-      columns.push({ key, name, company: all ? coName : '', total: list.length, running: list.filter((m) => !down.has(m.id)).length, jobs: jobsHere })
+      columns.push({ key, name, company: all ? coName : '', total: list.length, running: list.filter((m) => !down.has(m.id)).length, jobs: jobsHere, machines: list })
     }
     if (!coLocs.length) {
       if (ms.length || all) add(co.id, all ? '' : 'All machines', ms)
@@ -99,25 +98,6 @@ export function StatusDashboard() {
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <h2 className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500">Status dashboard</h2>
-          {fleet && (
-            <>
-              <span className="text-sm text-slate-600">
-                <b className={`tabular-nums ${allRunning === fleet.length ? 'text-emerald-600' : 'text-amber-600'}`}>
-                  {allRunning}/{fleet.length}
-                </b>{' '}
-                running
-              </span>
-              <span className="text-sm text-slate-600">
-                <b className="tabular-nums text-slate-900">{open.length}</b> in repair
-              </span>
-              {bench.length > 0 && (
-                <span className="text-sm text-slate-600" title="Repair and service requests finished this month that took no longer than their benchmark (Master setting)">
-                  Within benchmark this month{' '}
-                  <b className="tabular-nums text-slate-900">{finished.length ? `${onTime}/${finished.length} (${Math.round((onTime / finished.length) * 100)}%)` : '—'}</b>
-                </span>
-              )}
-            </>
-          )}
         </div>
         <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 text-sm font-semibold shadow-sm">
           {[
@@ -138,44 +118,108 @@ export function StatusDashboard() {
       ) : columns.length === 0 ? (
         <p className="py-6 text-center text-sm text-slate-500">No active machine yet.</p>
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] items-start gap-4">
-          {columns.map((col) => (
-            <div key={col.key} className="rounded-2xl bg-slate-100/80 p-3">
-              <StatBlock label={[col.company, col.name].filter(Boolean).join(' · ')} n={col} />
-              <p className="mb-2 mt-3 px-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">
-                Machine in repair <span className="text-slate-400">({col.jobs.length})</span>
-              </p>
-              {col.jobs.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-slate-300 px-3 py-3 text-center text-xs text-slate-500">All running</p>
-              ) : (
-                <div className="space-y-2">
-                  {col.jobs.map((j) => (
-                    <RepairBlock key={j.id} job={j} machine={byId.get(j.machine_id)} bench={benchmarkOf(j, bench)} down={isDown(j)} onOpen={() => setOpenJob(j)} />
-                  ))}
+        <div className="-mx-1 overflow-x-auto px-1 pb-2">
+          <div className="flex min-w-full items-stretch divide-x-2 divide-slate-300/70">
+            {columns.map((col) => (
+              <div key={col.key} className="w-[280px] min-w-[260px] flex-1 px-4 first:pl-0 last:pr-0">
+                <div className="mb-3 rounded-xl bg-slate-800 px-3 py-2 text-center">
+                  {col.company && col.name && <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-300">{col.company}</p>}
+                  <p className="truncate text-lg font-extrabold tracking-tight text-white">{col.name || col.company || 'All machines'}</p>
                 </div>
-              )}
-            </div>
-          ))}
+                <StatBlock n={col} onOpen={() => setListOf(col)} />
+                <p className="mb-2 mt-4 text-center text-[11px] font-bold uppercase tracking-wide text-slate-400">
+                  Machine in repair <span className="text-slate-400">({col.jobs.length})</span>
+                </p>
+                {col.jobs.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-slate-300 px-3 py-3 text-center text-xs text-slate-500">All running</p>
+                ) : (
+                  <div className="space-y-2">
+                    {col.jobs.map((j) => (
+                      <RepairBlock key={j.id} job={j} machine={byId.get(j.machine_id)} bench={benchmarkOf(j, bench)} down={isDown(j)} onOpen={() => setOpenJob(j)} />
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
         </div>
       )}
-      {openJob && <Progress job={openJob} machine={byId.get(openJob.machine_id)} bench={benchmarkOf(openJob, bench)} onClose={() => setOpenJob(null)} />}
+      {listOf && createPortal(<MachineList col={listOf} down={down} onClose={() => setListOf(null)} />, document.body)}
+      {openJob && createPortal(<Progress job={openJob} machine={byId.get(openJob.machine_id)} bench={benchmarkOf(openJob, bench)} onClose={() => setOpenJob(null)} />, document.body)}
     </section>
   )
 }
 
-function StatBlock({ label, n, title }) {
+// running / total of a location; click for the list of its machines
+function StatBlock({ n, onOpen }) {
   const ok = n.total > 0 && n.running === n.total
   return (
-    <div className="rounded-xl border border-white bg-white px-4 py-3 shadow-sm" title={title}>
-      <p className="truncate text-[11px] font-bold uppercase tracking-wide text-slate-400">{label}</p>
-      <p className="mt-1 flex items-baseline gap-2">
-        <span className={`text-2xl font-extrabold tabular-nums ${ok ? 'text-emerald-600' : n.total ? 'text-amber-600' : 'text-slate-400'}`}>
+    <button type="button" onClick={onOpen} className="block w-full rounded-xl border border-white bg-white px-4 py-3 text-center shadow-sm transition hover:border-brand/30 hover:shadow-md" title="See the machines counted here">
+      <p className="flex items-baseline justify-center gap-2">
+        <span className={`text-3xl font-extrabold tabular-nums ${ok ? 'text-emerald-600' : n.total ? 'text-amber-600' : 'text-slate-400'}`}>
           {n.running}/{n.total}
         </span>
         <span className="text-xs font-medium text-slate-500">running</span>
       </p>
       <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100">
         <div className={`h-full rounded-full ${ok ? 'bg-emerald-500' : 'bg-amber-500'}`} style={{ width: `${n.total ? (n.running / n.total) * 100 : 0}%` }} />
+      </div>
+    </button>
+  )
+}
+
+// The float panel of a location's machines: by category (machine type), numbered, with the total.
+function MachineList({ col, down, onClose }) {
+  useEffect(() => {
+    const esc = (e) => e.key === 'Escape' && onClose()
+    document.addEventListener('keydown', esc)
+    return () => document.removeEventListener('keydown', esc)
+  }, [onClose])
+  const groups = new Map()
+  for (const m of col.machines) {
+    const k = (m.machine_type || '').trim() || 'Other'
+    groups.set(k, [...(groups.get(k) || []), m])
+  }
+  const cats = [...groups.entries()].sort((a, b) => (a[0] === 'Other') - (b[0] === 'Other') || a[0].localeCompare(b[0]))
+  const label = (m) => [m.reg_no, m.name && m.name !== m.reg_no ? m.name : null].filter(Boolean).join(' · ') || 'Machine'
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/20 p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+        <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Machines counted</p>
+            <p className="truncate text-lg font-bold text-slate-900">{[col.company, col.name].filter(Boolean).join(' · ') || 'All machines'}</p>
+          </div>
+          <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close">
+            <IconX width={18} height={18} />
+          </button>
+        </div>
+        <div className="overflow-y-auto px-5 py-3">
+          {cats.map(([cat, ms]) => (
+            <div key={cat} className="mb-3 last:mb-0">
+              <p className="mb-1 flex items-baseline justify-between text-sm font-bold text-slate-800">
+                <span>{cat}</span>
+                <span className="text-xs font-semibold tabular-nums text-slate-400">{ms.length}</span>
+              </p>
+              <ol className="space-y-0.5">
+                {[...ms].sort((a, b) => label(a).localeCompare(label(b), undefined, { numeric: true })).map((m, i) => (
+                  <li key={m.id} className="flex items-baseline gap-2 text-sm text-slate-700">
+                    <span className="w-6 shrink-0 text-right tabular-nums text-slate-400">{i + 1}.</span>
+                    <span className="min-w-0 flex-1 truncate">{label(m)}</span>
+                    {down.has(m.id) && <span className="shrink-0 rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-700">Down</span>}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          ))}
+          {col.machines.length === 0 && <p className="py-4 text-center text-sm text-slate-500">No active machine here.</p>}
+        </div>
+        <div className="flex items-baseline justify-between border-t border-slate-200 bg-slate-50 px-5 py-3 text-sm">
+          <span className="font-bold text-slate-800">Total</span>
+          <span className="tabular-nums text-slate-600">
+            <b className="text-slate-900">{col.total}</b> machines · {col.running} running{col.total - col.running ? ` · ${col.total - col.running} down` : ''}
+          </span>
+        </div>
       </div>
     </div>
   )
