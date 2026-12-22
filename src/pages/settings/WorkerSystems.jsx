@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Navigate } from 'react-router-dom'
-import { Badge, Button, Card, Field, Modal, Spinner, TextInput } from '../../components/ui.jsx'
+import { Button, Card, Field, Modal, Spinner, TextInput } from '../../components/ui.jsx'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { portalModules, usePerms } from '../../lib/perms.js'
@@ -42,6 +42,20 @@ export default function WorkerSystems() {
     setError('')
     try {
       const saved = await saveWorkerSystem({ ...row, modules }, false)
+      setRows((list) => list.map((r) => (r.key === saved.key ? saved : r)))
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  // Publish or unpublish a system: saved at once.
+  async function publish(row, on) {
+    setBusy(row.key + 'publish')
+    setError('')
+    try {
+      const saved = await saveWorkerSystem({ ...row, is_active: on }, false)
       setRows((list) => list.map((r) => (r.key === saved.key ? saved : r)))
     } catch (e) {
       setError(e.message)
@@ -97,7 +111,7 @@ export default function WorkerSystems() {
                   </th>
                 ))}
                 <th className="px-4 py-3 font-semibold">Link for this system</th>
-                <th className="w-20 px-2 py-3" />
+                <th className="px-2 py-3" />
               </tr>
             </thead>
             <tbody>
@@ -105,11 +119,6 @@ export default function WorkerSystems() {
                 <tr key={r.key} className="border-b border-slate-100 last:border-0">
                   <td className="px-4 py-3 align-middle">
                     <span className="font-semibold text-slate-900">{r.name}</span>
-                    {r.is_active === false && (
-                      <Badge color="slate" className="ml-2">
-                        Off
-                      </Badge>
-                    )}
                     <span className="block text-xs text-slate-500">
                       Bar: {r.title || r.name} · Home: {r.home_url || 'CMMS 2'}
                     </span>
@@ -127,7 +136,7 @@ export default function WorkerSystems() {
                           type="checkbox"
                           className="h-5 w-5 accent-[rgb(var(--brand))]"
                           checked={r.modules.includes(m.key)}
-                          disabled={busy === r.key + m.key || r.is_active === false}
+                          disabled={busy === r.key + m.key}
                           onChange={() => toggle(r, m.key)}
                           aria-label={`${r.name}: ${m.label}`}
                         />
@@ -146,6 +155,19 @@ export default function WorkerSystems() {
                     <button onClick={() => setEdit({ isNew: false, row: r })} className="h-9 rounded-lg px-2 text-sm font-semibold text-brand hover:bg-brand-light">
                       Edit
                     </button>
+                    {/* Published: the system's people see its modules in Worker CMMS. Unpublished: nobody does. */}
+                    <select
+                      value={r.is_active === false ? 'off' : 'on'}
+                      disabled={busy === r.key + 'publish'}
+                      onChange={(e) => publish(r, e.target.value === 'on')}
+                      aria-label={`${r.name}: published or unpublished`}
+                      className={`ml-1 h-9 rounded-lg border px-2 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-brand/30 ${
+                        r.is_active === false ? 'border-slate-300 bg-slate-100 text-slate-600' : 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                      }`}
+                    >
+                      <option value="on">Published</option>
+                      <option value="off">Unpublished</option>
+                    </select>
                   </td>
                 </tr>
               ))}
@@ -246,7 +268,7 @@ function SystemForm({ row, isNew, onClose, onSaved }) {
         </label>
         <label className="flex min-h-[44px] items-center gap-3 text-sm text-slate-800">
           <input type="checkbox" className="h-5 w-5 accent-[rgb(var(--brand))]" checked={f.is_active !== false} onChange={(e) => setF((v) => ({ ...v, is_active: e.target.checked }))} />
-          In use
+          Published (its people see the modules in Worker CMMS)
         </label>
         {error && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
         <div className="flex items-center justify-between gap-2 pt-1">
