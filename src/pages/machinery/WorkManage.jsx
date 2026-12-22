@@ -239,20 +239,20 @@ export default function WorkManage() {
       )}
 
       <div className="grid gap-3 sm:grid-cols-3 xl:max-w-[60%]">
-        <Tile label="Urgent" value={urgentCount} alert={urgentCount > 0} sub="Pending cases marked urgent, or a late service request" />
+        <Tile label="Urgent" value={urgentCount} sub="Pending cases marked urgent, or a late service request" />
         <Tile
-          label={`${downPeriod === 'month' ? 'This month' : 'This year'} cumulative machine downtime`}
+          label="Cumulative machine downtime"
           value={downHours < 24 ? hoursText(downHours) : daysText(downHours)}
           sub="Breakdowns: from the day a machine stopped until it ran again"
-          right={
-            <span className="flex rounded-lg bg-slate-100 p-0.5 text-xs font-semibold" role="group" aria-label="Downtime period">
+          top={
+            <span className="flex rounded-lg bg-slate-200 p-0.5 text-xs font-bold" role="group" aria-label="Downtime period">
               {[['month', 'Month'], ['year', 'Year']].map(([k, label]) => (
                 <button
                   key={k}
                   type="button"
                   aria-pressed={downPeriod === k}
                   onClick={() => setDownPeriod(k)}
-                  className={`h-7 rounded-md px-2.5 transition ${downPeriod === k ? 'bg-white text-brand shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                  className={`h-7 rounded-md px-3 transition ${downPeriod === k ? 'bg-slate-900 text-white shadow' : 'text-slate-600 hover:text-slate-900'}`}
                 >
                   {label}
                 </button>
@@ -270,7 +270,6 @@ export default function WorkManage() {
       {urgentRows.length > 0 && (
         <Card className="overflow-hidden ring-2 ring-red-300">
           <div className="flex items-center gap-2 border-b border-red-100 bg-red-50 px-4 py-3">
-            <span className="rounded-full bg-red-600 px-2.5 py-0.5 text-xs font-bold text-white">{urgentRows.length}</span>
             <p className="font-semibold text-red-800">Urgent case</p>
           </div>
           <CaseTableHeader />
@@ -440,13 +439,14 @@ export default function WorkManage() {
   )
 }
 
-// A count: a clear title, the number in the middle. `sub` is only the hover text.
-function Tile({ label, value, alert, sub, right }) {
+// A count: a clear title and the number, in the middle of the box. `top`: a switch above the
+// title. `sub` is only the hover text. (The numbers turn red by limits set in Master Setting: later.)
+function Tile({ label, value, sub, top }) {
   return (
-    <Card className="flex flex-col items-center px-3 py-2.5 text-center" title={sub}>
+    <Card className="flex flex-col items-center justify-center px-3 py-3 text-center" title={sub}>
+      {top && <div className="mb-1.5">{top}</div>}
       <p className="text-base font-bold leading-tight text-slate-800">{label}</p>
-      <p className={`mt-1 font-display text-2xl font-extrabold tabular-nums ${alert ? 'text-red-600' : 'text-slate-900'}`}>{value}</p>
-      {right && <div className="mt-1">{right}</div>}
+      <p className="mt-1 font-display text-3xl font-extrabold tabular-nums text-blue-600">{value}</p>
     </Card>
   )
 }
