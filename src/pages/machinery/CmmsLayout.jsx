@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Navigate, NavLink, Outlet, useLocation } from 'react-router-dom'
-import { ReportIcon, MachineProfileIcon, MachineRecordIcon, RenewalIcon, SettingsIcon, SupplierIcon, WorkManageIcon } from '../../components/AppIcons.jsx'
+import { MachineProfileIcon, MachineRecordIcon, RenewalIcon, SettingsIcon, SupplierIcon, WorkManageIcon } from '../../components/AppIcons.jsx'
+import { StatusDashboard } from '../../components/machinery/StatusDashboard.jsx'
 import { EMBEDDED } from '../../components/Shell.jsx'
 import { Spinner } from '../../components/ui.jsx'
 import { canEditBenchmarks } from '../../lib/cmms.js'
@@ -12,7 +13,6 @@ import { usePerms } from '../../lib/perms.js'
 // `master`: super admins and Machinery Manage admins only.
 const CMMS_PAGES = [
   { path: '/cmms/work', sections: ['work'], label: 'Maintenance Work Manage', Icon: WorkManageIcon },
-  { path: '/cmms/dashboard', sections: ['work', 'machines'], label: 'Status Dashboard', Icon: ReportIcon },
   { path: '/cmms/machines', sections: ['machines'], label: 'Machinery Profile', Icon: MachineProfileIcon },
   { path: '/cmms/renewal', sections: ['machines'], label: 'Machinery Renewal', Icon: RenewalIcon },
   { path: '/cmms/suppliers', sections: ['suppliers'], label: 'Supplier Workshop List', Icon: SupplierIcon },
@@ -20,8 +20,9 @@ const CMMS_PAGES = [
   { path: '/cmms/settings', master: true, label: 'Master Setting', Icon: SettingsIcon }
 ]
 
-// Machinery Manage: a side tab on the left (a row that scrolls sideways on
-// phones and tablets) and the chosen page on the right. /cmms itself opens the
+// Machinery Manage: the status dashboard on top (on the pages of the side tab, not
+// inside a case or a machine), and under it a side tab on the left (a row that scrolls
+// sideways on phones and tablets) with the chosen page on the right. /cmms itself opens the
 // first page the person may view: Maintenance Work Manage, for most people.
 export default function CmmsLayout() {
   const { current, loaded } = useCompany()
@@ -49,10 +50,13 @@ export default function CmmsLayout() {
 
   if (EMBEDDED || !pages.length) return <Outlet />
   return (
-    <div className="lg:flex lg:items-start lg:gap-6">
-      <SideTab pages={pages} path={path} />
-      <div className="min-w-0 flex-1">
-        <Outlet />
+    <div>
+      {CMMS_PAGES.some((p) => p.path === path) && perms.any(['work', 'machines']) && <StatusDashboard />}
+      <div className="lg:flex lg:items-start lg:gap-6">
+        <SideTab pages={pages} path={path} />
+        <div className="min-w-0 flex-1">
+          <Outlet />
+        </div>
       </div>
     </div>
   )

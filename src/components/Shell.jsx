@@ -102,7 +102,7 @@ function intranetUrl(company) {
 }
 
 // Module main pages, and the pages of Machinery Manage's side tab: their back goes to the CMMS 2 main page.
-const MODULE_ROOTS = ['/cmms', '/cmms/work', '/cmms/dashboard', '/cmms/machines', '/cmms/renewal', '/cmms/suppliers', '/cmms/records', '/cmms/settings', '/diesel', '/settings', '/worker-cmms']
+const MODULE_ROOTS = ['/cmms', '/cmms/work', '/cmms/machines', '/cmms/renewal', '/cmms/suppliers', '/cmms/records', '/cmms/settings', '/diesel', '/settings', '/worker-cmms']
 
 function TopBar({ title, gutter }) {
   const { user, logout, isSuperAdmin } = useAuth()

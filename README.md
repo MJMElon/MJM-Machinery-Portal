@@ -15,7 +15,7 @@ that company's modules:
   - Machinery Manage has a **side tab** on the left (a scrolling row on phones) and opens straight on Maintenance Work Manage, or the first page the person may view.
   - **Machinery Renewal** (`#/cmms/renewal`): insurance, road tax and Puspakom cover of each machine; shown to people who may view Machinery Profile. The list puts what is expired or due within 90 days first (insurance, then road tax, then Puspakom), the rest after. An insurance renewal can name its **insurance company**.
   - **Master Setting** (`#/cmms/settings`, super admins and Machinery Manage admins): benchmarks, and the **insurance companies** (name, contact person, phone, e-mail, address; `machinery_insurers`, migration `20270303120000_insurers.sql`). One list for all companies.
-  - **Status Dashboard** (`#/cmms/dashboard`): machinery running, jobs within benchmark, machines in repair.
+  - The **status dashboard** (machinery running and machines in repair, per location) sits on top of Machinery Manage, above the side tab and its pages.
   - Look: white / light silver with graphite (`--brand` in `src/index.css`); buttons are slightly raised (`.btn-3d`).
 - **Fuel Manage** (per company) — the Intranet's Diesel Claims module, now per company (see [Fuel Manage](#fuel-manage-was-diesel-manage)). Opens on four draggable square buttons.
 - **Settings** → the selected company's profile (total area), its **locations** (plantations / estates / sites under the company; each machine in Machinery Profile can be put under one, and the listing filters by location) and its blocks (name, area, notes).

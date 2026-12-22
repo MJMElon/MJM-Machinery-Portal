@@ -7,7 +7,7 @@ import { useCompany } from '../../lib/CompanyContext.jsx'
 import { CASE_TYPES, caseNo } from '../../lib/cases.js'
 import { benchmarkOf, daysText, hoursText, jobHours, jobStart, listBenchmarks, listCaseActions, listFleet, listJobs, listLocationsOf } from '../../lib/cmms.js'
 
-// Machinery Manage → Status Dashboard (side tab).
+// Machinery Manage → status dashboard, on top of the side tab and its pages.
 //   Machinery status   running / all active machines (not inactive, not insurance only, no HQ
 //                      vehicles); a machine is down while it has an open repair request with
 //                      "machine stopped" and no "fixed on" day. "All companies" shows one small
@@ -94,7 +94,7 @@ export function StatusDashboard() {
   }
 
   return (
-    <section className="mx-auto mb-8 w-full max-w-[84rem] rounded-3xl border border-white/80 bg-white/60 p-4 shadow-sm backdrop-blur-sm sm:p-6">
+    <section className="panel-3d mb-6 w-full rounded-3xl border border-slate-200 bg-white p-4 print:hidden sm:p-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <h2 className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500">Status dashboard</h2>
