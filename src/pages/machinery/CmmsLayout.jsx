@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import { Navigate, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { MachineProfileIcon, MachineRecordIcon, RenewalIcon, SettingsIcon, SupplierIcon, WorkManageIcon } from '../../components/AppIcons.jsx'
 import { StatusDashboard } from '../../components/machinery/StatusDashboard.jsx'
@@ -20,6 +20,15 @@ const CMMS_PAGES = [
   { path: '/cmms/settings', master: true, label: 'Master Setting', Icon: SettingsIcon }
 ]
 
+const PRELOAD = [
+  () => import('./WorkManage.jsx'),
+  () => import('./MachineryProfile.jsx'),
+  () => import('./MachineryRenewal.jsx'),
+  () => import('./SupplierList.jsx'),
+  () => import('./MachineryRecord.jsx'),
+  () => import('./MasterSetting.jsx')
+]
+
 // Machinery Manage: the status dashboard on top (on the pages of the side tab, not
 // inside a case or a machine), and under it a side tab on the left (a row that scrolls
 // sideways on phones and tablets) with the chosen page on the right. /cmms itself opens the
@@ -32,6 +41,11 @@ export default function CmmsLayout() {
     canEditBenchmarks().then(setBenchAdmin)
   }, [])
   const path = useLocation().pathname.replace(/\/$/, '')
+  // Fetch the code of every tab's page right away, so switching tabs is instant.
+  useEffect(() => {
+    const t = setTimeout(() => PRELOAD.forEach((load) => load().catch(() => {})), 600)
+    return () => clearTimeout(t)
+  }, [])
 
   if (!loaded || !perms.loaded)
     return (
@@ -49,15 +63,32 @@ export default function CmmsLayout() {
   }
 
   if (EMBEDDED || !pages.length) return <Outlet />
+  // one fade per tab (not when going deeper inside a tab)
+  const tabKey = CMMS_PAGES.find((p) => path === p.path || path.startsWith(p.path + '/'))?.path || 'page'
   return (
     <div>
       {CMMS_PAGES.some((p) => p.path === path) && perms.any(['work', 'machines']) && <StatusDashboard />}
       <div className="lg:flex lg:items-start lg:gap-6">
         <SideTab pages={pages} path={path} />
-        <div className="min-w-0 flex-1">
-          <Outlet />
+        {/* The page of the chosen tab, in a box that lines up with the side tab. The box keeps
+            a full screen of height, so the page does not jump while the next tab loads; the
+            tab's page fades in. */}
+        <div className="panel-3d min-h-[calc(100dvh-7rem)] min-w-0 flex-1 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+          <Suspense fallback={<TabLoading />}>
+            <div key={tabKey} className="tab-in">
+              <Outlet />
+            </div>
+          </Suspense>
         </div>
       </div>
+    </div>
+  )
+}
+
+function TabLoading() {
+  return (
+    <div className="flex justify-center py-16 text-brand">
+      <Spinner className="h-7 w-7" />
     </div>
   )
 }
