@@ -174,6 +174,38 @@ export default function MachinePage({ mode }) {
     }
   }
 
+  // A document (reg card, director circular resolution) can be uploaded straight from the profile:
+  // while viewing it is saved at once; while editing it waits for Save.
+  const docProps = (key) => {
+    const canUpload = editing // upload after pressing Edit
+    return {
+      path: form[key],
+      url: urls[form[key]],
+      ro: !canUpload,
+      busy,
+      onPick: async (file) => {
+        if (editing) return setDoc(key)(file)
+        if (!file) return
+        if (!file.type.startsWith('image/') && file.type !== 'application/pdf') return setError('Upload a PDF or a photo.')
+        setBusy(true)
+        try {
+          const path = await putFile(file)
+          uploaded.current = uploaded.current.filter((x) => x !== path)
+          await quickSave({ [key]: path })
+        } catch (e) {
+          setError(e.message)
+          setBusy(false)
+        }
+      },
+      onClear: () => {
+        if (editing) return setForm((f) => ({ ...f, [key]: '' }))
+        if (!window.confirm('Remove this file?')) return
+        const old = form[key]
+        quickSave({ [key]: null }).then(() => old && removeMachineFile(old))
+      }
+    }
+  }
+
   async function save(e) {
     e.preventDefault()
     if (!form.name.trim()) return setError('Code / name is required.')
@@ -358,7 +390,7 @@ export default function MachinePage({ mode }) {
                 hint="Ticked: the estate reports this machine's status every day in Mantap (Daily update → Machinery breakdown)"
               />
             )}
-            <FileRow label="Reg card" path={form.reg_card_path} url={urls[form.reg_card_path]} ro={ro} busy={busy} onPick={setDoc('reg_card_path')} onClear={() => setForm((f) => ({ ...f, reg_card_path: '' }))} />
+            <FileRow label="Reg card" {...docProps('reg_card_path')} />
           </Section>
           <Section title="Fuel">
             <Row ro={ro} label="Fuel" type="select" value={form.fuel_type} onChange={set('fuel_type')} options={[['diesel', 'Diesel'], ['petrol', 'Petrol'], ['none', 'None']]} show={{ diesel: 'Diesel', petrol: 'Petrol', none: 'None' }[form.fuel_type]} />
@@ -371,7 +403,7 @@ export default function MachinePage({ mode }) {
             <Row ro={ro} label="Year made" type="number" step="1" min="1950" max="2100" value={form.year_made} onChange={set('year_made')} />
             <Row ro={ro} label="Date purchase" type="date" value={form.purchase_date} onChange={set('purchase_date')} show={form.purchase_date ? day(form.purchase_date) : ''} />
             <Row ro={ro} label="Purchase price" type="number" step="0.01" value={form.purchase_price} onChange={set('purchase_price')} show={form.purchase_price !== '' ? money(form.purchase_price) : ''} />
-            <FileRow label="Director circular resolution" path={form.resolution_path} url={urls[form.resolution_path]} ro={ro} busy={busy} onPick={setDoc('resolution_path')} onClear={() => setForm((f) => ({ ...f, resolution_path: '' }))} />
+            <FileRow label="Director circular resolution" {...docProps('resolution_path')} />
             <Row ro={ro} label="Remarks" type="textarea" value={form.notes} onChange={set('notes')} />
             <Row ro={ro} label="Market value" type="number" step="0.01" value={form.market_value} onChange={set('market_value')} show={form.market_value !== '' ? money(form.market_value) : ''} />
           </Section>
@@ -386,15 +418,6 @@ export default function MachinePage({ mode }) {
             <Period label="Insurance" from={form.insurance_from} to={form.insurance_to} ro={ro} onFrom={set('insurance_from')} onTo={set('insurance_to')} refNo={machine?.insurance_no} />
             <Period label="Road tax" from={form.road_tax_from} to={form.road_tax_to} ro={ro} onFrom={set('road_tax_from')} onTo={set('road_tax_to')} refNo={machine?.road_tax_no} />
             <Period label="Puspakom" from={form.puspakom_from} to={form.puspakom_to} ro={ro} onFrom={set('puspakom_from')} onTo={set('puspakom_to')} refNo={machine?.puspakom_no} />
-            {ro && id && (
-              <p className="pt-2 text-xs text-slate-500">
-                Renewals are recorded under{' '}
-                <Link to="/cmms/renewal" className="font-medium text-brand hover:underline">
-                  Machinery Renewal
-                </Link>
-                ; the newest one shows here.
-              </p>
-            )}
           </Section>
           <Section title="Photos">
             <Photos photos={form.photos} urls={urls} ro={ro} busy={busy} onAdd={addPhotos} onRemove={(p) => setForm((f) => ({ ...f, photos: f.photos.filter((x) => x !== p) }))} />
@@ -421,7 +444,7 @@ export default function MachinePage({ mode }) {
   )
 }
 
-const box = 'h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30'
+const box = 'h-8 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30'
 
 // Label on the left, value / input on the right (the old CMMS layout).
 // A titled group of rows inside the machine box.
@@ -507,18 +530,17 @@ function Row({ label, required, type = 'text', value, onChange, options, show, h
       </select>
     )
   } else if (type === 'textarea') {
-    control = <textarea rows={2} value={value} onChange={onChange} className={`${box} h-auto py-2`} {...rest} />
+    control = <textarea rows={1} value={value} onChange={onChange} className={`${box} min-h-8 resize-y py-1`} {...rest} />
   } else {
     control = <input type={type} value={value} onChange={onChange} list={list} className={box} {...rest} />
   }
   return (
-    <div className="grid grid-cols-[150px_minmax(0,1fr)] items-start gap-2 border-b border-slate-100 py-1">
+    <div className="grid grid-cols-[150px_minmax(0,1fr)] items-start gap-2 border-b border-slate-100 py-1" title={!ro && hint ? hint : undefined}>
       <span className="pt-1.5 text-sm font-semibold text-slate-700">
         {label} {required && !ro && <span className="text-red-500">*</span>}
       </span>
       <div>
         {control}
-        {hint && !ro && <span className="mt-1 block text-xs text-slate-500">{hint}</span>}
       </div>
     </div>
   )
@@ -576,21 +598,19 @@ function Period({ label, from, to, ro, onFrom, onTo, refNo }) {
     </Badge>
   )
   return (
-    <div className="grid grid-cols-[150px_minmax(0,1fr)] items-start gap-2 border-b border-slate-100 py-1">
+    <div className="grid grid-cols-[90px_minmax(0,1fr)] items-start gap-2 border-b border-slate-100 py-1">
       <span className="pt-1.5 text-sm font-semibold text-slate-700">{label}</span>
       {ro ? (
-        <p className="py-2 text-sm text-slate-800">
-          {from || to ? `From ${from ? day(from) : '—'} to ${to ? day(to) : '—'}` : <span className="text-slate-400">—</span>}
+        <p className="min-h-8 py-1.5 text-sm text-slate-800">
+          {from || to ? <span className="whitespace-nowrap">{from ? day(from) : '—'} – {to ? day(to) : '—'}</span> : <span className="text-slate-400">—</span>}
           {chip}
           {refNo && <span className="block text-xs text-slate-500">{refNo}</span>}
         </p>
       ) : (
-        <div className="grid grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-sm text-slate-500">
-          <span>From</span>
-          <input type="date" value={from} onChange={onFrom} className={box.replace('w-full', 'w-auto min-w-0')} />
+        <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5 text-sm text-slate-500">
+          <input type="date" value={from} onChange={onFrom} className={box.replace('px-3', 'px-1.5') + ' min-w-0'} />
           <span>to</span>
-          <input type="date" value={to} onChange={onTo} className={box.replace('w-full', 'w-auto min-w-0')} />
-          {chip && <span className="col-span-4">{chip}</span>}
+          <input type="date" value={to} onChange={onTo} className={box.replace('px-3', 'px-1.5') + ' min-w-0'} />
         </div>
       )}
     </div>
@@ -649,8 +669,8 @@ function FileRow({ label, path, url, ro, busy, onPick, onClear }) {
           </span>
         ) : null}
         {!ro && !path && (
-          <label className={`inline-flex min-h-8 cursor-pointer items-center rounded-lg border border-dashed px-2.5 py-1 text-sm hover:border-brand hover:text-brand ${over ? 'border-brand text-brand' : 'border-slate-300 text-slate-600'}`}>
-            {busy ? 'Uploading…' : over ? 'Drop to upload' : 'Upload or drag a PDF / photo here'}
+          <label className={`inline-flex h-8 cursor-pointer items-center truncate rounded-lg border border-dashed px-2.5 text-sm hover:border-brand hover:text-brand ${over ? 'border-brand text-brand' : 'border-slate-300 text-slate-600'}`}>
+            {busy ? 'Uploading…' : over ? 'Drop to upload' : 'Upload / drag a file'}
             <input type="file" accept="image/*,application/pdf" className="hidden" disabled={busy} onChange={(e) => onPick(e.target.files?.[0])} />
           </label>
         )}
@@ -667,7 +687,6 @@ function Photos({ photos, urls, ro, busy, onAdd, onRemove }) {
     <div {...drop} className={`grid grid-cols-[150px_minmax(0,1fr)] items-start gap-2 border-b border-slate-100 py-1 ${over ? 'rounded-lg bg-brand/5 ring-2 ring-brand' : ''}`}>
       <span className="pt-1.5 text-sm font-semibold text-slate-700">
         Photos
-        {!ro && photos.length < 4 && <span className="mt-0.5 block text-xs font-normal text-slate-400">Drag up to {4 - photos.length} here</span>}
       </span>
       <div className="flex flex-wrap gap-2">
         {slots.map((p, i) =>
