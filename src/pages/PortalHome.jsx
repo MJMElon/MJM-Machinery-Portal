@@ -74,7 +74,7 @@ export default function PortalHome() {
               {show.cmms && <ModuleTile key="cmms" to="/cmms" label="Machinery Manage" Icon={MachineryIcon} />}
               {show.fuel && <ModuleTile key="diesel" to="/diesel" label="Fuel Manage" Icon={DieselIcon} />}
               {/* Inside: the phone screens, and the System setting */}
-              {show.worker && <ModuleTile key="worker" to="/worker-cmms" label="Worker CMMS" Icon={WorkerIcon} />}
+              {show.worker && <ModuleTile key="worker" to="/worker-cmms" label="CMMS Worker Portal" Icon={WorkerIcon} />}
               {/* A separate app (new tab), for the people of Machinery Manage */}
               {show.cmms && <ModuleTile key="machtrek" href={MACHTREK_URL} label="MachTrek" Icon={MachTrekIcon} />}
             </TileGrid>

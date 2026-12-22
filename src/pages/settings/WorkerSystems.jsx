@@ -70,9 +70,7 @@ export default function WorkerSystems() {
   return (
     <div className="mx-auto max-w-5xl space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-sm text-slate-500">Worker CMMS is kept here in CMMS 2. Other systems open it with their own link; tick the modules each system may open.</p>
-        </div>
+        <div />
         {rows && (
           <Button size="sm" onClick={() => setEdit({ isNew: true, row: { key: '', name: '', title: '', home_url: '', modules: [], is_active: true, sort_order: (rows.length + 1) * 1 } })}>
             Add system
@@ -155,10 +153,6 @@ export default function WorkerSystems() {
           </table>
         </Card>
       )}
-
-      <p className="text-xs text-slate-500">
-        Who may use Worker CMMS at all: CMMS 2 User Access → Worker CMMS. Which modules each person sees inside: this setting, and for a system marked so, that system’s own user setting. Mantap worker logins (User ID + password) follow MANTAP User Setting only. “Machinery breakdown” has no tile on the start screen: a system links straight to it (…#/app/breakdown).
-      </p>
 
       {edit && (
         <SystemForm

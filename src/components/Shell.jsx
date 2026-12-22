@@ -76,8 +76,8 @@ function pageTitle(path) {
   if (path.startsWith('/diesel/users')) return 'User setting'
   if (path.startsWith('/diesel/settings')) return 'System setting'
   if (path.startsWith('/diesel')) return 'Fuel Manage'
-  if (path.startsWith('/settings/worker')) return 'Worker CMMS · System setting'
-  if (path.startsWith('/worker-cmms')) return 'Worker CMMS'
+  if (path.startsWith('/settings/worker')) return 'CMMS Worker Portal · System setting'
+  if (path.startsWith('/worker-cmms')) return 'CMMS Worker Portal'
   if (path.startsWith('/settings/users')) return 'CMMS 2 user access'
   if (path.startsWith('/settings')) return 'Settings'
   return ''
@@ -132,7 +132,7 @@ function TopBar({ title, gutter }) {
           ) : fuelModule ? (
             <BackButton to="/diesel" label="Back to Fuel Manage" />
           ) : workerModule ? (
-            <BackButton to="/worker-cmms" label="Back to Worker CMMS" />
+            <BackButton to="/worker-cmms" label="Back to CMMS Worker Portal" />
           ) : moduleRoot || homeModule ? (
             <BackButton to="/" label="Back to CMMS main page" />
           ) : (
