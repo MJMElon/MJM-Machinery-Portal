@@ -306,7 +306,6 @@ export default function WorkManage() {
         {/* Tabs: full width, joined to the table below */}
         <div className="grid grid-cols-2 border-b border-slate-200" role="tablist">
           {TABS.map((t) => {
-            const n = filtered(tabRows[t.key]).length
             const active = tab === t.key
             return (
               <button
@@ -319,13 +318,6 @@ export default function WorkManage() {
                 }`}
               >
                 {t.label}
-                <span
-                  className={`min-w-[1.75rem] rounded-full px-2 py-0.5 text-xs tabular-nums ${
-                    active ? 'bg-brand text-white' : 'bg-slate-200 text-slate-600'
-                  }`}
-                >
-                  {n}
-                </span>
                 {active && <span className="absolute inset-x-0 bottom-0 h-[3px] bg-brand" />}
               </button>
             )
@@ -382,7 +374,6 @@ export default function WorkManage() {
                   access={access}
                   busy={busyId === c.id}
                   onNext={(action) => next(c, action)}
-                  onCost={() => setCosting(c)}
                   onWork={() => setWorking(c)}
                   onOpen={setViewing}
                   urgent={isUrgent(c, machineById.get(c.machine_id))}

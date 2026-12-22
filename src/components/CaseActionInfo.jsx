@@ -331,7 +331,7 @@ export function WorkshopInfo({ job, machine, supplier, suppliers, company, ownMe
                 title="Send out"
                 aria-label="Send out"
                 onClick={() => setStep('send')}
-                className="btn-3d inline-flex h-10 w-11 items-center justify-center rounded-lg bg-brand text-white hover:bg-brand-dark"
+                className="btn-3d inline-flex h-10 w-11 items-center justify-center rounded-lg bg-brand text-white hover:bg-brand-dark [&>svg]:-translate-x-px [&>svg]:translate-y-px"
               >
                 <IconSend width={18} height={18} />
               </button>
