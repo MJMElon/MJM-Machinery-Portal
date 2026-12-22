@@ -238,7 +238,7 @@ export default function WorkManage() {
         </p>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-3 xl:max-w-[60%]">
         <Tile label="Urgent" value={urgentCount} alert={urgentCount > 0} sub="Pending cases marked urgent, or a late service request" />
         <Tile
           label={`${downPeriod === 'month' ? 'This month' : 'This year'} cumulative machine downtime`}
@@ -252,7 +252,7 @@ export default function WorkManage() {
                   type="button"
                   aria-pressed={downPeriod === k}
                   onClick={() => setDownPeriod(k)}
-                  className={`h-8 rounded-md px-2.5 transition ${downPeriod === k ? 'bg-white text-brand shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                  className={`h-7 rounded-md px-2.5 transition ${downPeriod === k ? 'bg-white text-brand shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
                 >
                   {label}
                 </button>
@@ -272,7 +272,6 @@ export default function WorkManage() {
           <div className="flex items-center gap-2 border-b border-red-100 bg-red-50 px-4 py-3">
             <span className="rounded-full bg-red-600 px-2.5 py-0.5 text-xs font-bold text-white">{urgentRows.length}</span>
             <p className="font-semibold text-red-800">Urgent case</p>
-            <p className="text-xs text-red-700">Marked urgent by the worker or the office, or a late service request</p>
           </div>
           <CaseTableHeader />
           <div className="divide-y divide-slate-100">
@@ -441,15 +440,13 @@ export default function WorkManage() {
   )
 }
 
+// A count: a clear title, the number in the middle. `sub` is only the hover text.
 function Tile({ label, value, alert, sub, right }) {
   return (
-    <Card className="p-4">
-      <div className="flex items-start justify-between gap-2">
-        <p className="text-sm font-medium text-slate-600">{label}</p>
-        {right}
-      </div>
+    <Card className="flex flex-col items-center px-3 py-2.5 text-center" title={sub}>
+      <p className="text-base font-bold leading-tight text-slate-800">{label}</p>
       <p className={`mt-1 font-display text-2xl font-extrabold tabular-nums ${alert ? 'text-red-600' : 'text-slate-900'}`}>{value}</p>
-      {sub && <p className="mt-0.5 text-xs text-slate-500">{sub}</p>}
+      {right && <div className="mt-1">{right}</div>}
     </Card>
   )
 }

@@ -129,9 +129,9 @@ export function RequestedBy({ c }) {
   const verb = isRequest(c) ? 'Requested by' : 'Recorded by' // work done in house was not requested
   return (
     <InfoIcon tip={`${verb} ${name}`} label={verb} open={open} setOpen={setOpen} tone="text-slate-500 hover:text-brand" icon={<IconUser width={17} height={17} />}>
-      <p className="text-slate-500">{verb}</p>
-      <p className="font-semibold">{name}</p>
-      <p>
+      <p className="font-bold text-slate-900">{verb}</p>
+      <p className="font-medium text-slate-500">{name}</p>
+      <p className="text-slate-500">
         on <span className="tabular-nums">{formatShort(c.opened_at)}</span>
       </p>
     </InfoIcon>
