@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import PageHeader from '../../components/PageHeader.jsx'
 import { Badge, Button, Card, Spinner } from '../../components/ui.jsx'
-import { IconImage, IconPencil, IconTrash, IconWarning, IconX } from '../../components/icons.jsx'
+import { IconImage, IconPencil, IconTrash, IconUsers, IconWarning, IconX } from '../../components/icons.jsx'
 import {
   MACHINE_STATUS,
   MACHINE_TYPES,
@@ -209,6 +208,25 @@ export default function MachinePage({ mode }) {
       setBusy(false)
     }
   }
+  // Status and driver are changed from the title. While viewing they are saved at once; while
+  // editing they wait for Save with the rest.
+  async function quickSave(patch) {
+    setForm((f) => ({ ...f, ...patch }))
+    if (editing) return
+    setBusy(true)
+    setError('')
+    try {
+      await saveMachine(current.id, { id, ...patch })
+      setMachine((m) => ({ ...m, ...patch }))
+    } catch (e) {
+      setError(e.message || 'Could not save.')
+      setForm((f) => ({ ...f, ...Object.fromEntries(Object.keys(patch).map((k) => [k, machine?.[k]])) }))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const changeStatus = (v) => quickSave({ status: v, is_active: v === 'active' })
+  const changeDriver = (uid) => quickSave({ driver_ids: uid ? [uid] : [] })
   function cancel() {
     uploaded.current.forEach(removeMachineFile)
     uploaded.current = []
@@ -241,19 +259,25 @@ export default function MachinePage({ mode }) {
 
   return (
     <form onSubmit={save} className="space-y-4">
-      <PageHeader
-        backTo={mode === 'edit' ? `/cmms/machines/${id}` : '/cmms/machines'}
-        backLabel={mode === 'edit' ? 'Back to profile' : 'Back to listing'}
-        title={
-          <span className="inline-flex flex-wrap items-center gap-3">
-            {title}
-            {ro && <Badge color={MACHINE_STATUS[form.status]?.color || 'slate'}>{MACHINE_STATUS[form.status]?.label || form.status}</Badge>}
+      {error && <p className="rounded-xl bg-red-100 p-3 text-sm text-red-700">{error}</p>}
+
+      <Card className="p-4 sm:p-5">
+        {/* the title inside the box: machine no. · name, its status (click to change), the driver, and the buttons */}
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+            <h2 className="truncate font-display text-2xl font-bold tracking-tight text-slate-900">{title}</h2>
+            <StatusPick value={form.status} disabled={busy || (ro && !access.can('machines', 'edit'))} onChange={changeStatus} />
             {ro && form.hq_vehicle && <Badge color="violet">HQ vehicle</Badge>}
             {ro && form.general_use && <Badge color="blue">General-use car</Badge>}
-          </span>
-        }
-        right={
-          editing ? (
+            <DriverChip
+              value={form.driver_ids[0] || ''}
+              people={people}
+              label={form.driver_ids[0] ? userLabel(person.get(form.driver_ids[0])) : ''}
+              canEdit={!busy && (!ro || access.can('machines', 'edit'))}
+              onChange={changeDriver}
+            />
+          </div>
+          {editing ? (
             <div className="flex gap-2">
               <Button type="button" variant="secondary" onClick={cancel} disabled={busy}>
                 Cancel
@@ -284,22 +308,36 @@ export default function MachinePage({ mode }) {
                 </Button>
               )}
             </div>
-          )
-        }
-      />
-      {error && <p className="rounded-xl bg-red-100 p-3 text-sm text-red-700">{error}</p>}
-
-      <Card className="p-4 sm:p-5">
-        <h3 className="mb-2 font-display text-lg font-bold text-slate-900 underline decoration-slate-300 underline-offset-4">Machine Particular</h3>
-        <div className="grid gap-x-8 gap-y-1 lg:grid-cols-2 xl:grid-cols-3">
-          <div>
-            <Row ro label="Machine no." value={mode === 'new' ? 'Given on save' : machineNo(machine)} />
+          )}
+        </div>
+        <div className="gap-x-8 lg:columns-2 xl:columns-3">
+          <Section title="Machine particular">
             <Row ro={ro} label="Code / name" required value={form.name} onChange={set('name')} placeholder="e.g. VNL1234 or EX-03" />
             <Row ro={ro} label="Car plate no." value={form.reg_no} onChange={set('reg_no')} placeholder="e.g. QM 1275 J (blank if none)" />
             <Row ro={ro} label="Type" value={form.machine_type} onChange={set('machine_type')} list="machine-types" placeholder="Light vehicle, Lorry, Excavator…" />
             <Row ro={ro} label="Brand" value={form.brand} onChange={set('brand')} placeholder="Toyota" />
             <Row ro={ro} label="Model" value={form.model} onChange={set('model')} placeholder="Hilux 2 cabs" />
-            <Row ro={ro} label="Status" type="select" value={form.status} onChange={(e) => setForm((f) => ({ ...f, status: e.target.value, is_active: e.target.value === 'active' }))} options={Object.entries(MACHINE_STATUS).map(([k, v]) => [k, v.label])} show={MACHINE_STATUS[form.status]?.label || form.status} />
+            <Row ro={ro} label="Serial no." value={form.serial_no} onChange={set('serial_no')} />
+            <Row ro={ro} label="Chassis no." value={form.chassis_no} onChange={set('chassis_no')} />
+            <Row ro={ro} label="Engine no." value={form.engine_no} onChange={set('engine_no')} />
+            {/* one choice in place of the two ticks (HQ vehicle / General-use car); kept as the same two fields */}
+            <Row
+              ro={ro}
+              label="Vehicle use type"
+              type="select"
+              value={USE_TYPE(form)}
+              onChange={(e) => setForm((f) => ({ ...f, hq_vehicle: e.target.value.includes('hq'), general_use: e.target.value.includes('general') }))}
+              options={USE_TYPES}
+              show={form.hq_vehicle || form.general_use ? USE_TYPES.find(([k]) => k === USE_TYPE(form))[1] : ''}
+            />
+            {form.general_use && (!machine || 'general_company_ids' in machine) && (
+              <ShareCompanies
+                ro={ro}
+                companies={(companies || []).filter((c) => c.id !== current?.id && c.is_active !== false)}
+                value={form.general_company_ids}
+                onChange={(ids) => setForm((f) => ({ ...f, general_company_ids: ids }))}
+              />
+            )}
             {locations.length > 0 && (
               <Row
                 ro={ro}
@@ -320,65 +358,34 @@ export default function MachinePage({ mode }) {
                 hint="Ticked: the estate reports this machine's status every day in Mantap (Daily update → Machinery breakdown)"
               />
             )}
-            <Row ro={ro} label="Serial no." value={form.serial_no} onChange={set('serial_no')} />
-            <Row ro={ro} label="Chassis no." value={form.chassis_no} onChange={set('chassis_no')} />
-            <Row ro={ro} label="Engine no." value={form.engine_no} onChange={set('engine_no')} />
-          </div>
-          <div>
-            <Row ro={ro} label="Market value" type="number" step="0.01" value={form.market_value} onChange={set('market_value')} show={form.market_value !== '' ? money(form.market_value) : ''} />
+            <FileRow label="Reg card" path={form.reg_card_path} url={urls[form.reg_card_path]} ro={ro} busy={busy} onPick={setDoc('reg_card_path')} onClear={() => setForm((f) => ({ ...f, reg_card_path: '' }))} />
+          </Section>
+          <Section title="Fuel">
+            <Row ro={ro} label="Fuel" type="select" value={form.fuel_type} onChange={set('fuel_type')} options={[['diesel', 'Diesel'], ['petrol', 'Petrol'], ['none', 'None']]} show={{ diesel: 'Diesel', petrol: 'Petrol', none: 'None' }[form.fuel_type]} />
+            <Row ro={ro} label="Tank capacity (L)" type="number" step="1" value={form.tank_capacity_l} onChange={set('tank_capacity_l')} />
             <Row ro={ro} label="Ideal fuel consumption" type="number" step="0.001" value={form.ideal_fuel_consumption} onChange={set('ideal_fuel_consumption')} />
+            <Tick label="KPDN diesel subsidy" checked={form.kpdn_subsidy} onChange={set('kpdn_subsidy')} ro={ro} />
+          </Section>
+          <Section title="Purchase & value">
+            <Row ro={ro} label="ACC code" value={form.acc_code} onChange={set('acc_code')} placeholder="machinery00086" />
+            <Row ro={ro} label="Year made" type="number" step="1" min="1950" max="2100" value={form.year_made} onChange={set('year_made')} />
+            <Row ro={ro} label="Date purchase" type="date" value={form.purchase_date} onChange={set('purchase_date')} show={form.purchase_date ? day(form.purchase_date) : ''} />
+            <Row ro={ro} label="Purchase price" type="number" step="0.01" value={form.purchase_price} onChange={set('purchase_price')} show={form.purchase_price !== '' ? money(form.purchase_price) : ''} />
+            <FileRow label="Director circular resolution" path={form.resolution_path} url={urls[form.resolution_path]} ro={ro} busy={busy} onPick={setDoc('resolution_path')} onClear={() => setForm((f) => ({ ...f, resolution_path: '' }))} />
+            <Row ro={ro} label="Remarks" type="textarea" value={form.notes} onChange={set('notes')} />
+            <Row ro={ro} label="Market value" type="number" step="0.01" value={form.market_value} onChange={set('market_value')} show={form.market_value !== '' ? money(form.market_value) : ''} />
+          </Section>
+          <Section title="Service">
             <Row ro={ro} label="Possible working units" type="number" step="0.01" value={form.possible_working_units} onChange={set('possible_working_units')} />
             <Row ro={ro} label="Service unit" type="select" value={form.service_unit} onChange={set('service_unit')} options={SERVICE_UNITS} show={SERVICE_UNITS.find((o) => o[0] === form.service_unit)?.[1] || form.service_unit} />
             <Row ro={ro} label="Service every" type="number" step="1" min="1" value={form.service_interval} onChange={set('service_interval')} placeholder={`e.g. ${hourly ? '500' : '10000'}`} show={form.service_interval !== '' ? `${Number(form.service_interval).toLocaleString('en-MY')} ${smu}` : ''} hint={`In ${smu} (from the service unit above). Workers can request a service ${hourly ? '50 hr' : '500 km'} before it is due.`} />
             <Row ro={ro} label="Last service at" type="number" step="0.1" min="0" value={form.last_service_smu} onChange={set('last_service_smu')} placeholder={`Meter reading (${smu})`} show={form.last_service_smu !== '' ? `${Number(form.last_service_smu).toLocaleString('en-MY')} ${smu}` : ''} hint="Follows the service records by itself: the newest one. Delete it and this goes back to the one before." />
             <Row ro={ro} label="Last service date" type="date" value={form.last_service_date} onChange={set('last_service_date')} show={form.last_service_date ? day(form.last_service_date) : ''} />
-            <Row ro={ro} label="Fuel" type="select" value={form.fuel_type} onChange={set('fuel_type')} options={[['diesel', 'Diesel'], ['petrol', 'Petrol'], ['none', 'None']]} show={{ diesel: 'Diesel', petrol: 'Petrol', none: 'None' }[form.fuel_type]} />
-            <Row ro={ro} label="Tank capacity (L)" type="number" step="1" value={form.tank_capacity_l} onChange={set('tank_capacity_l')} />
-            {/* one choice in place of the two ticks (HQ vehicle / General-use car); kept as the same two fields */}
-            <Row
-              ro={ro}
-              label="Vehicle use type"
-              type="select"
-              value={USE_TYPE(form)}
-              onChange={(e) => setForm((f) => ({ ...f, hq_vehicle: e.target.value.includes('hq'), general_use: e.target.value.includes('general') }))}
-              options={USE_TYPES}
-              show={form.hq_vehicle || form.general_use ? USE_TYPES.find(([k]) => k === USE_TYPE(form))[1] : ''}
-            />
-            {form.general_use && (!machine || 'general_company_ids' in machine) && (
-              <ShareCompanies
-                ro={ro}
-                companies={(companies || []).filter((c) => c.id !== current?.id && c.is_active !== false)}
-                value={form.general_company_ids}
-                onChange={(ids) => setForm((f) => ({ ...f, general_company_ids: ids }))}
-              />
-            )}
-            <Tick label="KPDN diesel subsidy" checked={form.kpdn_subsidy} onChange={set('kpdn_subsidy')} ro={ro} />
-            <p className="mt-3 border-b border-slate-200 pb-1 text-xs font-bold uppercase tracking-wide text-slate-500">Driver</p>
-            <div className="grid grid-cols-[150px_minmax(0,1fr)] items-start gap-2 border-b border-slate-100 py-1">
-              <span className="pt-1.5 text-sm font-semibold text-slate-700">Driver</span>
-              {ro ? (
-                <p className="py-2 text-sm text-slate-800">{form.driver_ids[0] ? userLabel(person.get(form.driver_ids[0])) : <span className="text-slate-400">—</span>}</p>
-              ) : (
-                <DriverPicker
-                  value={form.driver_ids[0] || ''}
-                  people={people}
-                  onChange={(uid) => setForm((f) => ({ ...f, driver_ids: uid ? [uid] : [] }))}
-                />
-              )}
-            </div>
-          </div>
-          <div>
-            <Row ro={ro} label="ACC code" value={form.acc_code} onChange={set('acc_code')} placeholder="machinery00086" />
-            <Row ro={ro} label="Year made" type="number" step="1" min="1950" max="2100" value={form.year_made} onChange={set('year_made')} />
-            <Row ro={ro} label="Date purchase" type="date" value={form.purchase_date} onChange={set('purchase_date')} show={form.purchase_date ? day(form.purchase_date) : ''} />
-            <Row ro={ro} label="Purchase price" type="number" step="0.01" value={form.purchase_price} onChange={set('purchase_price')} show={form.purchase_price !== '' ? money(form.purchase_price) : ''} />
-            <Row ro={ro} label="Remarks" type="textarea" value={form.notes} onChange={set('notes')} />
-            <Photos photos={form.photos} urls={urls} ro={ro} busy={busy} onAdd={addPhotos} onRemove={(p) => setForm((f) => ({ ...f, photos: f.photos.filter((x) => x !== p) }))} />
+          </Section>
+          <Section title="Renewal">
             <Period label="Insurance" from={form.insurance_from} to={form.insurance_to} ro={ro} onFrom={set('insurance_from')} onTo={set('insurance_to')} refNo={machine?.insurance_no} />
             <Period label="Road tax" from={form.road_tax_from} to={form.road_tax_to} ro={ro} onFrom={set('road_tax_from')} onTo={set('road_tax_to')} refNo={machine?.road_tax_no} />
             <Period label="Puspakom" from={form.puspakom_from} to={form.puspakom_to} ro={ro} onFrom={set('puspakom_from')} onTo={set('puspakom_to')} refNo={machine?.puspakom_no} />
-            <FileRow label="Reg card" path={form.reg_card_path} url={urls[form.reg_card_path]} ro={ro} busy={busy} onPick={setDoc('reg_card_path')} onClear={() => setForm((f) => ({ ...f, reg_card_path: '' }))} />
-            <FileRow label="Director circular resolution" path={form.resolution_path} url={urls[form.resolution_path]} ro={ro} busy={busy} onPick={setDoc('resolution_path')} onClear={() => setForm((f) => ({ ...f, resolution_path: '' }))} />
             {ro && id && (
               <p className="pt-2 text-xs text-slate-500">
                 Renewals are recorded under{' '}
@@ -388,7 +395,10 @@ export default function MachinePage({ mode }) {
                 ; the newest one shows here.
               </p>
             )}
-          </div>
+          </Section>
+          <Section title="Photos">
+            <Photos photos={form.photos} urls={urls} ro={ro} busy={busy} onAdd={addPhotos} onRemove={(p) => setForm((f) => ({ ...f, photos: f.photos.filter((x) => x !== p) }))} />
+          </Section>
         </div>
         <datalist id="machine-types">
           {MACHINE_TYPES.map((t) => (
@@ -414,6 +424,65 @@ export default function MachinePage({ mode }) {
 const box = 'h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30'
 
 // Label on the left, value / input on the right (the old CMMS layout).
+// A titled group of rows inside the machine box.
+function Section({ title, children }) {
+  return (
+    <section className="mb-5 break-inside-avoid">
+      <h3 className="mb-1 rounded-md bg-slate-100 px-2 py-1 text-xs font-bold uppercase tracking-wide text-slate-600">{title}</h3>
+      {children}
+    </section>
+  )
+}
+
+// The status beside the title: looks like the badge; click it to choose another.
+function StatusPick({ value, onChange, disabled }) {
+  const tone = { green: 'bg-emerald-100 text-emerald-700', slate: 'bg-slate-200 text-slate-700', amber: 'bg-amber-100 text-amber-700' }[MACHINE_STATUS[value]?.color] || 'bg-slate-200 text-slate-700'
+  return (
+    <select value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} title={disabled ? 'Status' : 'Click to change the status'} className={`h-7 !w-[8.5rem] shrink-0 cursor-pointer rounded-full border-0 py-0 pl-3 pr-7 text-xs font-bold focus:ring-2 focus:ring-brand/30 disabled:cursor-default disabled:opacity-100 ${tone}`}>
+      {Object.entries(MACHINE_STATUS).map(([k, v]) => (
+        <option key={k} value={k}>
+          {v.label}
+        </option>
+      ))}
+    </select>
+  )
+}
+
+// The driver beside the title: the name (× to remove), or a "+ person" button that opens the search.
+function DriverChip({ value, label, people, canEdit, onChange }) {
+  const [open, setOpen] = useState(false)
+  if (value && !open)
+    return (
+      <span className="inline-flex h-7 items-center gap-1 rounded-full bg-brand-light pl-2.5 pr-1 text-xs font-semibold text-brand-dark" title="Driver">
+        <IconUsers width={13} height={13} />
+        {label || 'Driver'}
+        {canEdit && (
+          <button type="button" onClick={() => onChange('')} className="flex h-5 w-5 items-center justify-center rounded-full hover:bg-white/70 hover:text-red-600" aria-label="Remove driver">
+            <IconX width={12} height={12} />
+          </button>
+        )}
+      </span>
+    )
+  if (!canEdit) return null
+  return open ? (
+    <div className="w-64" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setTimeout(() => setOpen(false), 200)}>
+      <DriverPicker
+        value=""
+        people={people}
+        autoFocus
+        onChange={(uid) => {
+          setOpen(false)
+          if (uid) onChange(uid)
+        }}
+      />
+    </div>
+  ) : (
+    <button type="button" onClick={() => setOpen(true)} className="inline-flex h-7 items-center gap-1 rounded-full border border-dashed border-slate-300 px-2.5 text-xs font-semibold text-slate-500 hover:border-brand hover:text-brand" title="Add the driver" aria-label="Add driver">
+      <IconUsers width={14} height={14} />+
+    </button>
+  )
+}
+
 const USE_TYPES = [
   ['', '— Normal —'],
   ['hq', 'HQ vehicle'],
@@ -635,7 +704,7 @@ function Photos({ photos, urls, ro, busy, onAdd, onRemove }) {
 }
 
 // Searchable driver list: type part of a name or e-mail, pick from the matches.
-function DriverPicker({ value, people, onChange }) {
+function DriverPicker({ value, people, onChange, autoFocus }) {
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
   const chosen = people.find((p) => p.user_id === value)
@@ -660,6 +729,7 @@ function DriverPicker({ value, people, onChange }) {
           onFocus={() => setOpen(true)}
           onBlur={() => setTimeout(() => setOpen(false), 150)}
           placeholder="Type a name to search…"
+          autoFocus={autoFocus}
           className={box}
         />
       )}
