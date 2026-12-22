@@ -268,7 +268,7 @@ export default function ClaimForm() {
   return (
     <div className="pb-6">
       <div className="print:hidden">
-        <PageHeader title="Claim form" subtitle={`${operator.name} · ${monthLabel(monthKey)}`} onBack={() => navigate('/machtrek/payroll')} />
+        <PageHeader title="Claim form" onBack={() => navigate('/machtrek/payroll')} />
       </div>
 
       {locked && (

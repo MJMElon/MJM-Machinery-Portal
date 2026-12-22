@@ -328,7 +328,7 @@ export default function AddTask() {
 
   return (
     <form onSubmit={save} className="pb-4">
-      <PageHeader title="Add work" subtitle="Manual entry" onBack={backToRecords} />
+      <PageHeader title="Add work" onBack={backToRecords} />
 
       <Card className="space-y-4 p-4">
         <Field label="Operator" required>

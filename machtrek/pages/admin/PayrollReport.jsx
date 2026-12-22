@@ -193,7 +193,7 @@ export default function PayrollReport() {
       </Card>
 
       {report.companies.length === 0 ? (
-        <EmptyState title="No payroll this month" subtitle="Payroll totals appear once operators finish tasks, or have a salary/allowance set." />
+        <EmptyState title="No payroll this month" />
       ) : (
         report.companies.map((company) => (
           <Card key={company.companyName} className="overflow-hidden">

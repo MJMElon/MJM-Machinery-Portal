@@ -127,11 +127,10 @@ export function Spinner({ className = '' }) {
   )
 }
 
-export function EmptyState({ title, subtitle, action }) {
+export function EmptyState({ title, action }) {
   return (
     <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
       <p className="text-base font-medium text-slate-700">{title}</p>
-      {subtitle && <p className="mt-1 max-w-xs text-sm text-slate-500">{subtitle}</p>}
       {action && <div className="mt-4">{action}</div>}
     </div>
   )

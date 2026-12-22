@@ -93,7 +93,7 @@ export default function MachTrekLayout({ section = 'machtrek' }) {
               ))}
             </nav>
           ) : (
-            <p className="text-sm text-slate-500">The rates MachTrek pays by. Set per machine.</p>
+            <span />
           )}
           <SyncChip />
         </div>

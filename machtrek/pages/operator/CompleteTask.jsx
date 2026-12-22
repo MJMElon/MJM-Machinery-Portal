@@ -367,7 +367,6 @@ export default function CompleteTask() {
     <form onSubmit={submit} className="pb-4">
       <PageHeader
         title="Siapkan kerja"
-        subtitle={`Mula ${dateTimeOf(task.startTime, 'ms-MY')}`}
         onBack={goBack}
         language="ms"
       />

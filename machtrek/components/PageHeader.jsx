@@ -1,7 +1,8 @@
 import { useNavigate } from 'react-router-dom'
 import { IconBack } from './icons.jsx'
 
-export default function PageHeader({ title, subtitle, onBack, right, language = 'en' }) {
+// Titles only: no subtitle line anywhere in MachTrek (a `subtitle` passed in is not shown).
+export default function PageHeader({ title, onBack, right, language = 'en' }) {
   const navigate = useNavigate()
   return (
     <div className="mb-3 flex items-center gap-2">
@@ -14,7 +15,6 @@ export default function PageHeader({ title, subtitle, onBack, right, language = 
       </button>
       <div className="min-w-0 flex-1">
         <h1 className="truncate text-lg font-bold text-slate-800">{title}</h1>
-        {subtitle && <p className="truncate text-xs text-slate-500">{subtitle}</p>}
       </div>
       {right}
     </div>

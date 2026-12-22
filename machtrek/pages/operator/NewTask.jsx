@@ -58,7 +58,6 @@ export default function NewTask() {
     <form onSubmit={submit} className="pb-4">
       <PageHeader
         title="Mula kerja"
-        subtitle="Ambil gambar meter."
         onBack={() => navigate('/machtrek/open')}
         language="ms"
       />

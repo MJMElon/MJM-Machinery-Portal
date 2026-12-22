@@ -56,7 +56,6 @@ export default function MonthSummary({
     summary.days.length === 0 ? (
       <EmptyState
         title={ms ? 'Tiada kerja siap bulan ini' : 'No completed work this month'}
-        subtitle={ms ? 'Rekod siap akan dipaparkan di sini.' : 'Finished records will appear here, grouped by day.'}
       />
     ) : (
       summary.days.map((day) => (

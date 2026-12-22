@@ -203,7 +203,7 @@ export default function AdminRecords() {
           />
         </>
       ) : (
-        <EmptyState title="No operator selected" subtitle="Add operators in Settings to see their records." />
+        <EmptyState title="No operator selected" />
       )}
 
       {/* Whole-month GPS paths for the selected operator — view + export only. */}

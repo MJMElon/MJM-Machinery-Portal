@@ -64,7 +64,6 @@ export default function Worklog() {
       <div className="print:hidden">
         <PageHeader
           title="Daily worklog"
-          subtitle={`${operator.name} · ${monthLabel(monthKey)}`}
           onBack={() => navigate(`/machtrek/records?operator=${operatorId}&month=${monthKey}`)}
         />
       </div>

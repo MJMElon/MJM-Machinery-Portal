@@ -211,13 +211,12 @@ export default function AllClaims() {
       <div className="print:hidden">
         <PageHeader
           title="All claim forms"
-          subtitle={`${company.name} · ${monthLabel(monthKey)} · ${claims.length} operator${claims.length === 1 ? '' : 's'}`}
           onBack={() => navigate('/machtrek/payroll')}
         />
       </div>
 
       {claims.length === 0 ? (
-        <EmptyState title="No claims this month" subtitle="No operator has completed work or a salary/allowance for this company in this month." />
+        <EmptyState title="No claims this month" />
       ) : (
         <>
           <div className="space-y-6 print:space-y-0">

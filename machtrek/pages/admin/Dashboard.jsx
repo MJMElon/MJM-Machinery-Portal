@@ -76,7 +76,7 @@ export default function Dashboard() {
           <Spinner className="h-7 w-7" />
         </div>
       ) : !companiesWithData.length ? (
-        <EmptyState title="No work recorded this year" subtitle="Charts appear once operators have completed tasks." />
+        <EmptyState title="No work recorded this year" />
       ) : (
         <>
           {/* Company tabs — only when there's more than one company with data */}

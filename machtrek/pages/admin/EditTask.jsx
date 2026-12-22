@@ -352,13 +352,6 @@ export default function EditTask() {
     <form onSubmit={save} className="pb-4">
       <PageHeader
         title="Edit record"
-        subtitle={
-          task.createdBy === 'admin'
-            ? 'Added by HQ admin'
-            : task.createdBy === 'siteadmin'
-              ? 'Added by site admin'
-              : 'From operator'
-        }
         onBack={() => backToRecords(task.operatorId, task.monthKey)}
         right={<Badge color={task.status === 'completed' ? 'green' : 'amber'}>{task.status === 'completed' ? 'Completed' : 'Open'}</Badge>}
       />

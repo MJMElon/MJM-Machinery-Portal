@@ -25,7 +25,6 @@ export default function OpenTasks() {
       {tasks && tasks.length === 0 && (
         <EmptyState
           title="Tiada kerja aktif"
-          subtitle="Tekan Mula kerja."
         />
       )}
 

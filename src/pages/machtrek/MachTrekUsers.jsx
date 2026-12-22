@@ -45,18 +45,14 @@ export default function MachTrekUsers() {
 
   return (
     <div className="space-y-4 pb-6">
-      <div>
-        <h1 className="text-lg font-bold text-slate-800">User setting</h1>
-        <p className="text-sm text-slate-500">
-          {current?.name} · the people given MachTrek, and the machines each one drives. An operator only sees their own machines.
-        </p>
-      </div>
+      <h1 className="text-lg font-bold text-slate-800">User setting</h1>
       {state.error && <Card className="border-red-200 bg-red-50 p-4 text-sm text-red-700">{state.error}</Card>}
       <Card className="overflow-hidden">
         <table className="w-full text-left text-sm">
           <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
             <tr>
               <th className="px-4 py-2.5">Person</th>
+              <th className="px-4 py-2.5">User ID</th>
               <th className="px-4 py-2.5">MachTrek</th>
               <th className="px-4 py-2.5">Machines</th>
               <th className="px-4 py-2.5" />
@@ -68,10 +64,8 @@ export default function MachTrekUsers() {
               const mine = (u.machine_ids || []).map((id) => byId.get(id)).filter(Boolean)
               return (
                 <tr key={u.user_id}>
-                  <td className="px-4 py-3">
-                    <p className="font-semibold text-slate-800">{u.full_name}</p>
-                    {u.login && u.login !== u.full_name && <p className="text-xs text-slate-500">{u.login}</p>}
-                  </td>
+                  <td className="px-4 py-3 font-semibold text-slate-800">{u.full_name}</td>
+                  <td className="px-4 py-3 text-slate-600">{u.login !== u.full_name ? u.login : ''}</td>
                   <td className="px-4 py-3">
                     {role ? <Badge color={role[1]}>{role[0]}</Badge> : <span className="text-xs text-slate-500">Not given yet</span>}
                   </td>
@@ -98,7 +92,7 @@ export default function MachTrekUsers() {
             })}
             {!state.users.length && !state.error && (
               <tr>
-                <td colSpan={4} className="px-4 py-8 text-center text-sm text-slate-500">
+                <td colSpan={5} className="px-4 py-8 text-center text-sm text-slate-500">
                   Nobody yet. Give a person MachTrek in MANTAP User Setting; they appear here after they open Mantap once.
                 </td>
               </tr>
@@ -106,10 +100,6 @@ export default function MachTrekUsers() {
           </tbody>
         </table>
       </Card>
-      <p className="text-xs text-slate-500">
-        Who gets MachTrek, and as operator or site admin, is set in MANTAP User Setting. A person appears here after they have opened Mantap once
-        since then. People marked “Not given yet” are drivers set in Machinery Profile.
-      </p>
       <MachinePicker
         key={editing?.user_id || 'closed'}
         user={editing}
@@ -168,10 +158,8 @@ function MachinePicker({ user, company, machines, users, onClose, onSaved }) {
             return (
               <label key={m.id} className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-2 hover:bg-slate-50">
                 <input type="checkbox" className="h-5 w-5" checked={picked.has(m.id)} onChange={() => toggle(m.id)} />
-                <span className="min-w-0">
-                  <span className="block truncate text-sm font-semibold text-slate-800">{machineLabel(m)}</span>
-                  {others.length > 0 && <span className="block truncate text-xs text-slate-500">Also driven by {others.join(', ')}</span>}
-                </span>
+                <span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-800">{machineLabel(m)}</span>
+                {others.length > 0 && <span className="shrink-0 truncate text-xs text-slate-500" title="Also driven by">{others.join(', ')}</span>}
               </label>
             )
           })}

@@ -70,17 +70,17 @@ export function PieceRates() {
 // Reusable row
 // ---------------------------------------------------------------------------
 
-function ListRow({ onClick, title, subtitle, dim }) {
+function ListRow({ onClick, title, value, dim }) {
   return (
     <button
       onClick={onClick}
-      className="flex w-full items-center justify-between rounded-lg border border-slate-200 px-3 py-2.5 text-left active:bg-slate-50"
+      className="flex w-full items-center justify-between gap-3 rounded-lg border border-slate-200 px-3 py-2.5 text-left active:bg-slate-50"
     >
-      <div className="min-w-0">
-        <p className={`truncate font-medium ${dim ? 'text-slate-500' : 'text-slate-800'}`}>{title}</p>
-        {subtitle && <p className="truncate text-xs text-slate-500">{subtitle}</p>}
-      </div>
-      <IconChevron width={16} height={16} className="shrink-0 text-slate-300" />
+      <p className={`min-w-0 truncate font-medium ${dim ? 'text-slate-500' : 'text-slate-800'}`}>{title}</p>
+      <span className="flex shrink-0 items-center gap-2">
+        {value && <span className="text-sm text-slate-600">{value}</span>}
+        <IconChevron width={16} height={16} className="text-slate-300" />
+      </span>
     </button>
   )
 }
@@ -120,7 +120,6 @@ function SettingsHome({ mode, onOpenCompany }) {
           <ListRow
             key={c.id}
             title={c.name}
-            subtitle={rates ? 'Piece & hourly rates of its machines' : 'Operators, machines, areas & site boundary'}
             dim={!c.active}
             onClick={() => onOpenCompany(c.id)}
           />
@@ -167,15 +166,12 @@ function CompanyDetail({ mode, companyId, onBack, onOpenMachine }) {
     <div className="space-y-4 pb-6">
       <PageHeader
         title={company.name}
-        subtitle={rates ? 'Piece Rate · pick a machine' : 'Company settings'}
         onBack={onBack}
       />
 
       {!rates && (
       <SectionCard title="Operators" count={operators.length}>
-        <p className="text-xs text-slate-500">
-          The driver set on a machine in CMMS 2 → Machinery Profile. Tap one to set the pay defaults of the claim form.
-        </p>
+
         {operators.map((o) => {
           const n = o.machineIds?.length || 0
           return (
@@ -183,7 +179,7 @@ function CompanyDetail({ mode, companyId, onBack, onOpenMachine }) {
               key={o.id}
               title={o.name}
               dim={!o.active}
-              subtitle={`${n} machine${n === 1 ? '' : 's'}${o.active ? '' : ' · inactive'}`}
+              value={`${n} machine${n === 1 ? '' : 's'}${o.active ? '' : ' · inactive'}`}
               onClick={() => setOperatorEditing(o)}
             />
           )
@@ -198,11 +194,7 @@ function CompanyDetail({ mode, companyId, onBack, onOpenMachine }) {
             key={m.id}
             title={m.name}
             dim={!m.active}
-            subtitle={
-              rates
-                ? `Tap to set piece & hourly rates${m.active ? '' : ' · inactive'}`
-                : `${m.showOnDashboard !== false ? 'On the dashboard' : 'Hidden from the dashboard'}${m.active ? '' : ' · inactive'}`
-            }
+            value={[!rates && m.showOnDashboard === false ? 'Hidden from dashboard' : '', m.active ? '' : 'Inactive'].filter(Boolean).join(' · ')}
             onClick={() => (rates ? onOpenMachine(m.id) : setMachineEditing(m))}
           />
         ))}
@@ -354,7 +346,6 @@ function MachineDetail({ companyId, machineId, onBack }) {
     <div className="space-y-4 pb-6">
       <PageHeader
         title={machine.name}
-        subtitle="Machine · piece & hourly rates"
         onBack={onBack}
       />
 
@@ -369,7 +360,7 @@ function MachineDetail({ companyId, machineId, onBack }) {
             key={r.id}
             title={r.name}
             dim={!r.active}
-            subtitle={`${formatRate(r.price, CURRENCY)} / ${r.unit}${r.active ? '' : ' · hidden'}`}
+            value={`${formatRate(r.price, CURRENCY)} / ${r.unit}${r.active ? '' : ' · hidden'}`}
             onClick={() => setRateEditing(r)}
           />
         ))}
@@ -379,11 +370,7 @@ function MachineDetail({ companyId, machineId, onBack }) {
       <SectionCard title="Hourly rate">
         <ListRow
           title={HOURLY_RATE_NAME}
-          subtitle={
-            Number(machine.hourlyRate) > 0
-              ? `${formatRate(machine.hourlyRate, CURRENCY)} / ${HOURLY_RATE_UNIT}`
-              : 'Not set — tap to key in RM/jam'
-          }
+          value={Number(machine.hourlyRate) > 0 ? `${formatRate(machine.hourlyRate, CURRENCY)} / ${HOURLY_RATE_UNIT}` : 'Not set'}
           onClick={() => setEditHourly(true)}
         />
       </SectionCard>
@@ -451,7 +438,6 @@ function MachineEditor({ editing, onClose }) {
           <input type="checkbox" checked={showOnDashboard} onChange={(e) => setShowOnDashboard(e.target.checked)} />
           Show on dashboard
         </label>
-        <p className="text-xs text-slate-500">Name, driver and status are set in CMMS 2 → Machinery Profile.</p>
         <Button full onClick={save}>
           Save
         </Button>
@@ -654,7 +640,6 @@ function AboutSection() {
       <p className="text-sm text-slate-500">
         Last successful sync: {lastSyncAt ? new Date(lastSyncAt).toLocaleString() : 'never'}
       </p>
-      <p className="mt-1 text-xs text-slate-500">Records are saved on the device first and sync automatically when online.</p>
     </Card>
   )
 }
