@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { ModuleTile, TileGrid } from '../components/ModuleTile.jsx'
-import { DieselIcon, MachineRecordIcon, MachineryIcon, MachTrekIcon, PieceRateIcon, UserAccessIcon, WorkerIcon } from '../components/AppIcons.jsx'
+import { DieselIcon, MachineRecordIcon, MachineryIcon, MachTrekIcon, PieceRateIcon, SupplierIcon, UserAccessIcon, WorkerIcon } from '../components/AppIcons.jsx'
 import { StatusDashboard } from '../components/machinery/StatusDashboard.jsx'
 import { Card, Spinner } from '../components/ui.jsx'
 import { useAuth } from '../auth/AuthContext.jsx'
@@ -20,7 +20,8 @@ export default function PortalHome() {
   // User Access itself: super admins, and module admins (for their module).
   const show = portalModules(current, perms, isSuperAdmin)
   const userAccess = Boolean(show.userAccess)
-  const operation = show.cmms || show.fuel || show.worker || show.machtrek
+  const suppliers = Boolean(current?.cmms_enabled && perms.can('suppliers', 'view'))
+  const operation = show.cmms || show.fuel || show.worker || show.machtrek || suppliers
   // Machinery Record (meter readings, dipping): in HQ Admin
   const records = Boolean(current?.cmms_enabled && perms.can('records', 'view'))
   const hq = userAccess || records || show.pieceRate
@@ -73,6 +74,7 @@ export default function PortalHome() {
             <TileGrid orderKey="home-operation">
               {show.cmms && <ModuleTile key="cmms" to="/cmms" label={'Machinery\nManage'} Icon={MachineryIcon} />}
               {show.fuel && <ModuleTile key="diesel" to="/diesel" label={'Fuel\nManage'} Icon={DieselIcon} />}
+              {suppliers && <ModuleTile key="suppliers" to="/suppliers" label={'Supplier /\nWorkshop List'} Icon={SupplierIcon} />}
               {/* Inside: the phone screens, and the System setting */}
               {show.worker && <ModuleTile key="worker" to="/worker-cmms" label={'CMMS 2\nWorker Portal'} Icon={WorkerIcon} />}
               {/* The office side of MachTrek: records, payroll, claim forms, dashboard */}

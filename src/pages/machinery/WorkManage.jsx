@@ -1,18 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import PageHeader from '../../components/PageHeader.jsx'
 import { Button, Card, Field, Modal, Spinner, TextArea, TextInput } from '../../components/ui.jsx'
-import { IconConsolidate, IconDownload, IconRefresh } from '../../components/icons.jsx'
 import { CaseTableHeader, CaseTableRow, TypeFilter } from '../../components/CaseTable.jsx'
 import { UNASSIGNED, useCases } from '../../lib/useCases.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { CaseEditModal } from '../../components/CaseEditModal.jsx'
-import { CASE_TYPES, caseNo, caseStage, caseSummary, caseType, fromApp, isRequest, isUrgent, jobMessage, maintenanceKind } from '../../lib/cases.js'
+import { caseNo, caseSummary, caseType, isRequest, isUrgent, jobMessage } from '../../lib/cases.js'
 import { approveCase, assignCase, closeCase, daysText, hoursText, jobEnd, jobStart, deleteCase, listMachines, listSuppliers, markCaseSent, sendToSupplier, setCaseCost, setCasePinned, solveCase, useCmmsAccess } from '../../lib/cmms.js'
 import CaseDetail from './CaseDetail.jsx'
+import { useCmmsScope } from './CmmsLayout.jsx'
+import WorkConsolidated from './WorkConsolidated.jsx'
 import { CaseWorkflowModal } from '../../components/CaseWorkflowModal.jsx'
-import { downloadCsv } from '../../lib/format.js'
 
 const TABS = [
   { key: 'all', label: 'All' },
@@ -24,7 +23,14 @@ const FILTER = 'h-9 rounded-full border border-slate-300 bg-white px-3 text-sm t
 // ones sent out to a workshop, then solved cases. Solved: work done (in house
 // records go straight here, and a request moves here once the worker records
 // the work done). Filters: the Type title (tick the types) and the machine.
+// All companies (side tab): the pending cases of every company instead.
 export default function WorkManage() {
+  const { scope } = useCmmsScope()
+  return scope === 'all' ? <WorkConsolidated /> : <CompanyWork />
+}
+
+function CompanyWork() {
+  const { setScope } = useCmmsScope()
   const { isSuperAdmin } = useAuth()
   const { current } = useCompany()
   const [tab, setTab] = useState('all')
@@ -144,73 +150,21 @@ export default function WorkManage() {
   // ---- the three figures on top
   const urgentRows = filtered(pendingRows.filter((c) => isUrgent(c, machineById.get(c.machine_id))))
   const urgentCount = pendingRows.filter((c) => isUrgent(c, machineById.get(c.machine_id))).length
-  const [downPeriod, setDownPeriod] = useState('month') // 'month' | 'year'
+  // Month / Year covers the three boxes. Urgent is what is urgent now, so it reads the same in both.
+  const [period, setPeriod] = useState('month') // 'month' | 'year'
   const now = new Date()
-  const downHours = downtimeHours([...pendingRows, ...solvedAll], new Date(now.getFullYear(), downPeriod === 'month' ? now.getMonth() : 0, 1), now)
-  // Request → case closed, for requests that are solved (in house records are solved at once: not counted).
+  const periodStart = new Date(now.getFullYear(), period === 'month' ? now.getMonth() : 0, 1)
+  const downHours = downtimeHours([...pendingRows, ...solvedAll], periodStart, now)
+  // Request → case closed, for requests solved in the period (in house records are solved at once: not counted).
   const solveDays = solvedRows
     .map((c) => [c._request || c, c])
     .filter(([head, c]) => isRequest(head) && head.opened_at && (head.solved_at || c.solved_at))
+    .filter(([head, c]) => new Date(head.solved_at || c.solved_at) >= periodStart)
     .map(([head, c]) => Math.max(0, (new Date(head.solved_at || c.solved_at) - new Date(head.opened_at)) / 86400000))
   const avgSolve = solveDays.length ? solveDays.reduce((a, b) => a + b, 0) / solveDays.length : null
 
-  function exportCsv() {
-    const all = allRows
-    const d = (v) => (v ? String(v).slice(0, 10) : '')
-    downloadCsv(
-      `maintenance-cases-${current?.code || 'company'}-${new Date().toISOString().slice(0, 10)}.csv`,
-      [
-        { header: 'Case no', value: (c) => (c._request || c).case_no },
-        { header: 'Type', value: (c) => CASE_TYPES[caseType(c)].label },
-        { header: 'Maintenance', value: (c) => (maintenanceKind(c) === 'preventive' ? 'Preventive' : 'Corrective') },
-        { header: 'Urgent', value: (c) => (isUrgent(c, machineById.get(c.machine_id)) ? 'Yes' : '') },
-        { header: 'Status', value: (c) => (c.status === 'solved' ? 'Solved' : caseStage(c, machineById.get(c.machine_id)).label) },
-        { header: 'Machine', value: (c) => c.machine_name || '' },
-        { header: 'Category / part', value: (c) => c.category || '' },
-        { header: 'Problem / job', value: (c) => c.problem || '' },
-        { header: 'Action done', value: (c) => c.action_done || '' },
-        { header: 'Parts used', value: (c) => (c.parts || []).filter((p) => p?.name).map((p) => `${p.name} x${p.qty || 1}`).join('; ') },
-        { header: 'SMU', value: (c) => c.smu ?? '' },
-        { header: 'Service due at', value: (c) => c.service_due ?? '' },
-        { header: 'Machine stopped', value: (c) => (c.machine_stopped ? 'Yes' : c.machine_stopped === false ? 'No' : '') },
-        { header: 'Stopped from', value: (c) => d(c.stopped_from) },
-        { header: 'Fixed on', value: (c) => d(c.fixed_on) },
-        { header: 'Sent by', value: (c) => c.sender_name || c.wa_from || '' },
-        { header: 'Source', value: (c) => (fromApp(c) ? 'App' : 'WhatsApp') },
-        { header: 'Opened', value: (c) => d(c.opened_at) },
-        { header: 'Supplier', value: (c) => supplierOf(c)?.name || (['repair_done', 'service_done'].includes(caseType(c)) && !c._request ? 'Own mechanic' : '') },
-        { header: 'Sent out', value: (c) => d(c.sent_at || c._request?.sent_at) },
-        { header: 'Solved', value: (c) => d(c.solved_at) },
-        { header: 'Cost (RM)', value: (c) => c.cost ?? '' }
-      ],
-      all
-    )
-  }
-
-
   return (
     <div className="space-y-4">
-      <PageHeader
-        right={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="secondary" onClick={() => reload()} aria-label="Refresh" className="w-12 px-0">
-              <IconRefresh width={18} height={18} />
-            </Button>
-            <Button variant="secondary" onClick={exportCsv} disabled={loading || !key} title="All cases of this company as a CSV file">
-              <IconDownload width={18} height={18} /> Export for OPISPRO
-            </Button>
-            <Link
-              to="/cmms/work/all"
-              title="All companies (consolidated view)"
-              className="inline-flex h-12 items-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-dark"
-            >
-              <IconConsolidate width={20} height={20} />
-              <span className="hidden sm:inline">All companies</span>
-            </Link>
-          </div>
-        }
-      />
-
       {(error || actionError) && <p className="rounded-xl bg-red-100 p-3 text-sm text-red-700">{error || actionError}</p>}
 
       {current && !current.cmms_enabled && (
@@ -222,9 +176,9 @@ export default function WorkManage() {
       {unassigned > 0 && !loading && (
         <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
           {unassigned} pending case{unassigned > 1 ? 's' : ''} came from WhatsApp numbers not linked to any company.{' '}
-          <Link to="/cmms/work/all" className="font-medium underline">
+          <button type="button" onClick={() => setScope('all')} className="font-medium underline">
             View them
-          </Link>
+          </button>
           {isSuperAdmin && (
             <>
               {' '}
@@ -238,33 +192,35 @@ export default function WorkManage() {
         </p>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-3 xl:max-w-[60%]">
-        <Tile label="Urgent" value={urgentCount} sub="Pending cases marked urgent, or a late service request" />
-        <Tile
-          label="Cumulative machine downtime"
-          value={downHours < 24 ? hoursText(downHours) : daysText(downHours)}
-          sub="Breakdowns: from the day a machine stopped until it ran again"
-          top={
-            <span className="flex rounded-lg bg-slate-200 p-0.5 text-xs font-bold" role="group" aria-label="Downtime period">
-              {[['month', 'Month'], ['year', 'Year']].map(([k, label]) => (
-                <button
-                  key={k}
-                  type="button"
-                  aria-pressed={downPeriod === k}
-                  onClick={() => setDownPeriod(k)}
-                  className={`h-7 rounded-md px-3 transition ${downPeriod === k ? 'bg-slate-900 text-white shadow' : 'text-slate-600 hover:text-slate-900'}`}
-                >
-                  {label}
-                </button>
-              ))}
-            </span>
-          }
-        />
-        <Tile
-          label="Average case solve time"
-          value={avgSolve == null ? '—' : `${avgSolve.toLocaleString('en-MY', { maximumFractionDigits: 1 })} day${avgSolve === 1 ? '' : 's'}`}
-          sub={solveDays.length ? `From request to case closed · ${solveDays.length} solved request${solveDays.length === 1 ? '' : 's'}` : 'From request to case closed · no solved request yet'}
-        />
+      <div className="space-y-2 xl:max-w-[60%]">
+        <div className="flex justify-center">
+          <span className="flex rounded-lg bg-slate-200 p-0.5 text-xs font-bold" role="group" aria-label="Period of the figures">
+            {[['month', 'Month'], ['year', 'Year']].map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                aria-pressed={period === k}
+                onClick={() => setPeriod(k)}
+                className={`h-8 rounded-md px-5 transition ${period === k ? 'bg-slate-900 text-white shadow' : 'text-slate-600 hover:text-slate-900'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </span>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Tile label="Urgent" value={urgentCount} sub="Urgent now: pending cases marked urgent, or a late service request" />
+          <Tile
+            label="Cumulative machine downtime"
+            value={downHours < 24 ? hoursText(downHours) : daysText(downHours)}
+            sub={`Breakdowns this ${period}: from the day a machine stopped until it ran again`}
+          />
+          <Tile
+            label="Average case solve time"
+            value={avgSolve == null ? '—' : `${avgSolve.toLocaleString('en-MY', { maximumFractionDigits: 1 })} day${avgSolve === 1 ? '' : 's'}`}
+            sub={`From request to case closed · ${solveDays.length} request${solveDays.length === 1 ? '' : 's'} solved this ${period}`}
+          />
+        </div>
       </div>
 
       {urgentRows.length > 0 && (
@@ -432,10 +388,9 @@ export default function WorkManage() {
 
 // A count: a clear title and the number, in the middle of the box. `top`: a switch above the
 // title. `sub` is only the hover text. (The numbers turn red by limits set in Master Setting: later.)
-function Tile({ label, value, sub, top }) {
+function Tile({ label, value, sub }) {
   return (
     <Card className="flex flex-col items-center justify-center px-3 py-3 text-center" title={sub}>
-      {top && <div className="mb-1.5">{top}</div>}
       <p className="text-base font-bold leading-tight text-slate-800">{label}</p>
       <p className="mt-1 font-display text-3xl font-extrabold tabular-nums text-blue-600">{value}</p>
     </Card>
