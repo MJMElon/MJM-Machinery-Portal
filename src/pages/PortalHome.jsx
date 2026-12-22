@@ -69,10 +69,10 @@ export default function PortalHome() {
         {operation && (
           <Group key="operation" title="Operation">
             <TileGrid orderKey="home-operation">
-              {show.cmms && <ModuleTile key="cmms" to="/cmms" label="Machinery Manage" Icon={MachineryIcon} />}
-              {show.fuel && <ModuleTile key="diesel" to="/diesel" label="Fuel Manage" Icon={DieselIcon} />}
+              {show.cmms && <ModuleTile key="cmms" to="/cmms" label={'Machinery\nManage'} Icon={MachineryIcon} />}
+              {show.fuel && <ModuleTile key="diesel" to="/diesel" label={'Fuel\nManage'} Icon={DieselIcon} />}
               {/* Inside: the phone screens, and the System setting */}
-              {show.worker && <ModuleTile key="worker" to="/worker-cmms" label="CMMS Worker Portal" Icon={WorkerIcon} />}
+              {show.worker && <ModuleTile key="worker" to="/worker-cmms" label={'CMMS 2\nWorker Portal'} Icon={WorkerIcon} />}
               {/* The office side of MachTrek: records, payroll, claim forms, dashboard */}
               {show.machtrek && <ModuleTile key="machtrek" to="/machtrek" label="MachTrek" Icon={MachTrekIcon} />}
             </TileGrid>
