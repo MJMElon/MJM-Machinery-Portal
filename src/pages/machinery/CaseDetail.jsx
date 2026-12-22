@@ -180,14 +180,20 @@ export default function CaseDetail({ caseId, onClose, onOpenCase, onChanged }) {
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="space-y-5">
           <Card className="p-5">
-            <div className="mb-3 flex justify-end gap-2">
-              <Button size="sm" variant="secondary" disabled={!access.can_edit || busy} title={access.can_edit ? 'Edit case' : 'No edit access'} onClick={() => setEditing(true)}>
-                <IconPencil width={16} height={16} /> Edit
+            {/* Type on the left, edit / delete (icons only) on the same row */}
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <dl className="min-w-0">
+                <Info label="Type" value={`${CASE_TYPES[caseType(c)].label} · ${fromApp(c) ? 'Mobile app' : 'WhatsApp'}`} />
+              </dl>
+              <div className="flex shrink-0 gap-2">
+              <Button size="sm" variant="secondary" className="w-11 px-0" aria-label="Edit case" disabled={!access.can_edit || busy} title={access.can_edit ? 'Edit case' : 'No edit access'} onClick={() => setEditing(true)}>
+                <IconPencil width={17} height={17} />
               </Button>
               <Button
                 size="sm"
                 variant="secondary"
-                className="text-red-600"
+                className="w-11 px-0 text-red-600"
+                aria-label="Delete case"
                 disabled={!access.can_delete || busy}
                 title={access.can_delete ? 'Delete case' : 'No delete access'}
                 onClick={async () => {
@@ -205,11 +211,11 @@ export default function CaseDetail({ caseId, onClose, onOpenCase, onChanged }) {
                   }
                 }}
               >
-                <IconTrash width={16} height={16} /> Delete
+                <IconTrash width={17} height={17} />
               </Button>
+              </div>
             </div>
             <dl className="space-y-4">
-              <Info label="Type" value={`${CASE_TYPES[caseType(c)].label} · ${fromApp(c) ? 'Mobile app' : 'WhatsApp'}`} />
               {stopped && <Info label="Machine stopped" value={stopped} />}
               <Info label={caseType(c) === 'repair_done' ? 'Part · what was done' : caseType(c) === 'service_done' ? 'Job' : 'Problem'} value={[c.category, c.action_done, c.problem].filter(Boolean).join(' · ')} />
               <div>
