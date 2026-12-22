@@ -33,7 +33,7 @@ import { day, money, today } from '../../lib/format.js'
 // DUE_DAYS: insurance first (soonest first), then road tax, then Puspakom;
 // after those, the machines whose covers are all far off (soonest first);
 // machines with no record at all come last.
-const DUE_DAYS = 90
+const DUE_DAYS = 30
 export default function MachineryRenewal() {
   const { current } = useCompany()
   const access = useCmmsAccess(current?.id)
@@ -101,7 +101,6 @@ export default function MachineryRenewal() {
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-3">
           <div>
             <h3 className="font-semibold text-slate-800">Tracking</h3>
-            <p className="text-xs text-slate-500">Expired or due within {DUE_DAYS} days first: insurance, then road tax, then Puspakom.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <TextInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search reg no. / code…" className="h-10 sm:w-64" />
@@ -138,7 +137,8 @@ export default function MachineryRenewal() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {rows.map((m, i) => (
-                  <tr key={m.id} className="hover:bg-slate-50/60">
+                  // yellow: something is expired or must be renewed within DUE_DAYS
+                  <tr key={m.id} className={RENEWAL_KINDS.some((k) => cover(m, k.key).days != null && cover(m, k.key).days <= DUE_DAYS) ? 'bg-amber-100/70 hover:bg-amber-100' : 'hover:bg-slate-50/60'}>
                     <td className="px-4 py-2 text-slate-500">{i + 1}</td>
                     <td className="px-3 py-2">
                       <Link to={`/cmms/machines/${m.id}`} className="font-semibold text-slate-800 hover:text-brand">

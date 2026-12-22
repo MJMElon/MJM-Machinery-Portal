@@ -10,7 +10,7 @@ export const caseLink = (id) => `/cmms/work/case/${id}`
 
 // Laptop: one row per case in columns. Smaller screens: the same row stacks.
 const COLS =
-  'xl:grid xl:grid-cols-[52px_104px_112px_minmax(80px,1fr)_minmax(120px,2.4fr)_124px_204px] xl:items-center'
+  'xl:grid xl:grid-cols-[40px_52px_104px_112px_minmax(80px,1fr)_minmax(120px,2.4fr)_124px_168px] xl:items-center'
 
 /** `types` (a Set of case types, empty = all) and `onTypes` make the Type title a filter. */
 export function CaseTableHeader({ types, onTypes }) {
@@ -18,6 +18,7 @@ export function CaseTableHeader({ types, onTypes }) {
     <div
       className={`hidden gap-3 border-b border-slate-200 bg-slate-50/80 px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500 ${COLS}`}
     >
+      <span className="text-center">Pin</span>
       <span>Case</span>
       <span>Date</span>
       {onTypes ? <TypeFilter types={types} onTypes={onTypes} /> : <span>Type</span>}
@@ -89,8 +90,10 @@ const NEXT = {
  * runs the case's next step (approve / solve / cost). `supplier` = the case's
  * workshop, `onAssign` / `onSent` save from the workshop card.
  */
-export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], company, access = {}, busy, urgent, onNext, onReopen, onCost, onWork, onEdit, onDelete, onPin, onAssign, onSent }) {
+export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], company, access = {}, busy, urgent, onNext, onReopen, onCost, onWork, onEdit, onDelete, onPin, onAssign, onSent, onOpen }) {
   const navigate = useNavigate()
+  // Work Manage opens the case in a floating window (onOpen); elsewhere its own page
+  const open = () => (onOpen ? onOpen(head.id) : navigate(caseLink(head.id)))
   const photos = casePhotos(c)
   const files = (c.attachments || []).length
   const solved = c.status === 'solved'
@@ -110,24 +113,31 @@ export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], compa
   }
   const n = (v) => Math.abs(Number(v)).toLocaleString('en-MY', { maximumFractionDigits: 1 })
   const urgentTag = urgent && <span className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">Urgent</span>
-  // Request date, then what followed in order.
-  const dates = [
-    ['Request', head.opened_at],
-    ['Assigned', job.supplier_id && job.assigned_at],
-    ['Sent out', job.sent_at && (job.sent_out_at || job.sent_at + 'T00:00:00')],
-    ['Solved', solved && c.solved_at]
-  ].filter(([, at]) => at)
   return (
     <div
       role="link"
       tabIndex={0}
-      onClick={() => navigate(caseLink(head.id))}
-      onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && navigate(caseLink(head.id))}
+      onClick={open}
+      onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && open()}
       className={`block cursor-pointer gap-3 px-4 py-3.5 hover:bg-brand-light/40 ${COLS} ${c.pinned_at ? 'bg-amber-50/70' : ''}`}
     >
+      {/* Pin: always there, at the far left; pressed = pinned to the top */}
+      <span className="float-left -ml-1 mr-1 flex justify-center xl:float-none xl:m-0">
+        {!solved && onPin && (
+          <IconButton
+            title={!access.can_edit ? 'No edit access' : c.pinned_at ? 'Unpin' : 'Pin to the top (max 6)'}
+            aria-pressed={Boolean(c.pinned_at)}
+            disabled={!access.can_edit || busy}
+            onClick={stop(onPin)}
+            tone="amber"
+            className={c.pinned_at ? 'bg-amber-100 text-amber-600' : ''}
+          >
+            <IconPushpin width={16} height={16} />
+          </IconButton>
+        )}
+      </span>
       <span className="flex flex-wrap items-center gap-2">
         <span className="inline-flex items-center gap-1 font-bold tabular-nums text-brand">
-          {c.pinned_at && <IconPushpin width={14} height={14} className="text-amber-500" aria-label="Pinned" />}
           {caseNo(head)}
         </span>
         <span className="contents xl:hidden">
@@ -135,14 +145,8 @@ export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], compa
           <Badge color={type.color}>{type.label}</Badge>
         </span>
       </span>
-      <span className="mt-1 flex flex-wrap gap-x-3 text-xs xl:mt-0 xl:block">
-        {dates.map(([label, at]) => (
-          <span key={label} className="flex justify-between gap-1.5 xl:leading-5">
-            <span className="text-[11px] text-slate-500">{label}</span>
-            <span className={`tabular-nums ${label === 'Request' ? 'font-semibold text-slate-800' : 'text-slate-700'}`}>{formatShort(at, false)}</span>
-          </span>
-        ))}
-      </span>
+      {/* Request date */}
+      <span className="mt-1 block text-xs font-semibold tabular-nums text-slate-800 xl:mt-0">{formatShort(head.opened_at, false)}</span>
       <span className="hidden xl:block">
         {urgentTag && <span className="mb-1 block leading-none">{urgentTag}</span>}
         <Badge color={type.color} className="whitespace-normal text-center leading-tight">
@@ -212,7 +216,7 @@ export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], compa
                 </button>
               )}
       </span>
-      {/* Action: who requested it, the workshop, then pin / work / edit / delete (the next step is a button under Status) */}
+      {/* Action: who requested it, the workshop, then work / edit / delete (the next step is a button under Status) */}
       <span className="mt-2 flex items-center gap-0.5 xl:mt-0">
         <RequestedBy c={head} />
         <WorkshopInfo
@@ -232,18 +236,6 @@ export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], compa
         {solved && onReopen && (
           <IconButton title={access.can_solve ? 'Reopen case' : 'No solve access'} disabled={!access.can_solve || busy} onClick={stop(onReopen)} tone="green">
             <IconUndo width={17} height={17} />
-          </IconButton>
-        )}
-        {!solved && onPin && (
-          <IconButton
-            title={!access.can_edit ? 'No edit access' : c.pinned_at ? 'Unpin' : 'Pin to the top (max 6)'}
-            aria-pressed={Boolean(c.pinned_at)}
-            disabled={!access.can_edit || busy}
-            onClick={stop(onPin)}
-            tone="amber"
-            className={c.pinned_at ? 'bg-amber-100 text-amber-600' : ''}
-          >
-            <IconPushpin width={16} height={16} />
           </IconButton>
         )}
         {onWork && !solved && (

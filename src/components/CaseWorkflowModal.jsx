@@ -200,10 +200,10 @@ export function CaseWorkflowModal({ c, machines, suppliers, access, onClose, onC
                     {supplier
                       ? supplier.phone
                         ? `Sends from the company WhatsApp number to ${supplier.phone}`
-                        : 'This supplier has no phone number yet (Supplier Workshop List).'
+                        : 'This supplier has no phone number yet (Supplier / Workshop Profile List).'
                       : suppliers.length
                         ? '★ = handles this machine'
-                        : 'Add suppliers in Supplier Workshop List first.'}
+                        : 'Add suppliers in Supplier / Workshop Profile List first.'}
                   </p>
                 </div>
                 <TextArea

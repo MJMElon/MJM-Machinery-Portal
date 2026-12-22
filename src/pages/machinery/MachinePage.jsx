@@ -454,10 +454,11 @@ const box = 'h-8 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm
 // Label on the left, value / input on the right (the old CMMS layout).
 // A titled group of rows inside the machine box.
 function Section({ title, children }) {
+  // a box per section: the title bar spans the whole box and the rows sit inside it
   return (
-    <section className="mb-5 break-inside-avoid">
-      <h3 className="mb-1 rounded-md bg-slate-100 px-2 py-1 text-xs font-bold uppercase tracking-wide text-slate-600">{title}</h3>
-      {children}
+    <section className="mb-5 break-inside-avoid overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <h3 className="border-b border-slate-200 bg-slate-100 px-4 py-2 text-sm font-bold uppercase tracking-wide text-slate-700">{title}</h3>
+      <div className="px-4 pb-1 pt-0.5 [&>*:last-child]:border-b-0">{children}</div>
     </section>
   )
 }

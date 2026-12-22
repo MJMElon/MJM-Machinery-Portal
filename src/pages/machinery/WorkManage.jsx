@@ -10,6 +10,7 @@ import { useCompany } from '../../lib/CompanyContext.jsx'
 import { CaseEditModal } from '../../components/CaseEditModal.jsx'
 import { CASE_TYPES, caseNo, caseStage, caseSummary, caseType, fromApp, isRequest, isUrgent, jobMessage, maintenanceKind } from '../../lib/cases.js'
 import { approveCase, assignCase, closeCase, daysText, hoursText, jobEnd, jobStart, deleteCase, listMachines, listSuppliers, markCaseSent, sendToSupplier, setCaseCost, setCasePinned, solveCase, useCmmsAccess } from '../../lib/cmms.js'
+import CaseDetail from './CaseDetail.jsx'
 import { CaseWorkflowModal } from '../../components/CaseWorkflowModal.jsx'
 import { downloadCsv } from '../../lib/format.js'
 
@@ -84,6 +85,7 @@ export default function WorkManage() {
   const supplierOf = (c) => supplierById.get(c.supplier_id || c._request?.supplier_id)
 
   const [editing, setEditing] = useState(null)
+  const [viewing, setViewing] = useState(null) // id of the case open in the floating window
   const [working, setWorking] = useState(null) // case open in the workflow window (send out, notes)
   const [solving, setSolving] = useState(null) // case open in the cost & solve dialog
   const [costing, setCosting] = useState(null) // solved case open in the cost dialog
@@ -236,21 +238,21 @@ export default function WorkManage() {
         </p>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Tile label="Urgent" value={urgentCount} alert={urgentCount > 0} sub="Pending cases marked urgent, or a late service request" />
+      <div className="grid gap-3 sm:grid-cols-3 xl:max-w-[60%]">
+        <Tile label="Urgent" value={urgentCount} sub="Pending cases marked urgent, or a late service request" />
         <Tile
-          label={`${downPeriod === 'month' ? 'This month' : 'This year'} cumulative machine downtime`}
+          label="Cumulative machine downtime"
           value={downHours < 24 ? hoursText(downHours) : daysText(downHours)}
           sub="Breakdowns: from the day a machine stopped until it ran again"
-          right={
-            <span className="flex rounded-lg bg-slate-100 p-0.5 text-xs font-semibold" role="group" aria-label="Downtime period">
+          top={
+            <span className="flex rounded-lg bg-slate-200 p-0.5 text-xs font-bold" role="group" aria-label="Downtime period">
               {[['month', 'Month'], ['year', 'Year']].map(([k, label]) => (
                 <button
                   key={k}
                   type="button"
                   aria-pressed={downPeriod === k}
                   onClick={() => setDownPeriod(k)}
-                  className={`h-8 rounded-md px-2.5 transition ${downPeriod === k ? 'bg-white text-brand shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                  className={`h-7 rounded-md px-3 transition ${downPeriod === k ? 'bg-slate-900 text-white shadow' : 'text-slate-600 hover:text-slate-900'}`}
                 >
                   {label}
                 </button>
@@ -268,9 +270,7 @@ export default function WorkManage() {
       {urgentRows.length > 0 && (
         <Card className="overflow-hidden ring-2 ring-red-300">
           <div className="flex items-center gap-2 border-b border-red-100 bg-red-50 px-4 py-3">
-            <span className="rounded-full bg-red-600 px-2.5 py-0.5 text-xs font-bold text-white">{urgentRows.length}</span>
             <p className="font-semibold text-red-800">Urgent case</p>
-            <p className="text-xs text-red-700">Marked urgent by the worker or the office, or a late service request</p>
           </div>
           <CaseTableHeader />
           <div className="divide-y divide-slate-100">
@@ -288,6 +288,7 @@ export default function WorkManage() {
                 urgent
                 onNext={(action) => next(c, action)}
                 onWork={() => setWorking(c)}
+                onOpen={setViewing}
                 onAssign={(id) => assignWorkshop(c, id)}
                 onSent={(via, message) => sentOut(c, via, message)}
                 onPin={() => act(c, () => setCasePinned(c.id, !c.pinned_at))}
@@ -305,7 +306,6 @@ export default function WorkManage() {
         {/* Tabs: full width, joined to the table below */}
         <div className="grid grid-cols-2 border-b border-slate-200" role="tablist">
           {TABS.map((t) => {
-            const n = filtered(tabRows[t.key]).length
             const active = tab === t.key
             return (
               <button
@@ -318,13 +318,6 @@ export default function WorkManage() {
                 }`}
               >
                 {t.label}
-                <span
-                  className={`min-w-[1.75rem] rounded-full px-2 py-0.5 text-xs tabular-nums ${
-                    active ? 'bg-brand text-white' : 'bg-slate-200 text-slate-600'
-                  }`}
-                >
-                  {n}
-                </span>
                 {active && <span className="absolute inset-x-0 bottom-0 h-[3px] bg-brand" />}
               </button>
             )
@@ -381,8 +374,8 @@ export default function WorkManage() {
                   access={access}
                   busy={busyId === c.id}
                   onNext={(action) => next(c, action)}
-                  onCost={() => setCosting(c)}
                   onWork={() => setWorking(c)}
+                  onOpen={setViewing}
                   urgent={isUrgent(c, machineById.get(c.machine_id))}
                   onReopen={isRequest(c) ? () => window.confirm(`Reopen case ${caseNo(c)}?`) && act(c, () => closeCase(c.id, false)) : undefined}
                   onAssign={(id) => assignWorkshop(c, id)}
@@ -403,6 +396,12 @@ export default function WorkManage() {
         Cases come from Worker CMMS (Machine Service & Maintenance) or WhatsApp (#number in the caption adds to a case). Tick the
         types to show under the Type title.
       </p>
+
+      {viewing && (
+        <Modal open wide="xl" onClose={() => setViewing(null)}>
+          <CaseDetail key={viewing} caseId={viewing} onClose={() => setViewing(null)} onOpenCase={setViewing} onChanged={reload} />
+        </Modal>
+      )}
 
       {working && (
         <CaseWorkflowModal
@@ -431,15 +430,14 @@ export default function WorkManage() {
   )
 }
 
-function Tile({ label, value, alert, sub, right }) {
+// A count: a clear title and the number, in the middle of the box. `top`: a switch above the
+// title. `sub` is only the hover text. (The numbers turn red by limits set in Master Setting: later.)
+function Tile({ label, value, sub, top }) {
   return (
-    <Card className="p-4">
-      <div className="flex items-start justify-between gap-2">
-        <p className="text-sm font-medium text-slate-600">{label}</p>
-        {right}
-      </div>
-      <p className={`mt-1 font-display text-2xl font-extrabold tabular-nums ${alert ? 'text-red-600' : 'text-slate-900'}`}>{value}</p>
-      {sub && <p className="mt-0.5 text-xs text-slate-500">{sub}</p>}
+    <Card className="flex flex-col items-center justify-center px-3 py-3 text-center" title={sub}>
+      {top && <div className="mb-1.5">{top}</div>}
+      <p className="text-base font-bold leading-tight text-slate-800">{label}</p>
+      <p className="mt-1 font-display text-3xl font-extrabold tabular-nums text-blue-600">{value}</p>
     </Card>
   )
 }

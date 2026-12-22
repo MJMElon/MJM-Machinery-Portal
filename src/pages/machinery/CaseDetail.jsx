@@ -1,22 +1,26 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import PageHeader from '../../components/PageHeader.jsx'
-import { Badge, Button, Card, EmptyState, SectionTitle, Spinner } from '../../components/ui.jsx'
-import { IconChat, IconExternal, IconPencil, IconTrash } from '../../components/icons.jsx'
-import { CASE_TYPES, appCompanyId, caseNo, casePhotos, caseStage, caseSummary, caseType, fromApp, getCase, getDoneFor, isRequest, serviceGap, setCaseSolved, smuUnit } from '../../lib/cases.js'
-import { benchmarkOf, deleteCase, hoursText, isVideo, jobHours, listBenchmarks, listCaseActions, listMachines, listSuppliers, setCaseBenchmark, signCaseFiles, useCmmsAccess } from '../../lib/cmms.js'
+import { Button, Card, EmptyState, SectionTitle, Spinner } from '../../components/ui.jsx'
+import { IconPencil, IconTrash } from '../../components/icons.jsx'
+import { CASE_TYPES, appCompanyId, caseNo, caseSummary, caseType, fromApp, getCase, getDoneFor, isRequest, serviceGap, setCaseSolved, smuUnit } from '../../lib/cases.js'
+import { addCaseNote, deleteCase, listCaseActions, listMachines, listSuppliers, useCmmsAccess } from '../../lib/cmms.js'
 import { CaseEditModal } from '../../components/CaseEditModal.jsx'
 import { companyByNumber, listCompanies } from '../../lib/companies.js'
-import { formatSender, formatTime, signPaths } from '../../lib/whatsapp.js'
+import { formatShort, formatSender, formatTime } from '../../lib/whatsapp.js'
 
-// One maintenance case: machine, problem, supplier and sent-out date (edit
-// dialog), all its photos, and the WhatsApp messages in order.
-export default function CaseDetail() {
-  const { id } = useParams()
+// One maintenance case: type, machine stopped, problem, its time points
+// (requested … solved), the workshop, and remarks kept with their date.
+// As a page (/cmms/work/case/:id), or in a floating window over Work Manage
+// (caseId given): then onClose closes it, onOpenCase shows a linked case in the
+// same window and onChanged tells the list behind to load again.
+export default function CaseDetail({ caseId, onClose, onOpenCase, onChanged }) {
+  const params = useParams()
+  const id = caseId || params.id
+  const floating = Boolean(caseId)
   const navigate = useNavigate()
+  const caseTo = (to) => (floating ? { to: '#', onClick: (e) => { e.preventDefault(); onOpenCase?.(to) } } : { to: `/cmms/work/case/${to}` })
   const [c, setC] = useState(null)
-  const [urls, setUrls] = useState({})
-  const [fileUrls, setFileUrls] = useState({}) // photos / videos sent from the mobile app
   const [company, setCompany] = useState(undefined) // undefined = loading, null = not linked
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -27,10 +31,7 @@ export default function CaseDetail() {
   const [req, setReq] = useState(null) // the request this record was done for
   const [done, setDone] = useState(null) // the record of the work done for this request
   const [log, setLog] = useState([]) // actions of this case (and of its request / record)
-  const [bench, setBench] = useState([]) // Master setting → Benchmark
-  useEffect(() => {
-    listBenchmarks().then(setBench).catch(() => setBench([]))
-  }, [])
+  const [remark, setRemark] = useState('')
   const companyId = company?.id ?? null
   const access = useCmmsAccess(companyId)
 
@@ -50,8 +51,6 @@ export default function CaseDetail() {
         Promise.all(ids.map((x) => listCaseActions(x).catch(() => [])))
           .then((lists) => setLog(lists.flat()))
           .catch(() => setLog([]))
-        setUrls(await signPaths(casePhotos(row).map((m) => m.storage_path)))
-        signCaseFiles((row.attachments || []).map((a) => a.path)).then(setFileUrls)
         const appCo = appCompanyId(row.wa_from)
         listCompanies()
           .then((cos) => setCompany(appCo ? cos.find((x) => x.id === appCo) || null : companyByNumber(cos)(row.wa_from)))
@@ -102,12 +101,11 @@ export default function CaseDetail() {
   if (!c)
     return (
       <div>
-        <PageHeader backTo="/cmms/work" backLabel="Back to Work Manage" />
+        {!floating && <PageHeader backTo="/cmms/work" backLabel="Back to Work Manage" />}
         <EmptyState title="Case not found" subtitle={error} />
       </div>
     )
 
-  const photos = casePhotos(c)
   // a request's record keeps the workshop HQ chose for the request
   const supplier = suppliers.find((s) => s.id === (c.supplier_id || req?.supplier_id))
   const head = req || c // the case number the worker sees
@@ -115,18 +113,54 @@ export default function CaseDetail() {
   const machine = machines.find((m) => m.id === c.machine_id)
   const unit = smuUnit(machine)
   const gap = serviceGap(c, machine)
-  const files = c.attachments || []
   const num = (v) => Number(v).toLocaleString('en-MY', { maximumFractionDigits: 1 })
   const dmy = (d) => d && new Date(String(d).slice(0, 10) + 'T00:00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
 
+  // The case's time points, in order: requested … solved.
+  const job = req || c
+  const points = [
+    [isRequest(head) ? 'Requested' : 'Recorded', head.opened_at, head.sender_name || formatSender(head.wa_from)],
+    ['Approved', head.approved_at],
+    ['Assigned', job.supplier_id && job.assigned_at, supplier?.name],
+    ['Sent out', job.sent_at && (job.sent_out_at || job.sent_at + 'T00:00:00'), job.sent_via === 'email' ? 'Email' : job.sent_via === 'whatsapp' ? 'WhatsApp' : ''],
+    ['Work recorded', (req ? c : done)?.opened_at],
+    ['Solved', solved && c.solved_at, c.solved_by_email]
+  ].filter(([, at]) => at)
+  const remarks = log.filter((a) => a.kind === 'note').sort((x, y) => String(x.created_at).localeCompare(String(y.created_at)))
+  const stopped =
+    c.machine_stopped == null ? '' : c.machine_stopped ? `Yes${c.stopped_from ? `, from ${dmy(c.stopped_from)}` : ''}${c.fixed_on ? ` to ${dmy(c.fixed_on)}` : ' (not fixed yet)'}` : 'No, still working'
+
   return (
     <div>
-      <PageHeader
-        backTo="/cmms/work"
-        backLabel="Back to Work Manage"
-        title={`Case ${caseNo(head)}${req ? ' · work done' : ''}${c.machine_name ? ` · ${c.machine_name}` : ''}`}
-        subtitle={`Opened ${formatTime(c.opened_at)} by ${c.sender_name || formatSender(c.wa_from)}`}
-      />
+      {!floating && <PageHeader backTo="/cmms/work" backLabel="Back to Work Manage" />}
+      {/* Title: case number · machine, Urgent tag, and the status with its drop-down */}
+      <div className={`mb-4 flex flex-wrap items-center justify-between gap-3 ${floating ? 'pr-10' : ''}`}>
+        <div className="min-w-0">
+          <h2 className="flex flex-wrap items-center gap-2 font-display text-2xl font-bold tracking-tight text-slate-900">
+            <span>
+              Case {caseNo(head)}
+              {req ? ' · work done' : ''}
+              {c.machine_name ? ` · ${c.machine_name}` : ''}
+            </span>
+            {c.urgent && <span className="rounded bg-red-600 px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-white">Urgent</span>}
+          </h2>
+        </div>
+        <label className="flex items-center gap-2 text-sm font-medium text-slate-500">
+          Status
+          <select
+            value=""
+            disabled={busy || !access.can_solve}
+            title={access.can_solve ? undefined : 'No solve access'}
+            onChange={(e) => e.target.value === 'toggle' && run(() => setCaseSolved(c.id, !solved)).then((ok) => ok && onChanged?.())}
+            className={`h-10 rounded-lg border px-3 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-brand/30 ${
+              solved ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-amber-300 bg-amber-50 text-amber-800'
+            }`}
+          >
+            <option value="">{busy ? 'Saving…' : solved ? 'Solved' : 'Pending'}</option>
+            <option value="toggle">{solved ? 'Reopen case' : 'Mark as solved'}</option>
+          </select>
+        </label>
+      </div>
 
       {editing && (
         <CaseEditModal
@@ -134,115 +168,82 @@ export default function CaseDetail() {
           machines={machines}
           suppliers={suppliers}
           onClose={() => setEditing(false)}
-          onSaved={load}
+          onSaved={() => {
+            load()
+            onChanged?.()
+          }}
         />
       )}
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+      {error && <p className="mb-4 rounded-xl bg-red-100 p-3 text-sm text-red-700">{error}</p>}
+
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="space-y-5">
           <Card className="p-5">
-            <div className="mb-3 flex items-center justify-between">
-              <SectionTitle>Case</SectionTitle>
-              <div className="flex gap-2">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={!access.can_edit || busy}
-                  title={access.can_edit ? 'Edit case' : 'No edit access'}
-                  onClick={() => setEditing(true)}
-                >
-                  <IconPencil width={16} height={16} /> Edit
-                </Button>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  className="text-red-600"
-                  disabled={!access.can_delete || busy}
-                  title={access.can_delete ? 'Delete case' : 'No delete access'}
-                  onClick={async () => {
-                    if (!window.confirm(`Delete case ${caseNo(c)} and its WhatsApp messages? This cannot be undone.`))
-                      return
-                    setBusy(true)
-                    try {
-                      await deleteCase(c.id)
-                      navigate('/cmms/work')
-                    } catch (e) {
-                      setError(e.message || 'Could not delete.')
-                      setBusy(false)
-                    }
-                  }}
-                >
-                  <IconTrash width={16} height={16} /> Delete
-                </Button>
+            {/* Type on the left, edit / delete (icons only) on the same row */}
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <dl className="min-w-0">
+                <Info label="Type" value={`${CASE_TYPES[caseType(c)].label} · ${fromApp(c) ? 'Mobile app' : 'WhatsApp'}`} />
+              </dl>
+              <div className="flex shrink-0 gap-2">
+              <Button size="sm" variant="secondary" className="w-11 px-0" aria-label="Edit case" disabled={!access.can_edit || busy} title={access.can_edit ? 'Edit case' : 'No edit access'} onClick={() => setEditing(true)}>
+                <IconPencil width={17} height={17} />
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                className="w-11 px-0 text-red-600"
+                aria-label="Delete case"
+                disabled={!access.can_delete || busy}
+                title={access.can_delete ? 'Delete case' : 'No delete access'}
+                onClick={async () => {
+                  if (!window.confirm(`Delete case ${caseNo(c)} and its WhatsApp messages? This cannot be undone.`)) return
+                  setBusy(true)
+                  try {
+                    await deleteCase(c.id)
+                    if (floating) {
+                      onChanged?.()
+                      onClose?.()
+                    } else navigate('/cmms/work')
+                  } catch (e) {
+                    setError(e.message || 'Could not delete.')
+                    setBusy(false)
+                  }
+                }}
+              >
+                <IconTrash width={17} height={17} />
+              </Button>
               </div>
             </div>
-            <dl className="grid gap-4 sm:grid-cols-2">
-              <Info label="Type" value={`${CASE_TYPES[caseType(c)].label} · ${fromApp(c) ? 'Mobile app' : 'WhatsApp'}`} />
-              <Info label="Status" value={caseStage(c, machine).label} />
-              <Info label="Machine" value={c.machine_name} />
-              {isRequest(c) && bench.length > 0 && (
-                <div>
-                  <dt className="text-xs font-medium uppercase tracking-wide text-slate-400">Benchmark</dt>
-                  <dd className="mt-0.5 text-sm">
-                    <select
-                      value={c.benchmark_id || ''}
-                      disabled={!access.can_edit || busy}
-                      onChange={async (e) => {
-                        const v = e.target.value || null
-                        setBusy(true)
-                        try {
-                          await setCaseBenchmark(c.id, v)
-                          setC((x) => ({ ...x, benchmark_id: v }))
-                        } catch (err) {
-                          setError(err.message || 'Could not save the benchmark.')
-                        } finally {
-                          setBusy(false)
-                        }
-                      }}
-                      className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-sm disabled:bg-slate-50"
-                      title={access.can_edit ? 'The standard time this job is measured against (Master setting)' : 'No edit access'}
-                    >
-                      <option value="">Default{(() => { const d = benchmarkOf({ ...c, benchmark_id: null }, bench); return d ? ` (${d.name})` : '' })()}</option>
-                      {bench.map((b) => (
-                        <option key={b.id} value={b.id}>
-                          {b.name} · {hoursText(Number(b.target_hours))}
-                        </option>
-                      ))}
-                    </select>
-                    {(() => {
-                      const b = benchmarkOf(c, bench)
-                      if (!b) return null
-                      const h = jobHours(c)
-                      const over = h > Number(b.target_hours)
-                      return <span className={`ml-2 text-xs font-semibold ${over ? 'text-red-600' : 'text-emerald-600'}`}>{hoursText(h)} {over ? `· over by ${hoursText(h - Number(b.target_hours))}` : '· within'}</span>
-                    })()}
-                  </dd>
-                </div>
-              )}
-              {c.urgent && <Info label="Urgent" value="Yes — marked urgent" />}
+            <dl className="space-y-4">
+              {stopped && <Info label="Machine stopped" value={stopped} />}
+              <Info label={caseType(c) === 'repair_done' ? 'Part · what was done' : caseType(c) === 'service_done' ? 'Job' : 'Problem'} value={[c.category, c.action_done, c.problem].filter(Boolean).join(' · ')} />
+              <div>
+                <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Status</dt>
+                <dd className="mt-1">
+                  <ol className="space-y-1">
+                    {points.map(([label, at, by]) => (
+                      <li key={label} className="grid grid-cols-[110px_130px_1fr] gap-2 text-sm">
+                        <span className="font-semibold text-slate-800">{label}</span>
+                        <span className="tabular-nums text-slate-700">{formatShort(at)}</span>
+                        <span className="min-w-0 break-words text-slate-500">{by || ''}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </dd>
+              </div>
+            </dl>
+            <dl className="mt-4 grid gap-4 sm:grid-cols-2">
               {c.request_id && (
                 <div>
-                  <dt className="text-xs font-medium uppercase tracking-wide text-slate-400">Done for request</dt>
+                  <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Done for request</dt>
                   <dd className="mt-0.5 text-sm">
-                    <Link to={`/cmms/work/case/${c.request_id}`} className="font-semibold text-brand underline">
+                    <Link {...caseTo(c.request_id)} className="font-semibold text-brand underline">
                       Open the request{req ? ` (${CASE_TYPES[caseType(req)].label.toLowerCase()} ${formatTime(req.opened_at)})` : ''}
                     </Link>
                   </dd>
                 </div>
               )}
-              <Info label="Supplier / workshop" value={supplier?.name} />
-              <Info label={caseType(c) === 'repair_done' ? 'Part · what was done' : caseType(c) === 'service_done' ? 'Job' : 'Problem'} value={[c.category, c.action_done, c.problem].filter(Boolean).join(' · ')} />
-              <Info
-                label="Sent out on"
-                value={
-                  (c.sent_at || req?.sent_at) &&
-                  new Date((c.sent_at || req?.sent_at) + 'T00:00:00').toLocaleDateString('en-GB', {
-                    day: '2-digit',
-                    month: 'short',
-                    year: 'numeric'
-                  })
-                }
-              />
               {c.smu != null && <Info label="Meter (SMU)" value={`${num(c.smu)} ${unit}`} />}
               {c.service_due != null && (
                 <Info
@@ -251,14 +252,7 @@ export default function CaseDetail() {
                 />
               )}
               {c.preferred_date && <Info label="Preferred date" value={dmy(c.preferred_date)} />}
-              {c.machine_stopped != null && (
-                <Info
-                  label="Machine stopped"
-                  value={c.machine_stopped ? `Yes${c.stopped_from ? `, from ${dmy(c.stopped_from)}` : ''}${c.fixed_on ? ` to ${dmy(c.fixed_on)}` : ' (not fixed yet)'}` : 'No, still working'}
-                />
-              )}
               {(c.parts || []).some((p) => p?.name) && <Info label="Parts used" value={c.parts.filter((p) => p?.name).map((p) => `${p.name} ×${p.qty || 1}`).join(', ')} />}
-              {c.approved_at && <Info label="Approved" value={formatTime(c.approved_at)} />}
               {c.cost != null && <Info label="Cost" value={`RM ${Number(c.cost).toLocaleString('en-MY', { minimumFractionDigits: 2 })}`} />}
             </dl>
           </Card>
@@ -267,7 +261,7 @@ export default function CaseDetail() {
             <Card className="p-5">
               <div className="mb-3 flex items-center justify-between gap-3">
                 <SectionTitle>Work done</SectionTitle>
-                <Link to={`/cmms/work/case/${done.id}`} className="text-sm font-semibold text-brand underline">
+                <Link {...caseTo(done.id)} className="text-sm font-semibold text-brand underline">
                   Open the record
                 </Link>
               </div>
@@ -277,152 +271,51 @@ export default function CaseDetail() {
                 <Info label={caseType(done) === 'repair_done' ? 'Part · what was done' : 'Job'} value={caseSummary(done, machine)} />
                 {done.smu != null && <Info label="Meter (SMU)" value={`${num(done.smu)} ${unit}`} />}
                 {done.cost != null && <Info label="Cost" value={`RM ${Number(done.cost).toLocaleString('en-MY', { minimumFractionDigits: 2 })}`} />}
-                <Info label="Photos / files" value={String((done.attachments || []).length)} />
               </dl>
             </Card>
           )}
 
-          {files.length > 0 && (
-            <Card className="p-5">
-              <SectionTitle>From the mobile app ({files.length})</SectionTitle>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-                {files.map((f) => (
-                  <div key={f.path} className="overflow-hidden rounded-xl bg-slate-100 ring-1 ring-slate-200">
-                    {isVideo(f.path) ? (
-                      <video src={fileUrls[f.path]} controls preload="metadata" className="aspect-square w-full bg-black object-contain" />
-                    ) : (
-                      <a href={fileUrls[f.path]} target="_blank" rel="noopener noreferrer" className="block aspect-square">
-                        {fileUrls[f.path] && <img src={fileUrls[f.path]} alt={f.kind || 'Photo'} className="h-full w-full object-cover" />}
-                      </a>
-                    )}
-                    {f.kind && f.kind !== 'photo' && <p className="px-2 py-1 text-xs font-medium capitalize text-slate-600">{f.kind === 'meter' ? 'Meter photo' : f.kind}</p>}
-                  </div>
-                ))}
-              </div>
-            </Card>
-          )}
-
+          {/* Remarks: type, save; each is kept with its date */}
           <Card className="p-5">
-            <SectionTitle>Photos ({photos.length})</SectionTitle>
-            {photos.length === 0 ? (
-              <p className="text-sm text-slate-400">No photos yet. Staff can send photos with “#{head.case_no}”.</p>
-            ) : (
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-                {photos.map((m) => (
-                  <a
-                    key={m.id}
-                    href={urls[m.storage_path]}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="group relative block aspect-square overflow-hidden rounded-xl bg-slate-100 ring-1 ring-slate-200"
-                  >
-                    {urls[m.storage_path] && (
-                      <img
-                        src={urls[m.storage_path]}
-                        alt={m.caption || 'Case photo'}
-                        className="h-full w-full object-cover"
-                      />
-                    )}
-                    <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 to-transparent px-2 pb-1.5 pt-6 text-xs text-white">
-                      {formatTime(m.received_at)}
-                    </span>
-                    <IconExternal
-                      width={16}
-                      height={16}
-                      className="absolute right-2 top-2 text-white opacity-0 drop-shadow group-hover:opacity-100"
-                    />
-                  </a>
-                ))}
-              </div>
-            )}
-          </Card>
-
-          <Card className="p-5">
-            <SectionTitle>WhatsApp messages ({c.messages.length})</SectionTitle>
-            <ol className="space-y-3">
-              {c.messages.map((m) => (
-                <li key={m.id} className="flex gap-3">
-                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-light text-brand">
-                    <IconChat width={16} height={16} />
-                  </span>
-                  <div className="min-w-0 flex-1 rounded-2xl rounded-tl-sm bg-slate-50 px-4 py-2.5 ring-1 ring-slate-100">
+            <SectionTitle>Remarks</SectionTitle>
+            {remarks.length > 0 && (
+              <ol className="mb-3 space-y-2">
+                {remarks.map((a) => (
+                  <li key={a.id} className="rounded-2xl rounded-tl-sm bg-slate-50 px-4 py-2.5 ring-1 ring-slate-100">
                     <p className="text-xs text-slate-500">
-                      <span className="font-semibold text-slate-700">{m.sender_name || formatSender(m.wa_from)}</span> ·{' '}
-                      {formatTime(m.received_at)} · {m.message_type === 'image' ? 'Photo' : 'Text'}
+                      <span className="font-semibold tabular-nums text-slate-700">{formatShort(a.created_at)}</span>
+                      {a.created_by_email ? ` · ${a.created_by_email}` : ''}
                     </p>
-                    {m.message_type === 'image' && urls[m.storage_path] && (
-                      <img
-                        src={urls[m.storage_path]}
-                        alt=""
-                        className="mt-2 max-h-48 rounded-lg object-cover ring-1 ring-slate-200"
-                      />
-                    )}
-                    {m.caption && <p className="mt-1 whitespace-pre-wrap break-words text-slate-800">{m.caption}</p>}
-                  </div>
-                </li>
-              ))}
-            </ol>
+                    <p className="mt-0.5 whitespace-pre-wrap break-words text-sm text-slate-800">{a.body}</p>
+                  </li>
+                ))}
+              </ol>
+            )}
+            <div className="flex items-end gap-2">
+              <textarea
+                value={remark}
+                onChange={(e) => setRemark(e.target.value)}
+                rows={2}
+                placeholder="Type a remark…"
+                aria-label="Remark"
+                className="min-h-[44px] flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30"
+              />
+              <Button disabled={busy || !remark.trim()} onClick={async () => (await run(() => addCaseNote(c.id, remark.trim()))) && setRemark('')}>
+                Save remark
+              </Button>
+            </div>
           </Card>
         </div>
 
         <div className="space-y-5">
-          {error && <p className="rounded-xl bg-red-100 p-3 text-sm text-red-700">{error}</p>}
-
-          <Card className="space-y-3 p-5">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-medium text-slate-500">Status</span>
-              {solved ? <Badge color="green">Solved</Badge> : <Badge color="amber">Pending</Badge>}
-            </div>
-            <Button
-              full
-              variant={solved ? 'secondary' : 'primary'}
-              disabled={busy || !access.can_solve}
-              title={access.can_solve ? undefined : 'No solve access'}
-              onClick={() => run(() => setCaseSolved(c.id, !solved))}
-            >
-              {busy ? 'Saving…' : solved ? 'Reopen case' : 'Mark Solved'}
-            </Button>
-            {solved && (
-              <p className="text-xs text-slate-500">
-                Solved {formatTime(c.solved_at)}
-                {c.solved_by_email ? ` by ${c.solved_by_email}` : ''}
-              </p>
-            )}
-          </Card>
-
-          <CaseLog c={head} record={req ? c : done} actions={log} />
-
           <Card className="p-5">
-            <SectionTitle>Details</SectionTitle>
+            <SectionTitle>Workshop</SectionTitle>
             <dl className="space-y-2.5 text-sm">
-              <Row label="Case No." value={caseNo(head)} />
-              <Row
-                label="Company"
-                value={
-                  company === undefined ? (
-                    '…'
-                  ) : company ? (
-                    company.name + (company.cmms_enabled ? '' : ' (CMMS 2 off)')
-                  ) : (
-                    <span>
-                      Not linked ·{' '}
-                      <Link to="/settings" className="text-brand hover:underline">
-                        add this number to a company
-                      </Link>
-                    </span>
-                  )
-                }
-              />
-              <Row label="Sent by" value={c.sender_name || '—'} />
-              <Row label="Phone" value={formatSender(c.wa_from)} />
-              <Row label="Opened" value={formatTime(c.opened_at)} />
-              <Row label="Photos" value={String(photos.length)} />
-              <Row label="Messages" value={String(c.messages.length)} />
+              <Row label="Supplier" value={supplier?.name || '— Not assigned —'} />
+              <Row label="Assigned" value={job.supplier_id && job.assigned_at ? formatShort(job.assigned_at) : '—'} />
+              <Row label="Sent out" value={job.sent_at ? formatShort(job.sent_out_at || job.sent_at + 'T00:00:00', Boolean(job.sent_out_at)) : 'Not sent yet'} />
+              {job.sent_at && job.sent_via && <Row label="Sent by" value={job.sent_via === 'email' ? 'Email' : 'WhatsApp'} />}
             </dl>
-            <p className="mt-4 rounded-xl bg-brand-light/60 p-3 text-xs leading-relaxed text-slate-600">
-              To add to this case from WhatsApp, reply to the “Case #{head.case_no} created” message, or write{' '}
-              <span className="font-semibold text-brand">#{head.case_no}</span> in the text or photo caption.
-            </p>
           </Card>
         </div>
       </div>
@@ -433,7 +326,7 @@ export default function CaseDetail() {
 function Info({ label, value }) {
   return (
     <div>
-      <dt className="text-xs font-medium uppercase tracking-wide text-slate-400">{label}</dt>
+      <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</dt>
       <dd className="mt-0.5 whitespace-pre-wrap break-words text-slate-800">
         {value || <span className="text-slate-400">—</span>}
       </dd>
@@ -447,46 +340,5 @@ function Row({ label, value }) {
       <dt className="text-slate-500">{label}</dt>
       <dd className="break-words text-slate-800">{value}</dd>
     </div>
-  )
-}
-
-// Everything that happened to the case, oldest first: reported, approved, sent
-// to the workshop, updates to the worker, notes, the work recorded, closed /
-// reopened. For a request and its record, both cases' steps in one list.
-function CaseLog({ c, record, actions }) {
-  const ACT = {
-    sent: (a) => ({ dot: a.delivery === 'failed' ? 'bg-red-500' : 'bg-brand', title: `${a.delivery === 'failed' ? 'Send failed' : 'Sent'} to ${a.supplier_name || 'supplier'}`, body: a.delivery === 'failed' ? a.error : a.body }),
-    update: (a) => ({ dot: 'bg-amber-500', title: 'Update to worker', body: a.body }),
-    note: (a) => ({ dot: 'bg-slate-400', title: 'Note', body: a.body }),
-    closed: (a) => ({ dot: 'bg-emerald-500', title: 'Case closed', body: a.body }),
-    reopened: (a) => ({ dot: 'bg-slate-400', title: 'Case reopened', body: a.body })
-  }
-  const steps = [
-    { key: 'opened', at: c.opened_at, dot: 'bg-amber-500', title: 'Reported', by: c.sender_name || formatSender(c.wa_from) },
-    ...(c.approved_at ? [{ key: 'approved', at: c.approved_at, dot: 'bg-emerald-500', title: 'Approved' }] : []),
-    ...(record && record.id !== c.id
-      ? [{ key: 'record', at: record.opened_at, dot: 'bg-emerald-600', title: `${CASE_TYPES[caseType(record)].label} recorded`, by: record.sender_name || formatSender(record.wa_from) }]
-      : []),
-    ...actions.filter((a) => ACT[a.kind]).map((a) => ({ key: a.id, at: a.created_at, by: a.created_by_email, ...ACT[a.kind](a) }))
-  ]
-  if (c.status === 'solved' && c.solved_at && !actions.some((a) => a.kind === 'closed')) steps.push({ key: 'solved', at: c.solved_at, dot: 'bg-emerald-500', title: 'Solved', by: c.solved_by_email })
-  steps.sort((a, b) => String(a.at).localeCompare(String(b.at)))
-  return (
-    <Card className="p-5">
-      <SectionTitle>Log</SectionTitle>
-      <ol className="relative space-y-3 border-l-2 border-slate-200 pl-5">
-        {steps.map((st) => (
-          <li key={st.key} className="relative">
-            <span className={`absolute -left-[27px] top-1 h-3 w-3 rounded-full ring-4 ring-white ${st.dot}`} />
-            <p className="text-sm font-semibold text-slate-800">{st.title}</p>
-            <p className="text-xs text-slate-500">
-              {formatTime(st.at)}
-              {st.by ? ` · ${st.by}` : ''}
-            </p>
-            {st.body && <p className="mt-1 whitespace-pre-wrap rounded-lg bg-slate-50 px-2.5 py-1.5 text-sm text-slate-700">{st.body}</p>}
-          </li>
-        ))}
-      </ol>
-    </Card>
   )
 }

@@ -40,6 +40,7 @@ export default function DieselUsers() {
   // A module admin cannot change their own access (another admin or a super admin does)
   const isMe = (uid) => !isSuperAdmin && uid === user?.id
   const [pool, setPool] = useState([]) // everyone MJM Intranet allows in this company's Fuel Manage
+  const [scoped, setScoped] = useState(false) // MJM Intranet sends who has Fuel in THIS company
   const [added, setAdded] = useState(new Set()) // added with "+ Add user" (shown before Update)
   const [adding, setAdding] = useState(false)
   const [saved, setSaved] = useState({}) // user_id → perms in the database
@@ -56,6 +57,7 @@ export default function DieselUsers() {
       const byUser = Object.fromEntries(rows.map((r) => [r.user_id, r.perms || {}]))
       setSaved(byUser)
       setPerms(byUser)
+      setScoped(Boolean(fuelCo?.scoped))
       if (fuelCo?.scoped) {
         // Only the people MJM Intranet opens Fuel for in THIS company (not everyone of the Intranet)
         const here = new Set(fuelCo.users || [])
@@ -81,7 +83,10 @@ export default function DieselUsers() {
   // approver here, or added with "+ Add user"), not everyone the Intranet allows. "+ Add user"
   // picks from the rest of the Intranet's list for this company.
   const named = new Set(Object.values(perms).flatMap((pm) => [...approveFor(pm), ...topupApproveFor(pm)]))
-  const people = pool.filter((p) => added.has(p.user_id) || inFuel(perms[p.user_id]) || named.has(p.user_id))
+  // Someone MJM Intranet opens Fuel for in this company is in the list at once (the Intranet icon
+  // already lets them in), unless removed here ("Remove from this company": every page Off).
+  const removedHere = (pm) => ['claims', 'usage', 'cards'].every((k) => (pm?.fuel_off || []).includes(k))
+  const people = pool.filter((p) => added.has(p.user_id) || inFuel(perms[p.user_id]) || named.has(p.user_id) || (scoped && !removedHere(perms[p.user_id])))
   const others = pool.filter((p) => !people.includes(p))
   const addUser = (p) => {
     setAdded((a) => new Set([...a, p.user_id]))
