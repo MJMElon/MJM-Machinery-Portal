@@ -1,8 +1,10 @@
 import { Link } from 'react-router-dom'
 import { ModuleTile, TileGrid } from '../components/ModuleTile.jsx'
-import { DieselIcon, MachineRecordIcon, MachineryIcon, MachTrekIcon, PieceRateIcon, UserAccessIcon, WorkerIcon } from '../components/AppIcons.jsx'
+import { DieselIcon, MachineryIcon, MachTrekIcon, PieceRateIcon, SettingsIcon, SupplierIcon, UserAccessIcon, WorkerIcon } from '../components/AppIcons.jsx'
 import { StatusDashboard } from '../components/machinery/StatusDashboard.jsx'
 import { Card, Spinner } from '../components/ui.jsx'
+import { useEffect, useState } from 'react'
+import { canEditBenchmarks } from '../lib/cmms.js'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { useCompany } from '../lib/CompanyContext.jsx'
 import { EMBEDDED } from '../components/Shell.jsx'
@@ -21,9 +23,14 @@ export default function PortalHome() {
   const show = portalModules(current, perms, isSuperAdmin)
   const userAccess = Boolean(show.userAccess)
   const operation = show.cmms || show.fuel || show.worker || show.machtrek
-  // Machinery Record (meter readings, dipping): in HQ Admin
-  const records = Boolean(current?.cmms_enabled && perms.can('records', 'view'))
-  const hq = userAccess || records || show.pieceRate
+  // Supplier / Workshop Profile and Master Setting (benchmarks, insurance companies): in HQ Admin
+  const suppliers = Boolean(current?.cmms_enabled && perms.can('suppliers', 'view'))
+  const [benchAdmin, setBenchAdmin] = useState(false)
+  useEffect(() => {
+    canEditBenchmarks().then(setBenchAdmin)
+  }, [])
+  const master = Boolean(current?.cmms_enabled && (benchAdmin || perms.adminOf('machinery')))
+  const hq = userAccess || suppliers || master || show.pieceRate
   if (EMBEDDED) return <p className="p-6 text-center text-sm text-slate-500">This is the CMMS 2 main page. Close this window to go back to it.</p>
 
   if (!loaded || (current && !perms.loaded))
@@ -83,7 +90,8 @@ export default function PortalHome() {
         {hq && (
           <Group key="hq" title="HQ Admin">
             <TileGrid orderKey="home-hq">
-              {records && <ModuleTile key="records" to="/cmms/records" label={'Machinery\nRecord'} Icon={MachineRecordIcon} />}
+              {suppliers && <ModuleTile key="suppliers" to="/cmms/suppliers" label={'Supplier / Workshop\nProfile'} Icon={SupplierIcon} />}
+              {master && <ModuleTile key="master" to="/cmms/settings" label={'Master\nSetting'} Icon={SettingsIcon} />}
               {show.pieceRate && <ModuleTile key="piece-rates" to="/piece-rates" label="Piece Rate" Icon={PieceRateIcon} />}
               {userAccess && <ModuleTile key="users" to="/settings/users" label="User Access" Icon={UserAccessIcon} />}
             </TileGrid>

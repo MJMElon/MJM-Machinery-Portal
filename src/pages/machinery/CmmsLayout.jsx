@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { Link, Navigate, Outlet, useLocation } from 'react-router-dom'
-import { MachineProfileIcon, MachineRecordIcon, RenewalIcon, SettingsIcon, SupplierIcon, WorkManageIcon } from '../../components/AppIcons.jsx'
+import { MachineProfileIcon, MachineRecordIcon, RenewalIcon, SupplierIcon, WorkManageIcon } from '../../components/AppIcons.jsx'
 import { IconChevron } from '../../components/icons.jsx'
 import { EMBEDDED } from '../../components/Shell.jsx'
 import { Spinner } from '../../components/ui.jsx'
@@ -14,25 +14,17 @@ import { usePerms } from '../../lib/perms.js'
 const CMMS_PAGES = [
   { path: '/cmms/work', sections: ['work'], label: 'Repair & Maintenance Work Manage', Icon: WorkManageIcon },
   { path: '/cmms/machines', sections: ['machines'], label: 'Machinery Profile', Icon: MachineProfileIcon },
-  { path: '/cmms/suppliers', sections: ['suppliers'], label: 'Supplier / Workshop Profile List', Icon: SupplierIcon },
+  { path: '/cmms/suppliers', home: true, sections: ['suppliers'], label: 'Supplier / Workshop Profile List', Icon: SupplierIcon },
   { path: '/cmms/renewal', sections: ['machines'], label: 'Machinery Renewal', Icon: RenewalIcon },
   { path: '/cmms/records', sections: ['records'], label: 'Monthly Record', Icon: MachineRecordIcon },
-  { path: '/cmms/settings', master: true, label: 'Master Setting', Icon: SettingsIcon }
+  { path: '/cmms/settings', home: true, master: true, label: 'Master Setting' }
 ]
 
 // The side tab, top to bottom. An entry with `items` opens out to show them when clicked.
 // `to` = path (+ query); `match` tells the two Monthly Record pages apart (same path).
 const NAV = [
   { to: '/cmms/work', label: 'Repair & Maintenance Work Manage', Icon: WorkManageIcon },
-  {
-    key: 'profile',
-    label: 'Profile Manage',
-    Icon: MachineProfileIcon,
-    items: [
-      { to: '/cmms/machines', label: 'Machinery Profile' },
-      { to: '/cmms/suppliers', label: 'Supplier / Workshop Profile List' }
-    ]
-  },
+  { to: '/cmms/machines', label: 'Machinery Profile', Icon: MachineProfileIcon },
   { to: '/cmms/renewal', label: 'Machinery Renewal', Icon: RenewalIcon },
   {
     key: 'monthly',
@@ -42,8 +34,7 @@ const NAV = [
       { to: '/cmms/records', label: 'SMU Record', match: (q) => q.get('tab') !== 'dipping' },
       { to: '/cmms/records?tab=dipping', label: 'Diesel Tank Dipping Record', match: (q) => q.get('tab') === 'dipping' }
     ]
-  },
-  { to: '/cmms/settings', label: 'Master Setting', Icon: SettingsIcon }
+  }
 ]
 const pathOf = (to) => to.split('?')[0]
 
@@ -51,9 +42,7 @@ const PRELOAD = [
   () => import('./WorkManage.jsx'),
   () => import('./MachineryProfile.jsx'),
   () => import('./MachineryRenewal.jsx'),
-  () => import('./SupplierList.jsx'),
-  () => import('./MachineryRecord.jsx'),
-  () => import('./MasterSetting.jsx')
+  () => import('./MachineryRecord.jsx')
 ]
 
 // Machinery Manage: the status dashboard on top of every page (also inside a case or
@@ -84,18 +73,24 @@ export default function CmmsLayout() {
   const pages = CMMS_PAGES.filter((p) => (p.master ? benchAdmin || perms.adminOf('machinery') : p.sections.some((s) => perms.can(s, 'view'))))
   // /cmms, or a page this person may not view (e.g. after changing company)
   const notAllowed = CMMS_PAGES.some((p) => p.path === path && !p.master) && !pages.some((p) => p.path === path)
+  // `home` pages (Supplier / Workshop Profile, Master Setting) are opened from the CMMS 2 main
+  // page: on their own, without the side tab
+  const side = pages.filter((p) => !p.home)
+  const homePage = CMMS_PAGES.find((p) => p.home && (path === p.path || path.startsWith(p.path + '/')))
+  if (homePage && pages.includes(homePage)) return <Outlet />
+  if (homePage && !homePage.master) return <Navigate to="/" replace />
   if (path === '/cmms' || notAllowed) {
-    if (pages.length) return <Navigate to={pages[0].path} replace />
+    if (side.length) return <Navigate to={side[0].path} replace />
     return <p className="mx-auto mt-10 max-w-md text-center text-sm text-slate-500">No Machinery Manage access yet. Ask your admin to give you access in CMMS 2 User Access.</p>
   }
 
-  if (EMBEDDED || !pages.length) return <Outlet />
+  if (EMBEDDED || !side.length) return <Outlet />
   // one fade per tab (not when going deeper inside a tab)
   const tabKey = CMMS_PAGES.find((p) => path === p.path || path.startsWith(p.path + '/'))?.path || 'page'
   return (
     <div>
       <div className="lg:flex lg:items-start lg:gap-6">
-        <SideTab pages={pages} path={path} />
+        <SideTab pages={side} path={path} />
         {/* The page of the chosen tab, in a box that lines up with the side tab. The box keeps
             a full screen of height, so the page does not jump while the next tab loads; the
             tab's page fades in. */}
