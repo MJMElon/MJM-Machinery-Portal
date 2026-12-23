@@ -1,3 +1,4 @@
+import { PIECE_RATE_UNITS_DEFAULT } from '../../machtrek/db/models.js'
 import { supabase, ADMIN_TABLE } from './supabase.js'
 import { usePerms } from './perms.js'
 
@@ -601,7 +602,7 @@ export const CASE_STATUS_DEFAULT = [
   { name: 'Complete', when: 'complete' }
 ]
 export const RENEWAL_DUE_DEFAULT = { insurance: 30, road_tax: 30, puspakom: 30 }
-const MASTER_DEFAULT = { case_statuses: CASE_STATUS_DEFAULT, renewal_due_days: RENEWAL_DUE_DEFAULT, machine_catalog: [] }
+const MASTER_DEFAULT = { case_statuses: CASE_STATUS_DEFAULT, renewal_due_days: RENEWAL_DUE_DEFAULT, machine_catalog: [], piece_rate_units: PIECE_RATE_UNITS_DEFAULT }
 const masterCache = {}
 /** A preset of Master Setting; its default before the migration or when it cannot be read. */
 export function getMasterSetting(key) {
@@ -616,7 +617,7 @@ export function getMasterSetting(key) {
 }
 export async function saveMasterSetting(key, value) {
   const { error } = await supabase.from('machinery_master_settings').upsert({ key, value, updated_at: new Date().toISOString() })
-  if (error) throw missing(error) ? new Error('Run supabase/migrations/20270305120000_master_settings.sql in the Supabase SQL Editor first.') : error.code === '23514' ? new Error('Run supabase/migrations/20270306120000_machine_catalog.sql in the Supabase SQL Editor first.') : friendly(error)
+  if (error) throw missing(error) ? new Error('Run supabase/migrations/20270305120000_master_settings.sql in the Supabase SQL Editor first.') : error.code === '23514' ? new Error('Run the newest supabase/migrations master-setting file in the Supabase SQL Editor first.') : friendly(error)
   delete masterCache[key]
 }
 /** Master Setting → Machinery type: [{ type, brands: [{ name, models: [] }] }] ([] = not set up yet). */

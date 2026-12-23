@@ -1,10 +1,11 @@
-import { useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { getMeta } from '../../db/database.js'
 import { formatMoney, formatRate } from '../../lib/format.js'
 import { parseGeoFile, countPoints } from '../../lib/geofile.js'
 import { isDistanceUnit } from '../../lib/dashboard.js'
-import { HOURLY_RATE_NAME, HOURLY_RATE_UNIT } from '../../db/models.js'
+import { HOURLY_RATE_NAME, HOURLY_RATE_UNIT, PIECE_RATE_UNITS_DEFAULT } from '../../db/models.js'
+import { supabase } from '../../sync/supabase.js'
 import {
   listPieceRates,
   upsertPieceRate,
@@ -76,88 +77,218 @@ export function PieceRates() {
   }
   if (!companyId) return <p className="py-10 text-center text-sm text-slate-500">Choose a company first.</p>
   if (machineId) return <MachineDetail companyId={companyId} machineId={machineId} onBack={() => setMachineId(null)} />
-  return <CompanyRates companyId={companyId} companyName={user.companyName} onOpenMachine={setMachineId} />
+  return <CompanyRates companyId={companyId} onOpenMachine={setMachineId} />
 }
 
-function CompanyRates({ companyId, companyName, onOpenMachine }) {
+// The company's machines, each a bar (name, location) with its work under it: description in
+// English and in Malay, unit, rate. The pencil turns every row into boxes to change, add or
+// remove work; Save writes them all. A click on a machine's bar (not while editing) opens the
+// machine: its hourly rate.
+const stripCode = (name) => String(name || '').replace(/^M\d{4}\s*·\s*/, '')
+const cell = 'h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30'
+function CompanyRates({ companyId, onOpenMachine }) {
   const machines = useLiveQuery(() => listMachines({ companyId, includeInactive: true }), [companyId])
   const allRates = useLiveQuery(() => listPieceRates({ includeInactive: true }), [], [])
   const [q, setQ] = useState('')
+  const [info, setInfo] = useState(new Map()) // machine id → { name, reg, loc } from Machinery Profile
+  const [units, setUnits] = useState(PIECE_RATE_UNITS_DEFAULT)
+  const [draft, setDraft] = useState(null) // editing: { [rate id]: { machineId, name, nameMs, unit, price, isNew, gone } }
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let live = true
+    setDraft(null)
+    if (!supabase) return
+    Promise.all([
+      supabase.from('machinery_machines').select('id, name, reg_no, location_id').eq('company_id', companyId),
+      supabase.from('machinery_company_locations').select('id, name, short_name').eq('company_id', companyId),
+      supabase.from('machinery_master_settings').select('value').eq('key', 'piece_rate_units').maybeSingle()
+    ]).then(([m, l, u]) => {
+      if (!live) return
+      const loc = new Map((l.data || []).map((x) => [x.id, x.short_name || x.name]))
+      setInfo(new Map((m.data || []).map((x) => [x.id, { name: x.name, reg: x.reg_no, loc: loc.get(x.location_id) || '' }])))
+      if (Array.isArray(u.data?.value) && u.data.value.length) setUnits(u.data.value.map(String))
+    })
+    return () => {
+      live = false
+    }
+  }, [companyId])
+
   if (!machines)
     return (
       <div className="flex justify-center py-20 text-brand">
         <Spinner className="h-7 w-7" />
       </div>
     )
+  const editing = draft != null
   const by = new Map()
   for (const r of allRates || []) {
     if (r.name === HOURLY_RATE_NAME) continue
     if (!by.has(r.machineId)) by.set(r.machineId, [])
     by.get(r.machineId).push(r)
   }
+  const label = (m) => info.get(m.id)?.name || stripCode(m.name)
   const t = q.trim().toLowerCase()
+  const hit = (m) => !t || [label(m), info.get(m.id)?.reg, info.get(m.id)?.loc, ...(by.get(m.id) || []).flatMap((r) => [r.name, r.nameMs])].some((v) => String(v || '').toLowerCase().includes(t))
   const list = machines
-    .filter((m) => !t || m.name.toLowerCase().includes(t) || (by.get(m.id) || []).some((r) => r.name.toLowerCase().includes(t)))
-    // machines that already have rates first, then by name
-    .sort((a, b) => Number(Boolean(by.get(b.id)?.length)) - Number(Boolean(by.get(a.id)?.length)) || a.name.localeCompare(b.name, undefined, { numeric: true }))
-  const withRates = machines.filter((m) => by.get(m.id)?.length).length
+    // looking: only machines that have work; editing: every machine, to add work to it
+    .filter((m) => (editing ? m.active || by.get(m.id)?.length : by.get(m.id)?.length) && hit(m))
+    .sort((a, b) => Number(Boolean(by.get(b.id)?.length)) - Number(Boolean(by.get(a.id)?.length)) || label(a).localeCompare(label(b), undefined, { numeric: true }))
+
+  const start = () => {
+    const d = {}
+    for (const rs of by.values()) for (const r of rs) d[r.id] = { machineId: r.machineId, name: r.name || '', nameMs: r.nameMs || '', unit: r.unit || '', price: String(r.price ?? ''), active: r.active }
+    setDraft(d)
+    setError('')
+  }
+  const set = (id, patch) => setDraft((d) => ({ ...d, [id]: { ...d[id], ...patch } }))
+  const add = (machineId) => setDraft((d) => ({ ...d, ['new-' + Math.random().toString(36).slice(2)]: { machineId, name: '', nameMs: '', unit: units[0] || '', price: '', active: true, isNew: true } }))
+  const rowsOf = (m) => (editing ? Object.entries(draft).filter(([, r]) => r.machineId === m.id && !r.gone).map(([id, r]) => ({ id, ...r })) : by.get(m.id) || [])
+
+  async function save() {
+    const rows = Object.entries(draft)
+    const bad = rows.find(([, r]) => !r.gone && (!r.name.trim() || !r.unit.trim() || r.price === '' || !(Number(r.price) >= 0)))
+    if (bad) return setError('Every work needs an English description, a unit and a rate.')
+    setBusy(true)
+    setError('')
+    try {
+      const old = new Map((allRates || []).map((r) => [r.id, r]))
+      for (const [id, r] of rows) {
+        if (r.gone) {
+          if (!r.isNew) await deletePieceRate(id)
+          continue
+        }
+        const o = old.get(id)
+        const same = o && o.name === r.name.trim() && (o.nameMs || '') === r.nameMs.trim() && o.unit === r.unit.trim() && Number(o.price) === Number(r.price)
+        if (!same) await upsertPieceRate({ id: r.isNew ? undefined : id, machineId: r.machineId, name: r.name, nameMs: r.nameMs, unit: r.unit, price: r.price, active: r.active })
+      }
+      setDraft(null)
+    } catch (e) {
+      setError(e.message || 'Could not save.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
-    <div className="space-y-4 pb-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-bold text-slate-800">Machinery Piece Rate</h1>
-          <p className="text-sm text-slate-500">
-            {companyName} · {withRates} of {machines.length} machines have rates
-          </p>
-        </div>
-        <TextInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search machine or work…" className="h-10 sm:w-72" />
+    <div className="space-y-3 pb-6">
+      <div className="flex items-center justify-end gap-2">
+        <TextInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search" className="h-10 sm:w-72" />
+        {editing ? (
+          <>
+            <Button variant="secondary" onClick={() => setDraft(null)} disabled={busy}>
+              Cancel
+            </Button>
+            <Button onClick={save} disabled={busy}>
+              {busy ? 'Saving…' : 'Save'}
+            </Button>
+          </>
+        ) : (
+          <button type="button" onClick={start} title="Edit the work, units and rates" aria-label="Edit" className="flex h-10 w-11 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:border-brand hover:text-brand">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 20h9" />
+              <path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z" />
+            </svg>
+          </button>
+        )}
       </div>
+      {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       <Card className="overflow-hidden">
         {list.length === 0 ? (
-          <p className="px-5 py-10 text-center text-sm text-slate-500">{machines.length ? 'Nothing matches the search.' : 'No machines in this company. Add them in Machinery Profile.'}</p>
+          <p className="px-5 py-10 text-center text-sm text-slate-500">{t ? 'Nothing matches the search.' : machines.length ? 'No piece rate yet. Press the pencil to add work to a machine.' : 'No machines in this company. Add them in Machinery Profile.'}</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] text-sm">
+            <table className="w-full min-w-[760px] table-fixed text-sm">
+              <colgroup>
+                <col />
+                <col />
+                <col className="w-32" />
+                <col className="w-32" />
+                {editing && <col className="w-12" />}
+              </colgroup>
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  <th className="px-4 py-2.5">Machine</th>
-                  <th className="px-3 py-2.5">Work</th>
+                  <th className="px-4 py-2.5">Work description (English)</th>
+                  <th className="px-3 py-2.5">Work description (Malay)</th>
                   <th className="px-3 py-2.5">Unit</th>
                   <th className="px-3 py-2.5 text-right">Rate</th>
+                  {editing && <th />}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody>
                 {list.map((m) => {
-                  const rs = by.get(m.id) || []
-                  const rows = rs.length ? rs : [null]
-                  return rows.map((r, i) => (
-                    <tr key={m.id + (r?.id || '')} onClick={() => onOpenMachine(m.id)} className="cursor-pointer hover:bg-slate-50">
-                      {i === 0 && (
-                        <td rowSpan={rows.length} className="border-r border-slate-100 px-4 py-2.5 align-top">
-                          <span className={`font-semibold ${m.active ? 'text-slate-800' : 'text-slate-500'}`}>{m.name}</span>
-                          {!m.active && <span className="ml-2 text-xs text-slate-500">Inactive</span>}
+                  const rs = rowsOf(m)
+                  const i = info.get(m.id)
+                  return (
+                    <Fragment key={m.id}>
+                      {/* the machine: one bar across the columns */}
+                      <tr onClick={editing ? undefined : () => onOpenMachine(m.id)} className={`border-y border-slate-300 bg-slate-800 text-white ${editing ? '' : 'cursor-pointer hover:bg-slate-700'}`}>
+                        <td colSpan={editing ? 5 : 4} className="px-4 py-2">
+                          <span className="flex flex-wrap items-center justify-between gap-x-4 gap-y-0.5">
+                            <span className="font-bold tracking-tight">
+                              {label(m)}
+                              {i?.reg && i.reg !== i.name && <span className="ml-2 font-medium text-slate-300">{i.reg}</span>}
+                              {!m.active && <span className="ml-2 text-xs font-medium text-slate-300">Inactive</span>}
+                            </span>
+                            <span className="text-xs font-semibold uppercase tracking-wide text-slate-200">{i?.loc || ''}</span>
+                          </span>
                         </td>
+                      </tr>
+                      {rs.map((r) =>
+                        editing ? (
+                          <tr key={r.id} className="border-b border-slate-100">
+                            <td className="px-3 py-1.5 pl-4">
+                              <input value={r.name} onChange={(e) => set(r.id, { name: e.target.value })} placeholder="English" aria-label="Work description (English)" maxLength={120} className={cell} />
+                            </td>
+                            <td className="px-3 py-1.5">
+                              <input value={r.nameMs} onChange={(e) => set(r.id, { nameMs: e.target.value })} placeholder="Malay" aria-label="Work description (Malay)" maxLength={120} className={cell} />
+                            </td>
+                            <td className="px-3 py-1.5">
+                              <select value={r.unit} onChange={(e) => set(r.id, { unit: e.target.value })} aria-label="Unit" className={cell}>
+                                {!units.includes(r.unit) && <option value={r.unit}>{r.unit || 'Choose'}</option>}
+                                {units.map((u) => (
+                                  <option key={u} value={u}>
+                                    {u}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="px-3 py-1.5">
+                              <input type="number" min="0" step="any" value={r.price} onChange={(e) => set(r.id, { price: e.target.value })} aria-label="Rate" className={`${cell} text-right tabular-nums`} />
+                            </td>
+                            <td className="pr-2">
+                              <button type="button" onClick={() => set(r.id, { gone: true })} aria-label="Remove this work" title="Remove this work" className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600">
+                                <IconTrash width={16} height={16} />
+                              </button>
+                            </td>
+                          </tr>
+                        ) : (
+                          <tr key={r.id} className="border-b border-slate-100">
+                            <td className={`px-4 py-2.5 ${r.active ? 'text-slate-800' : 'text-slate-500 line-through'}`}>{r.name}</td>
+                            <td className="px-3 py-2.5 text-slate-700">{r.nameMs || '-'}</td>
+                            <td className="px-3 py-2.5 text-slate-600">{r.unit}</td>
+                            <td className="px-3 py-2.5 text-right tabular-nums text-slate-800">{formatRate(r.price)}</td>
+                          </tr>
+                        )
                       )}
-                      {r ? (
-                        <>
-                          <td className={`px-3 py-2.5 ${r.active ? 'text-slate-800' : 'text-slate-500 line-through'}`}>{r.name}</td>
-                          <td className="px-3 py-2.5 text-slate-600">{r.unit}</td>
-                          <td className="px-3 py-2.5 text-right tabular-nums text-slate-800">{formatRate(r.price)}</td>
-                        </>
-                      ) : (
-                        <td colSpan={3} className="px-3 py-2.5 text-slate-500">
-                          No rate yet. Click to add.
-                        </td>
+                      {editing && (
+                        <tr className="border-b border-slate-100">
+                          <td colSpan={5} className="px-4 py-1.5">
+                            <button type="button" onClick={() => add(m.id)} className="inline-flex min-h-9 items-center gap-1.5 text-sm font-semibold text-brand hover:underline">
+                              <IconPlus width={15} height={15} /> Add work
+                            </button>
+                          </td>
+                        </tr>
                       )}
-                    </tr>
-                  ))
+                    </Fragment>
+                  )
                 })}
               </tbody>
             </table>
           </div>
         )}
       </Card>
-      <p className="text-xs text-slate-500">Click a machine to add or change its rates and its hourly rate.</p>
     </div>
   )
 }
