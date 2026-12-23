@@ -18,8 +18,8 @@ import { printMachineLabels } from '../../lib/machineMatch.js'
 const LIST_TABS = {
   estate: { label: 'Estate machinery' },
   hq: { label: 'HQ vehicle' },
-  inactive: { label: 'Inactive' },
-  insurance_only: { label: 'Insurance only' }
+  insurance_only: { label: 'Insurance only' },
+  inactive: { label: 'Inactive' }
 }
 // The value a column filter looks at
 function colValue(m, k) {
@@ -185,7 +185,7 @@ export default function MachineryProfile() {
               type="button"
               onClick={() => setTab(k)}
               className={`relative px-6 py-3 text-sm font-bold transition ${
-                tab === k ? 'bg-white text-brand' : k === 'inactive' ? 'text-red-600 hover:bg-white/60' : k === 'insurance_only' ? 'text-sky-700 hover:bg-white/60' : 'text-slate-600 hover:bg-white/60'
+                tab === k ? 'bg-white text-brand' : 'text-slate-600 hover:bg-white/60'
               }`}
             >
               {v.label}
@@ -218,9 +218,8 @@ export default function MachineryProfile() {
             <table className="w-full min-w-[860px] table-fixed text-sm">
               <colgroup>
                 <col className="w-16" />
+                {hasLocations && <col className="w-[12%]" />}
                 <col className="w-[22%]" />
-                <col className="w-[15%]" />
-                {hasLocations && <col className="w-[10%]" />}
                 <col />
                 <col className="w-[13%]" />
                 <col className="w-[15%]" />
@@ -229,9 +228,8 @@ export default function MachineryProfile() {
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                   <th className="px-5 py-2.5">No.</th>
-                  <th className="px-3 py-2.5">Machine name</th>
-                  <th className="px-3 py-2.5">{colHead('reg', 'Reg. no.')}</th>
                   {hasLocations && <th className="px-3 py-2.5">{colHead('loc', 'Location')}</th>}
+                  <th className="px-3 py-2.5">{colHead('reg', 'Reg. no.')}</th>
                   <th className="px-3 py-2.5">{colHead('type', 'Type')}</th>
                   <th className="px-3 py-2.5">{colHead('brand', 'Brand')}</th>
                   <th className="px-3 py-2.5">{colHead('model', 'Model')}</th>
@@ -243,13 +241,12 @@ export default function MachineryProfile() {
                   return (
                     <tr key={m.id} className="hover:bg-slate-50/60">
                       <td className="px-5 py-3 font-semibold tabular-nums text-slate-500" title={machineNo(m)}>{i + 1}</td>
+                      {hasLocations && <td className="px-3 py-3 text-slate-700" title={locationName.get(m.location_id) || ''}>{locationShort.get(m.location_id) || '—'}</td>}
                       <td className="break-words px-3 py-3">
-                        <Link to={`/cmms/machines/${m.id}`} className="font-semibold text-slate-800 hover:text-brand">
-                          {m.name}
+                        <Link to={`/cmms/machines/${m.id}`} title={m.name} className="font-semibold text-slate-800 hover:text-brand">
+                          {m.reg_no || m.name}
                         </Link>
                       </td>
-                      <td className="break-words px-3 py-3 text-slate-700">{m.reg_no || '—'}</td>
-                      {hasLocations && <td className="px-3 py-3 text-slate-700" title={locationName.get(m.location_id) || ''}>{locationShort.get(m.location_id) || '—'}</td>}
                       <td className="break-words px-3 py-3 text-slate-700">
                         {m.machine_type || '—'}
                         {m.hq_vehicle && <Badge color="violet" className="ml-1.5">HQ</Badge>}
