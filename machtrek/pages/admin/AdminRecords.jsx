@@ -73,8 +73,9 @@ export default function AdminRecords() {
       const op = operators.find((o) => o.id === initialOpId)
       if (op?.companyId) return setCompanyId(op.companyId)
     }
-    setCompanyId(companies[0].id)
-  }, [companies, companyId, isSite, initialOpId, operators, operatorsLoaded])
+    // the company chosen in CMMS 2 first
+    setCompanyId(companies.some((c) => c.id === user.companyId) ? user.companyId : companies[0].id)
+  }, [companies, companyId, isSite, initialOpId, operators, operatorsLoaded, user.companyId])
 
   // Site admins are locked to their own company.
   const effectiveCompanyId = isSite ? user.companyId : companyId

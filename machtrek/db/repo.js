@@ -515,13 +515,14 @@ export function getMachineMonthTasks({ machineId, monthKey }) {
  * new month only becomes the default (and reachable) once it has a claim.
  * Returns null when there are no claims yet.
  */
-export async function getLatestClaimMonth() {
+export async function getLatestClaimMonth(companyId = null) {
   const companyIds = new Set((await db.companies.toArray()).map((c) => c.id))
   const completed = await db.tasks.filter((t) => t.status === TaskStatus.COMPLETED).toArray()
   let max = null
   for (const t of completed) {
     if ((Number(t.amount) || 0) === 0) continue // RM0 work isn't a claim
     if (t.companyId && !companyIds.has(t.companyId)) continue // deleted company
+    if (companyId && t.companyId !== companyId) continue // another company's claim
     if (!max || t.monthKey > max) max = t.monthKey
   }
   return max

@@ -7,6 +7,7 @@ import { TaskStatus } from '../../db/models.js'
 import { monthKeyOf, monthLabel, shiftMonth, minRetainedMonthKey, formatMoney } from '../../lib/format.js'
 import { formatHours } from '../../lib/duration.js'
 import { Button, Card, EmptyState } from '../../components/ui.jsx'
+import { useAuth } from '../../auth/AuthContext.jsx'
 import { IconChevron, IconLock, IconUnlock, IconReport } from '../../components/icons.jsx'
 
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100
@@ -96,6 +97,8 @@ function buildPayroll(tasks, { opById = new Map(), claimByOp = new Map(), compan
 
 export default function PayrollReport() {
   const navigate = useNavigate()
+  // Only the company chosen in CMMS 2 (top bar): its operators and its total, not every company's
+  const { user } = useAuth()
   const [monthKey, setMonthKey] = useState(thisMonth())
 
   const currency = useLiveQuery(() => getMeta('currency', 'RM'), [], 'RM')
@@ -104,7 +107,7 @@ export default function PayrollReport() {
   const companies = useLiveQuery(() => listCompanies({ includeInactive: true }), [], undefined)
   const claims = useLiveQuery(() => listClaims({ monthKey }), [monthKey], [])
   // Latest month that actually has a claim (non-zero). undefined = still loading.
-  const latestClaimMonth = useLiveQuery(() => getLatestClaimMonth(), [], undefined)
+  const latestClaimMonth = useLiveQuery(() => getLatestClaimMonth(user?.companyId || null), [user?.companyId], undefined)
 
   const locked = useLiveQuery(() => isMonthLocked(monthKey), [monthKey], false)
 
@@ -123,7 +126,7 @@ export default function PayrollReport() {
   // Existing companies only — once loaded, work from deleted companies is dropped.
   const companyIds = companies ? new Set(companies.map((c) => c.id)) : null
   const companyById = new Map((companies || []).map((c) => [c.id, c]))
-  const report = buildPayroll(tasks || [], { opById, claimByOp, companyById, companyIds })
+  const report = buildPayroll(tasks || [], { opById, claimByOp, companyById, companyIds, companyFilter: user?.companyId || null })
   // Don't let "next" reach an empty new month — cap at the latest month with a
   // claim (or the current month when there are no claims at all yet).
   const forwardCap = latestClaimMonth && latestClaimMonth < thisMonth() ? latestClaimMonth : thisMonth()
