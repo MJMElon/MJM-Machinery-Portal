@@ -22,6 +22,7 @@ import {
   deleteOperator
 } from '../../db/repo.js'
 import PageHeader from '../../components/PageHeader.jsx'
+import { useAuth } from '../../auth/AuthContext.jsx'
 import { Button, Card, Field, TextInput, NumberInput, Select, Modal, Badge, Spinner } from '../../components/ui.jsx'
 import { IconPlus, IconTrash, IconChevron } from '../../components/icons.jsx'
 
@@ -62,8 +63,103 @@ export default function Settings({ mode = 'settings' }) {
 }
 
 /** CMMS 2 → Piece Rate: the rates MachTrek pays by, set per machine. */
+// Opens on the company chosen in CMMS 2 (top left): its machines with their work, unit and price.
 export function PieceRates() {
-  return <Settings mode="rates" />
+  const { user } = useAuth()
+  const companyId = user?.companyId
+  const [machineId, setMachineId] = useState(null)
+  const [seen, setSeen] = useState(companyId)
+  if (seen !== companyId) {
+    // another company chosen: back to its list
+    setSeen(companyId)
+    setMachineId(null)
+  }
+  if (!companyId) return <p className="py-10 text-center text-sm text-slate-500">Choose a company first.</p>
+  if (machineId) return <MachineDetail companyId={companyId} machineId={machineId} onBack={() => setMachineId(null)} />
+  return <CompanyRates companyId={companyId} companyName={user.companyName} onOpenMachine={setMachineId} />
+}
+
+function CompanyRates({ companyId, companyName, onOpenMachine }) {
+  const machines = useLiveQuery(() => listMachines({ companyId, includeInactive: true }), [companyId])
+  const allRates = useLiveQuery(() => listPieceRates({ includeInactive: true }), [], [])
+  const [q, setQ] = useState('')
+  if (!machines)
+    return (
+      <div className="flex justify-center py-20 text-brand">
+        <Spinner className="h-7 w-7" />
+      </div>
+    )
+  const by = new Map()
+  for (const r of allRates || []) {
+    if (r.name === HOURLY_RATE_NAME) continue
+    if (!by.has(r.machineId)) by.set(r.machineId, [])
+    by.get(r.machineId).push(r)
+  }
+  const t = q.trim().toLowerCase()
+  const list = machines
+    .filter((m) => !t || m.name.toLowerCase().includes(t) || (by.get(m.id) || []).some((r) => r.name.toLowerCase().includes(t)))
+    // machines that already have rates first, then by name
+    .sort((a, b) => Number(Boolean(by.get(b.id)?.length)) - Number(Boolean(by.get(a.id)?.length)) || a.name.localeCompare(b.name, undefined, { numeric: true }))
+  const withRates = machines.filter((m) => by.get(m.id)?.length).length
+  return (
+    <div className="space-y-4 pb-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-lg font-bold text-slate-800">Machinery Piece Rate</h1>
+          <p className="text-sm text-slate-500">
+            {companyName} · {withRates} of {machines.length} machines have rates
+          </p>
+        </div>
+        <TextInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search machine or work…" className="h-10 sm:w-72" />
+      </div>
+      <Card className="overflow-hidden">
+        {list.length === 0 ? (
+          <p className="px-5 py-10 text-center text-sm text-slate-500">{machines.length ? 'Nothing matches the search.' : 'No machines in this company. Add them in Machinery Profile.'}</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50/80 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <th className="px-4 py-2.5">Machine</th>
+                  <th className="px-3 py-2.5">Work</th>
+                  <th className="px-3 py-2.5">Unit</th>
+                  <th className="px-3 py-2.5 text-right">Rate</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {list.map((m) => {
+                  const rs = by.get(m.id) || []
+                  const rows = rs.length ? rs : [null]
+                  return rows.map((r, i) => (
+                    <tr key={m.id + (r?.id || '')} onClick={() => onOpenMachine(m.id)} className="cursor-pointer hover:bg-slate-50">
+                      {i === 0 && (
+                        <td rowSpan={rows.length} className="border-r border-slate-100 px-4 py-2.5 align-top">
+                          <span className={`font-semibold ${m.active ? 'text-slate-800' : 'text-slate-500'}`}>{m.name}</span>
+                          {!m.active && <span className="ml-2 text-xs text-slate-500">Inactive</span>}
+                        </td>
+                      )}
+                      {r ? (
+                        <>
+                          <td className={`px-3 py-2.5 ${r.active ? 'text-slate-800' : 'text-slate-500 line-through'}`}>{r.name}</td>
+                          <td className="px-3 py-2.5 text-slate-600">{r.unit}</td>
+                          <td className="px-3 py-2.5 text-right tabular-nums text-slate-800">{formatRate(r.price)}</td>
+                        </>
+                      ) : (
+                        <td colSpan={3} className="px-3 py-2.5 text-slate-500">
+                          No rate yet. Click to add.
+                        </td>
+                      )}
+                    </tr>
+                  ))
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+      <p className="text-xs text-slate-500">Click a machine to add or change its rates and its hourly rate.</p>
+    </div>
+  )
 }
 
 // ---------------------------------------------------------------------------
