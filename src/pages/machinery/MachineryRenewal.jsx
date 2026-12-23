@@ -134,7 +134,7 @@ export default function MachineryRenewal() {
       return known.length ? [RENEWAL_KINDS.length, Math.min(...known)] : [RENEWAL_KINDS.length + 1, 0]
     }
     const ranks = new Map(list.map((m) => [m.id, rank(m)]))
-    return list.sort((a, b) => ranks.get(a.id)[0] - ranks.get(b.id)[0] || ranks.get(a.id)[1] - ranks.get(b.id)[1] || String(a.reg_no || a.name).localeCompare(String(b.reg_no || b.name)))
+    return list.sort((a, b) => ranks.get(a.id)[0] - ranks.get(b.id)[0] || ranks.get(a.id)[1] - ranks.get(b.id)[1] || String(a.name || a.reg_no).localeCompare(String(b.name || b.reg_no)))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [machines, q, pick, statusPick, locPick, locations, dueDays])
   const isDue = (m) => RENEWAL_KINDS.some((k) => dueIn(m, k.key))
@@ -226,13 +226,14 @@ export default function MachineryRenewal() {
                       <td className="px-3 py-2">
                         {/* The machine's profile opens from This company only; All companies is a list to look at */}
                         {all || m.company_id !== current.id ? (
-                          <span className="text-sm font-semibold text-slate-800">{m.reg_no || m.name}</span>
+                          <span className="text-sm font-semibold text-slate-800">{m.name || m.reg_no}</span>
                         ) : (
                           <button type="button" onClick={() => setProfile({ mode: 'view', id: m.id })} title="Open the machine profile" className="text-left text-sm font-semibold text-slate-800 hover:text-brand hover:underline">
-                            {m.reg_no || m.name}
+                            {m.name || m.reg_no}
                           </button>
                         )}
-                        {m.reg_no && m.reg_no !== m.name && <span className="block text-xs text-slate-500">{m.name}</span>}
+                        {/* the code (Code / name) first, the car plate under it when there is one */}
+                        {m.name && m.reg_no && m.reg_no !== m.name && <span className="block text-xs text-slate-500">{m.reg_no}</span>}
                       </td>
                       {RENEWAL_KINDS.map((k) => (
                         <CoverCells key={k.key} c={cover(m, k.key)} onEdit={canEdit && m.company_id === current.id ? () => setDialog({ machine: m, kind: k.key }) : null} />
