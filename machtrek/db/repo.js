@@ -552,6 +552,7 @@ export async function upsertPieceRate(input) {
     id: input.id || uuid(),
     machineId: input.machineId ?? null,
     name: (input.name || '').trim(),
+    nameMs: (input.nameMs || '').trim(),
     unit: (input.unit || '').trim(),
     price: numOrNull(input.price) ?? 0,
     active: input.active !== false,

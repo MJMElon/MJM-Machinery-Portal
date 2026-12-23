@@ -34,11 +34,12 @@ const toRow = (b) => {
 const CATEGORIES = [
   ['repair', 'Repair Case Master Setting'],
   ['insurance', 'Insurance Master Setting'],
-  ['machinery', 'Machinery Type Master Setting']
+  ['machinery', 'Machinery Type Master Setting'],
+  ['piece_rate', 'Piece Rate Master Setting']
 ]
 export default function MasterSetting() {
   const [params, setParams] = useSearchParams()
-  const tab = ['insurance', 'machinery'].includes(params.get('tab')) ? params.get('tab') : 'repair'
+  const tab = ['insurance', 'machinery', 'piece_rate'].includes(params.get('tab')) ? params.get('tab') : 'repair'
   const [admin, setAdmin] = useState(false)
   useEffect(() => {
     canEditBenchmarks().then(setAdmin)
@@ -68,6 +69,8 @@ export default function MasterSetting() {
           </>
         ) : tab === 'machinery' ? (
           <MachineCatalog admin={admin} />
+        ) : tab === 'piece_rate' ? (
+          <PieceRateUnits admin={admin} />
         ) : (
           <>
             <RenewalDays admin={admin} />
@@ -176,6 +179,76 @@ function CaseStatuses({ admin }) {
             </button>
           )}
           {admin && changed && twice && <p className="mt-2 text-xs text-red-600">“{twice[1]}” is chosen on two statuses.</p>}
+        </>
+      )}
+    </Card>
+  )
+}
+
+// Piece rate units: the units a piece rate may be paid by (m, trip, pokok, …). Chosen on a rate
+// in Machinery Piece Rate. One list for all companies.
+function PieceRateUnits({ admin }) {
+  const [rows, setRows] = useState(null)
+  const [saved, setSaved] = useState('[]')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const load = () =>
+    getMasterSetting('piece_rate_units').then((v) => {
+      const r = (Array.isArray(v) ? v : []).map(String)
+      setRows(r)
+      setSaved(JSON.stringify(r))
+    })
+  useEffect(() => {
+    load()
+  }, [])
+  const changed = rows && JSON.stringify(rows) !== saved
+  const clean = (rows || []).map((r) => r.trim())
+  const bad = clean.some((r) => !r) || new Set(clean.map((r) => r.toLowerCase())).size !== clean.length
+  async function save() {
+    setBusy(true)
+    setError('')
+    try {
+      await saveMasterSetting('piece_rate_units', clean)
+      await load()
+    } catch (e) {
+      setError(e.message || 'Could not save.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Card className="p-5 sm:p-6">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-lg font-bold text-slate-900">Piece rate unit</h2>
+        {admin && <SaveBar show={changed} busy={busy} disabled={bad} onCancel={() => setRows(JSON.parse(saved))} onSave={save} />}
+      </div>
+      {error && <p className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {rows == null ? (
+        <div className="flex justify-center py-8 text-brand">
+          <Spinner className="h-6 w-6" />
+        </div>
+      ) : (
+        <>
+          <ul className="space-y-2">
+            {rows.map((r, i) => (
+              <li key={i} className="grid grid-cols-[2rem_minmax(0,16rem)_2.75rem] items-center gap-2">
+                <span className="text-center text-sm font-semibold tabular-nums text-slate-500">{i + 1}</span>
+                <input value={r} disabled={!admin} onChange={(e) => setRows((rs) => rs.map((x, n) => (n === i ? e.target.value : x)))} placeholder="e.g. trip" maxLength={20} aria-label={`Unit ${i + 1}`} className={INPUT} />
+                {admin && (
+                  <button type="button" onClick={() => setRows((rs) => rs.filter((_, n) => n !== i))} className="flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600" aria-label={`Remove ${r || 'unit'}`}>
+                    <IconTrash width={16} height={16} />
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+          {admin && (
+            <button type="button" onClick={() => setRows((rs) => [...rs, ''])} className="mt-3 text-sm font-semibold text-brand hover:underline">
+              + Add unit
+            </button>
+          )}
+          {admin && changed && bad && <p className="mt-2 text-xs text-red-600">Every unit needs a name, and no unit twice.</p>}
+          <p className="mt-3 text-xs text-slate-500">Removing a unit here does not change the rates that already use it.</p>
         </>
       )}
     </Card>

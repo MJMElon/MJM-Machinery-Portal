@@ -44,6 +44,8 @@ export const CreatedBy = {
 // (everything paid by the hour).
 export const HOURLY_RATE_NAME = 'Kerja jam'
 export const HOURLY_RATE_UNIT = 'jam'
+// The units a piece rate may use, until Master Setting → Piece Rate has its own list.
+export const PIECE_RATE_UNITS_DEFAULT = ['m', 'trip', 'hari', 'pokok', 'polibeg', 'MT', 'unit']
 
 /**
  * @typedef {Object} GeoPoint
