@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { ModuleTile, TileGrid } from '../components/ModuleTile.jsx'
-import { DieselIcon, MachineryIcon, MachTrekIcon, PieceRateIcon, SettingsIcon, SupplierIcon, UserAccessIcon, WorkerIcon } from '../components/AppIcons.jsx'
+import { DieselIcon, MachineryIcon, MachTrekIcon, PieceRateIcon, CompanyIcon, SettingsIcon, SupplierIcon, UserAccessIcon, WorkerIcon } from '../components/AppIcons.jsx'
 import { StatusDashboard } from '../components/machinery/StatusDashboard.jsx'
 import { Card, Spinner } from '../components/ui.jsx'
 import { useEffect, useState } from 'react'
@@ -29,8 +29,9 @@ export default function PortalHome() {
   useEffect(() => {
     canEditBenchmarks().then(setBenchAdmin)
   }, [])
+  const company = Boolean(isSuperAdmin || show.userAccess || perms.adminOf('machinery'))
   const master = Boolean(current?.cmms_enabled && (benchAdmin || perms.adminOf('machinery')))
-  const hq = userAccess || master || show.pieceRate
+  const hq = userAccess || master || company || show.pieceRate
   if (EMBEDDED) return <p className="p-6 text-center text-sm text-slate-500">This is the CMMS 2 main page. Close this window to go back to it.</p>
 
   if (!loaded || (current && !perms.loaded))
@@ -92,6 +93,8 @@ export default function PortalHome() {
           <Group key="hq" title="HQ Admin">
             <TileGrid orderKey="home-hq">
               {master && <ModuleTile key="master" to="/cmms/settings" label={'Master\nSetting'} Icon={SettingsIcon} />}
+              {/* The company's profile, locations and blocks (blocks come from Plantation Operation) */}
+              {company && <ModuleTile key="company" to="/settings" label={'Company\nSetting'} Icon={CompanyIcon} />}
               {show.pieceRate && <ModuleTile key="piece-rates" to="/piece-rates" label="Piece Rate" Icon={PieceRateIcon} />}
               {userAccess && <ModuleTile key="users" to="/settings/users" label="User Access" Icon={UserAccessIcon} />}
             </TileGrid>

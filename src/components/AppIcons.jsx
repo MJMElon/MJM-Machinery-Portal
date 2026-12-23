@@ -64,6 +64,19 @@ export function SettingsIcon({ className }) {
   )
 }
 
+// Company Setting: an office building.
+export function CompanyIcon({ className }) {
+  return (
+    <span className={className}>
+      <Tile id="ic-co" from="#0369a1" to="#075985" label="Company Setting">
+        <path d="M16 50V18a2 2 0 0 1 2-2h18a2 2 0 0 1 2 2v32" />
+        <path d="M38 28h8a2 2 0 0 1 2 2v20M12 50h40" />
+        <path d="M23 24h8M23 31h8M23 38h8M27 50v-6" />
+      </Tile>
+    </span>
+  )
+}
+
 // ---- Diesel Manage sub-module icons ---------------------------------------
 
 export function DieselClaimsIcon({ className }) {
