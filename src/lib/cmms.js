@@ -620,19 +620,28 @@ export async function saveMasterSetting(key, value) {
   if (error) throw missing(error) ? new Error('Run supabase/migrations/20270305120000_master_settings.sql in the Supabase SQL Editor first.') : error.code === '23514' ? new Error('Run the newest supabase/migrations master-setting file in the Supabase SQL Editor first.') : friendly(error)
   delete masterCache[key]
 }
-/** Master Setting → Machinery type: [{ type, brands: [{ name, models: [] }] }] ([] = not set up yet). */
-export const getMachineCatalog = () => getMasterSetting('machine_catalog').then((v) => (Array.isArray(v) ? v : []))
-/** Save the catalog; each rename ([{ level, type?, brand?, from, to }]) is carried over to the machines that use the name. */
-export async function saveMachineCatalog(value, renames) {
-  const { error } = await supabase.rpc('machinery_save_machine_catalog', { p_value: value, p_renames: renames })
-  if (error) throw missing(error) ? new Error('Run supabase/migrations/20270311120000_machine_catalog_link.sql in the Supabase SQL Editor first.') : friendly(error)
-  delete masterCache.machine_catalog
+const CATALOG_SQL = 'Run supabase/migrations/20270312120000_machine_catalog_per_company.sql in the Supabase SQL Editor first.'
+/**
+ * Master Setting → Machinery type, kept per company: [{ type, brands: [{ name, models: [] }] }]
+ * ([] = not set up yet). Without a company: the lists of every company the person is in, one
+ * after the other (for the supplier form: suppliers are shared by the companies).
+ */
+export async function getMachineCatalog(companyId) {
+  let q = supabase.from('machinery_machine_catalogs').select('value')
+  if (companyId) q = q.eq('company_id', companyId)
+  const { data, error } = await q
+  if (error) return []
+  return (data || []).flatMap((r) => (Array.isArray(r.value) ? r.value : []))
 }
-/** Add every type / brand / model the machines already carry to the catalog (nothing is removed). */
-export async function fillMachineCatalog() {
-  const { error } = await supabase.rpc('machinery_catalog_fill')
-  if (error) throw missing(error) ? new Error('Run supabase/migrations/20270311120000_machine_catalog_link.sql in the Supabase SQL Editor first.') : friendly(error)
-  delete masterCache.machine_catalog
+/** Save a company's catalog; each rename ([{ level, type?, brand?, from, to }]) is carried over to its machines that use the name. */
+export async function saveMachineCatalog(companyId, value, renames) {
+  const { error } = await supabase.rpc('machinery_save_machine_catalog', { p_company: companyId, p_value: value, p_renames: renames })
+  if (error) throw missing(error) ? new Error(CATALOG_SQL) : friendly(error)
+}
+/** Add every type / brand / model the company's machines already carry to its catalog (nothing is removed). */
+export async function fillMachineCatalog(companyId) {
+  const { error } = await supabase.rpc('machinery_catalog_fill', { p_company: companyId })
+  if (error) throw missing(error) ? new Error(CATALOG_SQL) : friendly(error)
 }
 /** The choices of a drop-down from the catalog: the brands of a type, the models of a brand (of that type, or of any type). */
 export function catalogChoices(catalog, type, brand) {

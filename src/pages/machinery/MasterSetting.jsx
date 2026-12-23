@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { useCompany } from '../../lib/CompanyContext.jsx'
 import { Button, Card, Modal, Spinner } from '../../components/ui.jsx'
 import { IconPencil, IconTrash } from '../../components/icons.jsx'
 import { CASE_STATUS_DEFAULT, MACHINE_TYPES, RENEWAL_DUE_DEFAULT, RENEWAL_KINDS, canEditBenchmarks, deleteInsurer, fillMachineCatalog, getMachineCatalog, saveMachineCatalog, getMasterSetting, listBenchmarks, listInsurers, saveBenchmarks, saveInsurer, saveMasterSetting } from '../../lib/cmms.js'
@@ -262,6 +263,7 @@ function PieceRateUnits({ admin }) {
 // and the supplier form choose from these lists, and the lists are linked to the machines: a
 // name changed here is changed on every machine that uses it (`o` = the name as it was loaded).
 function MachineCatalog({ admin }) {
+  const { current } = useCompany() // each company keeps its own list
   const [rows, setRows] = useState(null)
   const [saved, setSaved] = useState('')
   const [ti, setTi] = useState(0)
@@ -270,14 +272,18 @@ function MachineCatalog({ admin }) {
   const [error, setError] = useState('')
   const [note, setNote] = useState('')
   const load = () =>
-    getMachineCatalog().then((v) => {
+    getMachineCatalog(current.id).then((v) => {
       const r = v.map((t) => ({ type: t.type || '', o: t.type || '', brands: (t.brands || []).map((b) => ({ name: b.name || '', o: b.name || '', models: (b.models || []).map((m) => ({ name: m, o: m })) })) }))
       setRows(r)
       setSaved(JSON.stringify(r))
     })
   useEffect(() => {
-    load()
-  }, [])
+    setRows(null)
+    setTi(0)
+    setBi(0)
+    setNote('')
+    if (current) load()
+  }, [current?.id])
   const changed = rows && JSON.stringify(rows) !== saved
   const type = rows?.[ti]
   const brand = type?.brands[bi]
@@ -309,9 +315,9 @@ function MachineCatalog({ admin }) {
         .filter((t) => clean(t.type))
         .map((t) => ({ type: clean(t.type), brands: t.brands.filter((b) => clean(b.name)).map((b) => ({ name: clean(b.name), models: b.models.map((m) => clean(m.name)).filter(Boolean) })) }))
       const r = renames()
-      await saveMachineCatalog(out, r)
+      await saveMachineCatalog(current.id, out, r)
       await load()
-      setNote(r.length ? `Saved. ${r.length} name${r.length === 1 ? '' : 's'} changed on the machines that use ${r.length === 1 ? 'it' : 'them'}.` : 'Saved.')
+      setNote(r.length ? `Saved. ${r.length} name${r.length === 1 ? '' : 's'} changed on this company's machines that use ${r.length === 1 ? 'it' : 'them'}.` : 'Saved.')
     } catch (e) {
       setError(e.message || 'Could not save.')
     } finally {
@@ -323,9 +329,9 @@ function MachineCatalog({ admin }) {
     setError('')
     setNote('')
     try {
-      await fillMachineCatalog()
+      await fillMachineCatalog(current.id)
       await load()
-      setNote('Added what the machines in Machinery Profile carry.')
+      setNote('Added what this company\'s machines in Machinery Profile carry.')
     } catch (e) {
       setError(e.message || 'Could not fill the list.')
     } finally {
@@ -381,7 +387,7 @@ function MachineCatalog({ admin }) {
   return (
     <Card className="p-5 sm:p-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-bold text-slate-900">Machinery type, brand & model</h2>
+        <h2 className="text-lg font-bold text-slate-900">Machinery type, brand & model · {current?.short_name || current?.name}</h2>
         <div className="flex flex-wrap items-center gap-2">
           {admin && !changed && rows != null && (
             <Button variant="secondary" size="sm" onClick={fill} disabled={busy} title="Add every type, brand and model the machines in Machinery Profile already carry. Nothing is removed.">

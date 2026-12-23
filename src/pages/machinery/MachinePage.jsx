@@ -96,8 +96,8 @@ export default function MachinePage({ mode, machineId, float }) {
   const [people, setPeople] = useState([])
   const [catalog, setCatalog] = useState([])
   useEffect(() => {
-    getMachineCatalog().then(setCatalog)
-  }, [])
+    if (current) getMachineCatalog(current.id).then(setCatalog)
+  }, [current?.id])
   const [locations, setLocations] = useState([])
   const [loading, setLoading] = useState(mode !== 'new')
   const [error, setError] = useState('')
