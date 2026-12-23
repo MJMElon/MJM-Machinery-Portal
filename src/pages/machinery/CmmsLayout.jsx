@@ -1,7 +1,7 @@
 import { Fragment, Suspense, createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { MachineProfileIcon, MachineRecordIcon, RenewalIcon, WorkManageIcon } from '../../components/AppIcons.jsx'
-import { IconBuilding, IconChevron, IconConsolidate, IconRefresh } from '../../components/icons.jsx'
+import { IconChevron, IconConsolidate, IconRefresh } from '../../components/icons.jsx'
 import { EMBEDDED } from '../../components/Shell.jsx'
 import { Spinner } from '../../components/ui.jsx'
 import { canEditBenchmarks } from '../../lib/cmms.js'
@@ -137,6 +137,9 @@ function SideTab({ pages, path, onRefresh }) {
   const isActive = (i) => (path === pathOf(i.to) || path.startsWith(pathOf(i.to) + '/')) && (!i.match || i.match(q))
   const nav = NAV.map((n) => (n.items ? { ...n, items: n.items.filter(allowed) } : n)).filter((n) => (n.items ? n.items.length : allowed(n)))
   const [open, setOpen] = useState({})
+  // a group opens out when the mouse is on it (a click keeps it open: phones have no mouse)
+  const [hover, setHover] = useState(null)
+  const shown = (k) => Boolean(open[k] || hover === k)
   // the group of the open page is always opened out
   const activeGroup = nav.find((n) => n.items?.some(isActive))?.key
   useEffect(() => {
@@ -158,48 +161,42 @@ function SideTab({ pages, path, onRefresh }) {
     >
       {/* On top: whose data the two pages under it show, and the refresh of the open page */}
       <div className="flex shrink-0 items-center gap-1.5">
+        {/* All companies: pressed = every company's data on Work Manage and the Renewal List */}
         {wide && (
-          <div className="flex flex-1 rounded-xl bg-slate-100 p-1 text-[13px] font-semibold" role="group" aria-label="Show">
-            {[
-              ['company', 'This company'],
-              ['all', 'All companies']
-            ].map(([k, label]) => (
-              <button
-                key={k}
-                type="button"
-                aria-pressed={scope === k}
-                onClick={() => setScope(k)}
-                className={`h-9 flex-1 whitespace-nowrap rounded-lg px-2 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 ${
-                  scope === k ? 'bg-brand text-white shadow' : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <button
+            type="button"
+            aria-pressed={scope === 'all'}
+            onClick={() => setScope(scope === 'all' ? 'company' : 'all')}
+            aria-label="All companies"
+            title={scope === 'all' ? 'Showing all companies: click for this company only' : 'Show all companies'}
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 ${
+              scope === 'all' ? 'border-brand bg-brand text-white shadow' : 'border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+            }`}
+          >
+            <IconConsolidate width={17} height={17} />
+          </button>
         )}
         <button
           type="button"
           onClick={onRefresh}
           aria-label="Refresh this page"
           title="Refresh this page"
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
         >
-          <IconRefresh width={18} height={18} />
+          <IconRefresh width={16} height={16} />
         </button>
       </div>
       {nav.map((n, idx) => (
         <Fragment key={n.key || n.to}>
           {n.rest && idx > 0 && !nav[idx - 1].rest && <span className="hidden border-t border-slate-200 lg:my-1 lg:block" />}
           {n.items ? (
-            <div className="flex shrink-0 gap-1.5 lg:flex-col">
-              <button type="button" aria-expanded={Boolean(open[n.key])} onClick={() => setOpen((o) => ({ ...o, [n.key]: !o[n.key] }))} className={`${base} ${tone(false)} ${n.key === activeGroup ? 'text-slate-900' : ''}`}>
-                <n.Icon className="h-8 w-8 shrink-0" />
+            <div className="flex shrink-0 gap-1.5 lg:flex-col" onMouseEnter={() => setHover(n.key)} onMouseLeave={() => setHover(null)}>
+              <button type="button" aria-expanded={shown(n.key)} onClick={() => setOpen((o) => ({ ...o, [n.key]: !o[n.key] }))} className={`${base} ${tone(false)} ${n.key === activeGroup ? 'text-slate-900' : ''}`}>
                 <span className="flex-1 whitespace-nowrap lg:whitespace-normal">{n.label}</span>
-                <IconChevron width={16} height={16} className={`shrink-0 text-slate-500 transition-transform duration-200 ${open[n.key] ? 'rotate-90' : ''}`} />
+                <IconChevron width={16} height={16} className={`shrink-0 text-slate-500 transition-transform duration-200 ${shown(n.key) ? 'rotate-90' : ''}`} />
               </button>
-              {open[n.key] && (
-                <div className="tab-in flex shrink-0 gap-1.5 lg:ml-[1.65rem] lg:flex-col lg:gap-1 lg:border-l-2 lg:border-slate-200 lg:pl-2">
+              {shown(n.key) && (
+                <div className="tab-in flex shrink-0 gap-1.5 lg:ml-3 lg:flex-col lg:gap-1 lg:border-l-2 lg:border-slate-200 lg:pl-2">
                   {n.items.map((i) => (
                     <Link key={i.to} to={i.to} aria-current={isActive(i) ? 'page' : undefined} className={`${base} ${tone(isActive(i))}`}>
                       <span className="whitespace-nowrap lg:whitespace-normal">{i.label}</span>
@@ -210,7 +207,6 @@ function SideTab({ pages, path, onRefresh }) {
             </div>
           ) : (
             <Link to={n.to} aria-current={isActive(n) ? 'page' : undefined} className={`${base} ${tone(isActive(n))}`}>
-              <n.Icon className="h-8 w-8 shrink-0" />
               <span className="whitespace-nowrap lg:whitespace-normal">{n.label}</span>
             </Link>
           )}

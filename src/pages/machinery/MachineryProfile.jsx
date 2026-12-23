@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import PageHeader from '../../components/PageHeader.jsx'
 import { Badge, Button, Card, Spinner, TextInput } from '../../components/ui.jsx'
-import { IconEye, IconPencil, IconPlus, IconTrash } from '../../components/icons.jsx'
+import { IconClock, IconEye, IconPencil, IconPlus, IconTrash } from '../../components/icons.jsx'
 import { MultiPick } from '../../components/diesel/MultiPick.jsx'
 import { deleteMachine, listMachines, listPortalPeople, machineNo, machineStatus, removeMachineFile, useCmmsAccess, userLabel } from '../../lib/cmms.js'
 import { listLocations } from '../../lib/companies.js'
@@ -184,11 +184,12 @@ export default function MachineryProfile() {
               key={k}
               type="button"
               onClick={() => setTab(k)}
+              title={k === 'inactive' ? 'Inactive machines (history)' : undefined}
               className={`relative px-6 py-3 text-sm font-bold transition ${
                 tab === k ? 'bg-white text-brand' : 'text-slate-600 hover:bg-white/60'
               }`}
             >
-              {v.label}
+              {k === 'inactive' ? <IconClock width={18} height={18} className="inline-block align-[-4px]" aria-label="Inactive" /> : v.label}
               <span className="ml-1.5 rounded-full bg-slate-200 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600">{countStatus(k)}</span>
               {tab === k && <span className="absolute inset-x-0 bottom-0 h-0.5 bg-brand" />}
             </button>
