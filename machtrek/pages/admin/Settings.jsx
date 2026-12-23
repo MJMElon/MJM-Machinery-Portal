@@ -250,7 +250,6 @@ function CompanyRates({ companyId, onOpenMachine }) {
                           <span className="flex flex-wrap items-center justify-between gap-x-4 gap-y-0.5">
                             <span className="font-bold tracking-tight">
                               {label(m)}
-                              {i?.reg && i.reg !== i.name && <span className="ml-2 font-medium text-slate-300">{i.reg}</span>}
                               {!m.active && <span className="ml-2 text-xs font-medium text-slate-300">Inactive</span>}
                             </span>
                             <span className="text-xs font-semibold uppercase tracking-wide text-slate-200">{i?.loc || ''}</span>
