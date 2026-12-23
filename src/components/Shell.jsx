@@ -126,6 +126,7 @@ function TopBar({ title, gutter }) {
   // pages opened from the CMMS 2 main page go back to it
   const homeModule = path === '/settings/users'
   const workerModule = path === '/settings/worker'
+  const inTrek = /^\/machtrek\/.+/.test(path) && title !== 'MachTrek'
   // MachTrek's modules go back to the MachTrek main page
   const trekModule = /^\/machtrek\/(listing|records|payroll|dashboard|users|settings)$/.test(path)
   return (
@@ -159,10 +160,10 @@ function TopBar({ title, gutter }) {
             <span className="font-display text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">CMMS 2</span>
           ) : (
             <>
-              <span className="font-display text-[11px] font-bold uppercase tracking-[0.3em] text-slate-400 sm:text-xs">
-                CMMS 2
-              </span>
-              <h1 className="max-w-[40vw] truncate font-display text-lg font-extrabold tracking-tight text-slate-900 sm:max-w-none sm:text-[26px]">
+              <span className={`font-display text-[11px] font-bold uppercase tracking-[0.3em] text-slate-400 sm:text-xs ${inTrek ? 'leading-none' : ''}`}>CMMS 2</span>
+              {/* a page inside MachTrek: CMMS 2 / MachTrek / the page */}
+              {inTrek && <span className="mt-1 font-display text-[11px] font-bold uppercase leading-none tracking-[0.3em] text-slate-500 sm:text-xs">MachTrek</span>}
+              <h1 className={`max-w-[40vw] truncate font-display font-extrabold tracking-tight text-slate-900 sm:max-w-none ${inTrek ? 'mt-0.5 text-base leading-tight sm:text-[22px]' : 'text-lg sm:text-[26px]'}`}>
                 {title}
               </h1>
             </>

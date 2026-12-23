@@ -19,7 +19,7 @@ export default function WorkListing() {
   const [monthKey, setMonthKey] = useState(monthKeyOf(new Date()))
   const { user } = useAuth()
   // opens on the company chosen in CMMS 2
-  const [companyId, setCompanyId] = useState(user?.companyId || '')
+  const companyId = user?.companyId || '' // the company chosen in CMMS 2 (top left)
   const [adding, setAdding] = useState(false)
   const [q, setQ] = useState('')
   const companies = useLiveQuery(() => listCompanies({ includeInactive: true }), [], [])
@@ -49,14 +49,6 @@ export default function WorkListing() {
             {months.map((m) => (
               <option key={m} value={m}>
                 {monthLabel(m)}
-              </option>
-            ))}
-          </Select>
-          <Select value={companyId} onChange={(e) => setCompanyId(e.target.value)} className="h-10 sm:w-52" aria-label="Company">
-            <option value="">All companies</option>
-            {(companies || []).map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
               </option>
             ))}
           </Select>

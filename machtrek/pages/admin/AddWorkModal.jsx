@@ -4,11 +4,9 @@ import { addManualTask, listAreas, listOperators, listMachines, listCompanies, l
 import { getMeta } from '../../db/database.js'
 import { CreatedBy, GpsSource } from '../../db/models.js'
 import { fromLocalInput, toLocalInput, formatMoney, formatLatLng, parseLatLng } from '../../lib/format.js'
-import { minutesBetween, hoursQty, formatDuration } from '../../lib/duration.js'
+import { minutesBetween, hoursQty } from '../../lib/duration.js'
 import { isHourUnit, isDistanceUnit } from '../../lib/dashboard.js'
 import { evalExpr, isExpression } from '../../lib/expr.js'
-import { compressImage } from '../../lib/image.js'
-import { readExif } from '../../lib/photoMeta.js'
 import { uuid } from '../../lib/uuid.js'
 import PhotoCapture from '../../components/PhotoCapture.jsx'
 import { Button } from '../../components/ui.jsx'
@@ -21,6 +19,12 @@ import { IconPlus, IconTrash, IconCamera as IconImage } from '../../components/i
 // Single entry: operator · machine · area, then start / end (date, time, location), the work,
 // quantity and its unit, notes and photos. Bulk entry (top right): the same operator and
 // machine, and a table with one row per job, saved together.
+const IconBook = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5v14zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5" />
+  </svg>
+)
+
 export const UNITS = [
   ['m', 'Meter'],
   ['unit', 'Unit'],
@@ -29,7 +33,15 @@ export const UNITS = [
 // a rate's own unit as one of the three choices
 const unitOf = (u) => (isDistanceUnit(u) ? 'm' : isHourUnit(u) ? 'jam' : u ? 'unit' : '')
 
-const blankRow = (carry = {}) => ({ key: uuid(), start: '', end: '', startLoc: '', endLoc: '', areaId: carry.areaId || '', rateId: carry.rateId || '', quantity: '', unit: carry.unit || '', notes: '', photo: null })
+// up to 5 photos a row, in this order
+export const PHOTO_SLOTS = [
+  ['start', 'Start meter'],
+  ['work', 'Start work'],
+  ['endwork', 'End work'],
+  ['end', 'End meter'],
+  ['extra', 'Extra']
+]
+const blankRow = (carry = {}) => ({ key: uuid(), start: '', end: '', startLoc: '', endLoc: '', areaId: carry.areaId || '', rateId: carry.rateId || '', quantity: '', unit: carry.unit || '', notes: '', photos: {} })
 
 const geoOf = (loc, fallback) => {
   const { lat, lng } = parseLatLng(loc)
@@ -46,11 +58,13 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
   const companies = useLiveQuery(() => listCompanies({ includeInactive: true }), [], [])
   const currency = useLiveQuery(() => getMeta('currency', 'RM'), [], 'RM')
 
-  const [bulk, setBulk] = useState(false)
+  const bulk = true // one entry window: a table with a row per job
+  const [photoRow, setPhotoRow] = useState(null) // key of the row whose photos are open
+  const [noteRow, setNoteRow] = useState(null) // key of the row whose remark is open
+  const [noteText, setNoteText] = useState('')
   const [opId, setOpId] = useState(operatorId)
   const [mId, setMId] = useState(machineId)
   const [rows, setRows] = useState(() => [blankRow()])
-  const [photos, setPhotos] = useState({ start: null, work: null, endwork: null, end: null }) // single entry
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const saving = useRef(false)
@@ -105,7 +119,7 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
   const setRow = (key, patch) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)))
   // choosing the work also sets its unit (still changeable)
   const pickRate = (key, rateId) => setRow(key, { rateId, unit: unitOf(rateChoices.find((r) => r.id === rateId)?.unit) })
-  const shown = bulk ? rows : rows.slice(0, 1)
+  const shown = rows
 
   const calc = (r) => {
     const rate = rateChoices.find((x) => x.id === r.rateId) || null
@@ -117,33 +131,24 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
   }
   const total = shown.reduce((sum, r) => sum + (calc(r).amount || 0), 0)
 
-  // Single entry: a photo fills in its time and place (start photos → start, end photos → end).
-  function onPhoto(which, photo) {
-    setPhotos((p) => ({ ...p, [which]: photo }))
-    if (!photo) return
-    const isEnd = which === 'end' || which === 'endwork'
-    const patch = {}
-    if (photo.capturedAt) patch[isEnd ? 'end' : 'start'] = toLocalInput(photo.capturedAt).slice(0, 16)
-    if (photo.gps?.lat != null) patch[isEnd ? 'endLoc' : 'startLoc'] = formatLatLng(photo.gps.lat, photo.gps.lng)
-    setRows((rs) => rs.map((r, i) => (i === 0 ? { ...r, ...patch } : r)))
+  // A photo of a row. It fills in the row's time and place when those are still empty
+  // (start photos → start, end photos → end).
+  function onPhoto(key, which, photo) {
+    setRows((rs) =>
+      rs.map((r) => {
+        if (r.key !== key) return r
+        const next = { ...r, photos: { ...r.photos, [which]: photo } }
+        if (!photo || which === 'extra') return next
+        const isEnd = which === 'end' || which === 'endwork'
+        const t = isEnd ? 'end' : 'start'
+        const loc = isEnd ? 'endLoc' : 'startLoc'
+        if (!r[t] && photo.capturedAt) next[t] = toLocalInput(photo.capturedAt).slice(0, 16)
+        if (!r[loc] && photo.gps?.lat != null) next[loc] = formatLatLng(photo.gps.lat, photo.gps.lng)
+        return next
+      })
+    )
   }
-
-  // Bulk entry: a photo dropped on a row (kept as the job's work photo).
-  async function dropPhoto(key, file) {
-    if (!file || !file.type.startsWith('image/')) return
-    try {
-      const [blob, exif] = await Promise.all([compressImage(file), readExif(file).catch(() => ({}))])
-      const photo = {
-        blob,
-        capturedAt: (exif.time || new Date()).toISOString(),
-        timeSource: exif.time ? GpsSource.EXIF : GpsSource.DEVICE,
-        gps: exif.hasGps ? { lat: exif.lat, lng: exif.lng, source: GpsSource.EXIF, accuracy: null } : { lat: null, lng: null, source: GpsSource.NONE, accuracy: null }
-      }
-      setRow(key, { photo: { ...photo, url: URL.createObjectURL(blob) } })
-    } catch {
-      setError('Could not read that photo.')
-    }
-  }
+  const photoCount = (r) => Object.values(r.photos || {}).filter(Boolean).length
 
   async function save(e) {
     e.preventDefault()
@@ -151,7 +156,7 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
     setError('')
     if (!operator) return setError('Choose an operator.')
     if (!machine) return setError('Choose a machine.')
-    const list = bulk ? rows.filter((r) => r.start || r.end || r.rateId || r.quantity.trim() || r.photo) : rows.slice(0, 1)
+    const list = rows.filter((r) => r.start || r.end || r.rateId || r.quantity.trim() || r.notes.trim() || photoCount(r))
     if (!list.length) return setError('Fill in at least one row.')
     for (let i = 0; i < list.length; i++) {
       const r = list[i]
@@ -167,8 +172,7 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
     try {
       for (const r of list) {
         const { rate, qty } = calc(r)
-        const one = !bulk
-        const rowPhoto = r.photo ? { blob: r.photo.blob, capturedAt: r.photo.capturedAt, timeSource: r.photo.timeSource, gps: r.photo.gps } : null
+        const ph = r.photos || {}
         await addManualTask({
           operator,
           machine,
@@ -176,18 +180,19 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
           createdBy,
           startTime: fromLocalInput(r.start),
           endTime: fromLocalInput(r.end),
-          startGps: geoOf(r.startLoc, one ? photos.start?.gps || photos.work?.gps : rowPhoto?.gps),
-          endGps: geoOf(r.endLoc, one ? photos.end?.gps || photos.endwork?.gps : null),
+          startGps: geoOf(r.startLoc, ph.start?.gps || ph.work?.gps),
+          endGps: geoOf(r.endLoc, ph.end?.gps || ph.endwork?.gps),
           pieceRate: rate,
           unit: r.unit || undefined,
           quantity: qty,
           quantityExpr: isExpression(r.quantity) ? r.quantity.trim() : null,
           area: (areas || []).find((a) => a.id === r.areaId) || null,
           notes: r.notes,
-          startPhoto: one ? photos.start : null,
-          workPhoto: one ? photos.work : rowPhoto,
-          endWorkPhoto: one ? photos.endwork : null,
-          endPhoto: one ? photos.end : null
+          startPhoto: ph.start || null,
+          workPhoto: ph.work || null,
+          endWorkPhoto: ph.endwork || null,
+          endPhoto: ph.end || null,
+          extraPhotos: ph.extra ? [ph.extra] : []
         })
         done.push(r.key)
       }
@@ -201,8 +206,6 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
     }
   }
 
-  const first = rows[0]
-  const c0 = calc(first)
   const unitSelect = (r) => (
     <select value={r.unit} onChange={(e) => setRow(r.key, { unit: e.target.value })} className={input} aria-label="Unit">
       <option value="">Unit…</option>
@@ -236,35 +239,30 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-4">
-      <form onSubmit={save} className={`flex max-h-[94dvh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl ${bulk ? 'max-w-[min(98vw,84rem)]' : 'max-w-3xl'}`}>
+      <form onSubmit={save} className={`flex max-h-[94dvh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl max-w-[min(98vw,84rem)]`}>
         <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-3">
-          <h3 className="text-base font-bold text-slate-800">Add work{bulk ? ' · bulk entry' : ''}</h3>
-          <div className="flex items-center gap-2">
-            <button type="button" onClick={() => setBulk((v) => !v)} aria-pressed={bulk} className={`h-9 rounded-lg border px-3 text-sm font-semibold ${bulk ? 'border-brand bg-brand text-white' : 'border-slate-300 bg-white text-slate-700 hover:border-brand hover:text-brand'}`}>
-              {bulk ? 'Single entry' : 'Bulk entry'}
-            </button>
-            <button type="button" onClick={() => onClose(false)} className="flex h-9 w-9 items-center justify-center rounded-lg text-xl leading-none text-slate-500 hover:bg-slate-100" aria-label="Close">
-              ×
-            </button>
-          </div>
+          <h3 className="text-base font-bold text-slate-800">Add new machinery work done record</h3>
+          <button type="button" onClick={() => onClose(false)} className="flex h-9 w-9 items-center justify-center rounded-lg text-xl leading-none text-slate-500 hover:bg-slate-100" aria-label="Close">
+            ×
+          </button>
         </div>
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
           {/* By operator / By machinery: as wide as the window */}
           {free && (
-            <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1" role="tablist">
+            <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-300 bg-slate-200 p-1.5" role="tablist">
               {[
                 ['operator', 'By operator'],
                 ['machine', 'By machinery']
               ].map(([k, name]) => (
-                <button key={k} type="button" role="tab" aria-selected={mode === k} onClick={() => mode !== k && switchMode(k)} className={`h-10 rounded-lg text-sm font-bold ${mode === k ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>
+                <button key={k} type="button" role="tab" aria-selected={mode === k} onClick={() => mode !== k && switchMode(k)} className={`h-11 rounded-lg text-sm font-bold transition ${mode === k ? 'bg-slate-900 text-white shadow' : 'bg-white/60 text-slate-600 hover:bg-white hover:text-slate-900'}`}>
                   {name}
                 </button>
               ))}
             </div>
           )}
           {/* Operator · machine (· area); By machinery: the machine first */}
-          <div className={`grid gap-3 ${bulk ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
+          <div className="grid gap-3 sm:grid-cols-2">
             <label className={`block ${byMachine ? 'sm:order-2' : ''}`}>
               <span className={label}>Operator</span>
               <select value={opId} onChange={(e) => setOpId(e.target.value)} disabled={Boolean(operatorId) || (byMachine && !mId)} className={input}>
@@ -288,101 +286,34 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
                 ))}
               </select>
             </label>
-            {!bulk && (
-              <label className="block sm:order-3">
-                <span className={label}>Area</span>
-                {areaSelect(first)}
-              </label>
-            )}
           </div>
 
-          {!bulk ? (
-            <>
-              {/* Work details: start on the left, end on the right */}
-              <div>
-                <p className="mb-2 text-sm font-bold text-slate-800">Work details</p>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {[
-                    ['Start', 'start', 'startLoc'],
-                    ['End', 'end', 'endLoc']
-                  ].map(([name, t, loc]) => (
-                    <div key={t} className="space-y-2 rounded-xl border border-slate-200 p-3">
-                      <label className="block">
-                        <span className={label}>{name} date & time</span>
-                        <input type="datetime-local" value={first[t]} onChange={(e) => setRow(first.key, { [t]: e.target.value })} className={input} />
-                      </label>
-                      <label className="block">
-                        <span className={label}>{name} location</span>
-                        <input value={first[loc]} onChange={(e) => setRow(first.key, { [loc]: e.target.value })} placeholder="lat, lng" className={input} />
-                      </label>
-                    </div>
-                  ))}
-                </div>
-                {c0.mins != null && <p className="mt-1.5 text-xs text-slate-500">Duration: {formatDuration(c0.mins)}</p>}
-              </div>
-
-              <div>
-                <p className="mb-2 text-sm font-bold text-slate-800">Work</p>
-                <div className="grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
-                  <label className="block">
-                    <span className={label}>Work</span>
-                    {rateSelect(first)}
-                  </label>
-                  <label className="block">
-                    <span className={label}>Quantity</span>
-                    <input value={first.quantity} onChange={(e) => setRow(first.key, { quantity: e.target.value })} inputMode="decimal" placeholder={first.unit === 'jam' && c0.mins != null ? hoursQty(c0.mins) : 'e.g. 120 or 50+70'} className={input} />
-                  </label>
-                  <label className="block">
-                    <span className={label}>Unit</span>
-                    {unitSelect(first)}
-                  </label>
-                </div>
-                {c0.amount != null && <p className="mt-1.5 text-sm font-semibold text-slate-700">Amount: {formatMoney(c0.amount, currency)}</p>}
-              </div>
-
-              <label className="block">
-                <span className={label}>Notes</span>
-                <textarea rows={2} value={first.notes} onChange={(e) => setRow(first.key, { notes: e.target.value })} className={`${input} h-auto py-2`} />
-              </label>
-
-              <div>
-                <p className="mb-2 text-sm font-bold text-slate-800">Photos</p>
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  {[
-                    ['start', 'Start meter'],
-                    ['work', 'Start work'],
-                    ['endwork', 'End work'],
-                    ['end', 'End meter']
-                  ].map(([k, name]) => (
-                    <PhotoCapture key={k} compact label={name} value={photos[k]} onChange={(p) => onPhoto(k, p)} previewHeight="h-24" />
-                  ))}
-                </div>
-              </div>
-            </>
-          ) : (
+          {(
             <div className="overflow-x-auto rounded-xl border border-slate-200">
               <table className="w-full min-w-[1080px] table-fixed text-sm">
                 <colgroup>
                   <col className="w-10" />
                   <col className="w-[190px]" />
                   <col className="w-[190px]" />
-                  <col className="w-[140px]" />
+                  <col className="w-[150px]" />
                   <col />
-                  <col className="w-[110px]" />
-                  <col className="w-[110px]" />
-                  <col className="w-[84px]" />
+                  <col className="w-[100px]" />
+                  <col className="w-[100px]" />
+                  <col className="w-[64px]" />
+                  <col className="w-[64px]" />
                   <col className="w-10" />
                 </colgroup>
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                     <th className="px-2 py-2 text-center">#</th>
-                    <th className="px-2 py-2">Start date & time</th>
-                    <th className="px-2 py-2">End date & time</th>
+                    <th className="px-2 py-2">Start date & time · location</th>
+                    <th className="px-2 py-2">End date & time · location</th>
                     <th className="px-2 py-2">Area</th>
                     <th className="px-2 py-2">Work description</th>
                     <th className="px-2 py-2">Quantity</th>
                     <th className="px-2 py-2">Unit</th>
                     <th className="px-2 py-2 text-center">Photo</th>
+                    <th className="px-2 py-2 text-center">Remark</th>
                     <th />
                   </tr>
                 </thead>
@@ -394,9 +325,11 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
                         <td className="px-2 py-2 text-center font-semibold tabular-nums text-slate-500">{i + 1}</td>
                         <td className="px-2 py-2">
                           <input type="datetime-local" value={r.start} onChange={(e) => setRow(r.key, { start: e.target.value })} className={input} aria-label={`Row ${i + 1} start`} />
+                          <input value={r.startLoc} onChange={(e) => setRow(r.key, { startLoc: e.target.value })} placeholder="Location (lat, lng)" className={`${input} mt-1 h-8 text-xs`} aria-label={`Row ${i + 1} start location`} />
                         </td>
                         <td className="px-2 py-2">
                           <input type="datetime-local" value={r.end} onChange={(e) => setRow(r.key, { end: e.target.value })} className={input} aria-label={`Row ${i + 1} end`} />
+                          <input value={r.endLoc} onChange={(e) => setRow(r.key, { endLoc: e.target.value })} placeholder="Location (lat, lng)" className={`${input} mt-1 h-8 text-xs`} aria-label={`Row ${i + 1} end location`} />
                         </td>
                         <td className="px-2 py-2">{areaSelect(r)}</td>
                         <td className="px-2 py-2">{rateSelect(r)}</td>
@@ -404,20 +337,19 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
                           <input value={r.quantity} onChange={(e) => setRow(r.key, { quantity: e.target.value })} inputMode="decimal" placeholder={r.unit === 'jam' && c.mins != null ? hoursQty(c.mins) : ''} className={input} aria-label={`Row ${i + 1} quantity`} />
                         </td>
                         <td className="px-2 py-2">{unitSelect(r)}</td>
-                        <td className="px-2 py-2">
-                          {/* small box: drop a photo, or click to choose */}
-                          <label
-                            onDragOver={(e) => e.preventDefault()}
-                            onDrop={(e) => {
-                              e.preventDefault()
-                              dropPhoto(r.key, e.dataTransfer.files?.[0])
-                            }}
-                            title={r.photo ? 'Drop another photo to replace it' : 'Drag & drop a photo, or click'}
-                            className="mx-auto flex h-10 w-14 cursor-pointer items-center justify-center overflow-hidden rounded-lg border-2 border-dashed border-slate-300 text-slate-400 hover:border-brand hover:text-brand"
-                          >
-                            {r.photo ? <img src={r.photo.url} alt="" className="h-full w-full object-cover" /> : <IconImage width={18} height={18} />}
-                            <input type="file" accept="image/*" hidden onChange={(e) => (dropPhoto(r.key, e.target.files?.[0]), (e.target.value = ''))} />
-                          </label>
+                        <td className="px-2 py-2 text-center">
+                          {/* up to 5 photos: opens a small window */}
+                          <button type="button" onClick={() => setPhotoRow(r.key)} title={photoCount(r) ? `${photoCount(r)} of 5 photos` : 'Add photos (up to 5)'} className={`relative mx-auto flex h-10 w-12 items-center justify-center rounded-lg border-2 ${photoCount(r) ? 'border-brand bg-brand/5 text-brand' : 'border-dashed border-slate-300 text-slate-400 hover:border-brand hover:text-brand'}`} aria-label={`Row ${i + 1} photos`}>
+                            <IconImage width={18} height={18} />
+                            {photoCount(r) > 0 && <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1 text-[11px] font-bold text-white">{photoCount(r)}</span>}
+                          </button>
+                        </td>
+                        <td className="px-2 py-2 text-center">
+                          {/* the remark: a book; opens a small window to write and save */}
+                          <button type="button" onClick={() => (setNoteText(r.notes), setNoteRow(r.key))} title={r.notes.trim() ? r.notes : 'Add a remark'} className={`relative mx-auto flex h-10 w-12 items-center justify-center rounded-lg border-2 ${r.notes.trim() ? 'border-brand bg-brand/5 text-brand' : 'border-dashed border-slate-300 text-slate-400 hover:border-brand hover:text-brand'}`} aria-label={`Row ${i + 1} remark`}>
+                            <IconBook />
+                            {r.notes.trim() && <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-brand ring-2 ring-white" />}
+                          </button>
                         </td>
                         <td className="px-1 py-2">
                           <button type="button" onClick={() => setRows((rs) => (rs.length > 1 ? rs.filter((x) => x.key !== r.key) : [blankRow()]))} className="flex h-10 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label={`Remove row ${i + 1}`}>
@@ -446,11 +378,50 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
               Cancel
             </Button>
             <Button type="submit" disabled={busy}>
-              {busy ? 'Saving…' : bulk ? `Save ${rows.length} row${rows.length > 1 ? 's' : ''}` : 'Save'}
+              {busy ? 'Saving…' : `Save ${rows.length} row${rows.length > 1 ? 's' : ''}`}
             </Button>
           </div>
         </div>
       </form>
+      {/* photos of a row: five boxes */}
+      {photoRow && rows.some((r) => r.key === photoRow) && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/30 p-4" onMouseDown={(e) => e.target === e.currentTarget && setPhotoRow(null)}>
+          <div className="w-full max-w-3xl rounded-2xl bg-white p-5 shadow-2xl">
+            <div className="mb-3 flex items-center justify-between">
+              <p className="text-base font-bold text-slate-800">Photos · row {rows.findIndex((r) => r.key === photoRow) + 1}</p>
+              <span className="text-sm text-slate-500">{photoCount(rows.find((r) => r.key === photoRow))} of 5</span>
+            </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+              {PHOTO_SLOTS.map(([k, name]) => (
+                <PhotoCapture key={k} compact label={name} value={rows.find((r) => r.key === photoRow).photos[k] || null} onChange={(p) => onPhoto(photoRow, k, p)} previewHeight="h-24" />
+              ))}
+            </div>
+            <div className="mt-4 flex justify-end">
+              <Button type="button" onClick={() => setPhotoRow(null)}>
+                Done
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* remark of a row */}
+      {noteRow && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/30 p-4" onMouseDown={(e) => e.target === e.currentTarget && setNoteRow(null)}>
+          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
+            <p className="mb-2 text-base font-bold text-slate-800">Remark · row {rows.findIndex((r) => r.key === noteRow) + 1}</p>
+            <textarea autoFocus rows={5} value={noteText} onChange={(e) => setNoteText(e.target.value)} placeholder="Write a remark for this work…" className={`${input} h-auto py-2`} />
+            <div className="mt-3 flex justify-end gap-2">
+              <Button type="button" variant="secondary" onClick={() => setNoteRow(null)}>
+                Cancel
+              </Button>
+              <Button type="button" onClick={() => (setRow(noteRow, { notes: noteText.trim() }), setNoteRow(null))}>
+                Save
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
     </div>
   )
 }

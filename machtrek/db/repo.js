@@ -365,6 +365,8 @@ export async function addManualTask(input) {
     if (input.workPhoto) await db.photos.add(buildPhoto(workPhotoId, taskId, PhotoKind.WORK, input.workPhoto))
     if (input.endWorkPhoto) await db.photos.add(buildPhoto(endWorkPhotoId, taskId, PhotoKind.END_WORK, input.endWorkPhoto))
     if (input.endPhoto) await db.photos.add(buildPhoto(endPhotoId, taskId, PhotoKind.END_MILEAGE, input.endPhoto))
+    // more photos of the job (office entry): kept with the task as extra photos
+    for (const p of input.extraPhotos || []) if (p) await db.photos.add(buildPhoto(uuid(), taskId, PhotoKind.EXTRA, p))
   })
   emitChange()
   return taskId
