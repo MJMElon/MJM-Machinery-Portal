@@ -45,6 +45,12 @@ import { day, money, today } from '../../lib/format.js'
 const val = (m, k) => String((k === 'type' ? m.machine_type : m[k]) || '').trim().toUpperCase()
 const fits = (m, pick) => ['type', 'brand', 'model'].every((k) => !pick[k] || val(m, k) === pick[k])
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+// The order of the Machinery list by kind of machine, read from the machine's Type.
+const KIND_ORDER = [/heavy|excavator|bulldozer|loader|backhoe|crane|forklift/i, /lorry|van|bus/i, /tractor/i, /light|pickup|motor|car\b/i, /gen(erator)?\s?set|generator/i]
+const kindOrder = (m) => {
+  const i = KIND_ORDER.findIndex((re) => re.test(m.machine_type || ''))
+  return i < 0 ? KIND_ORDER.length : i
+}
 export default function MachineryRenewal() {
   const { current, companies } = useCompany()
   const { scope } = useCmmsScope()
@@ -71,10 +77,11 @@ export default function MachineryRenewal() {
   const filterBtn = useRef(null)
   const [statusPick, setStatusPick] = useState('active') // Filter → Status: 'active' (not inactive) | 'inactive' | 'all'
   const inStatus = (m) => statusPick === 'all' || (machineStatus(m) === 'inactive') === (statusPick === 'inactive')
-  // Filter → Location: one location ('none' = machines with no location; '' = every location)
+  // Filter → Location: tick one or more ('none' = machines with no location; none ticked = every location)
   const [locations, setLocations] = useState([])
-  const [locPick, setLocPick] = useState('')
-  const inLoc = (m) => !locPick || (locPick === 'none' ? !locations.some((l) => l.id === m.location_id) : m.location_id === locPick)
+  const [locPick, setLocPick] = useState([])
+  const inLoc = (m) => !locPick.length || locPick.includes(locations.some((l) => l.id === m.location_id) ? m.location_id : 'none')
+  const tickLoc = (id) => (setLocPick((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id])), setPick({ type: '', brand: '', model: '' }))
   const navigate = useNavigate()
 
   const load = useCallback(async () => {
@@ -116,7 +123,7 @@ export default function MachineryRenewal() {
   const types = choices('type', {})
   const brands = choices('brand', { type: pick.type })
   const models = choices('model', { type: pick.type, brand: pick.brand })
-  const picked = Object.values(pick).filter(Boolean).length + (statusPick !== 'active' ? 1 : 0) + (locPick ? 1 : 0)
+  const picked = Object.values(pick).filter(Boolean).length + (statusPick !== 'active' ? 1 : 0) + locPick.length
   // Location choices: the locations that have a machine in the list (Status applies), with how many
   const locCount = (id) => machines.filter((m) => inStatus(m) && (id === 'none' ? !locations.some((l) => l.id === m.location_id) : m.location_id === id)).length
   const locChoices = locations.filter((l) => locCount(l.id) > 0)
@@ -134,7 +141,15 @@ export default function MachineryRenewal() {
       return known.length ? [RENEWAL_KINDS.length, Math.min(...known)] : [RENEWAL_KINDS.length + 1, 0]
     }
     const ranks = new Map(list.map((m) => [m.id, rank(m)]))
-    return list.sort((a, b) => ranks.get(a.id)[0] - ranks.get(b.id)[0] || ranks.get(a.id)[1] - ranks.get(b.id)[1] || String(a.name || a.reg_no).localeCompare(String(b.name || b.reg_no)))
+    // Machines not due: by kind (heavy machines, lorries, tractors, light vehicles, gensets, the rest),
+    // then by type and name. Machines due stay soonest first.
+    const due = (m) => ranks.get(m.id)[0] < RENEWAL_KINDS.length
+    const byName = (a, b) => String(a.name || a.reg_no).localeCompare(String(b.name || b.reg_no))
+    return list.sort((a, b) =>
+      due(a) || due(b)
+        ? ranks.get(a.id)[0] - ranks.get(b.id)[0] || ranks.get(a.id)[1] - ranks.get(b.id)[1] || byName(a, b)
+        : kindOrder(a) - kindOrder(b) || String(a.machine_type || '').localeCompare(String(b.machine_type || '')) || byName(a, b)
+    )
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [machines, q, pick, statusPick, locPick, locations, dueDays])
   const isDue = (m) => RENEWAL_KINDS.some((k) => dueIn(m, k.key))
@@ -270,20 +285,19 @@ export default function MachineryRenewal() {
               <option value="all">All</option>
             </select>
           </label>
-          {(locChoices.length > 0 || locPick) && (
-            <label className="block">
-              <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">Location</span>
-              <select value={locPick} onChange={(e) => (setLocPick(e.target.value), setPick({ type: '', brand: '', model: '' }))} className={cls}>
-                <option value="">All</option>
-                {locChoices.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {all ? `${companyName.get(l.company_id) || ''} · ` : ''}
-                    {l.name || l.short_name} ({locCount(l.id)})
-                  </option>
+          {(locChoices.length > 0 || locPick.length > 0) && (
+            <fieldset>
+              <legend className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">Location</legend>
+              <div className="max-h-44 space-y-0.5 overflow-y-auto rounded-lg border border-slate-200 p-1.5">
+                {[...locChoices.map((l) => [l.id, `${all ? `${companyName.get(l.company_id) || ''} · ` : ''}${l.name || l.short_name}`]), ...(locCount('none') > 0 ? [['none', 'No location']] : [])].map(([id, label]) => (
+                  <label key={id} className="flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-1.5 text-sm text-slate-700 hover:bg-slate-50">
+                    <input type="checkbox" className="h-4 w-4" checked={locPick.includes(id)} onChange={() => tickLoc(id)} />
+                    <span className="min-w-0 flex-1 truncate">{label}</span>
+                    <span className="text-xs tabular-nums text-slate-500">{locCount(id)}</span>
+                  </label>
                 ))}
-                {locCount('none') > 0 && <option value="none">No location ({locCount('none')})</option>}
-              </select>
-            </label>
+              </div>
+            </fieldset>
           )}
           {[
             ['type', 'Type', types],
@@ -306,7 +320,7 @@ export default function MachineryRenewal() {
               </select>
             </label>
           ))}
-          <button type="button" disabled={!picked} onClick={() => (setPick({ type: '', brand: '', model: '' }), setStatusPick('active'), setLocPick(''))} className="text-sm font-semibold text-brand underline disabled:text-slate-400 disabled:no-underline">
+          <button type="button" disabled={!picked} onClick={() => (setPick({ type: '', brand: '', model: '' }), setStatusPick('active'), setLocPick([]))} className="text-sm font-semibold text-brand underline disabled:text-slate-400 disabled:no-underline">
             Clear filter
           </button>
         </Float>
