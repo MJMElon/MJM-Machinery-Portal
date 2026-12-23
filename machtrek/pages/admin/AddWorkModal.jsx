@@ -523,8 +523,7 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
               onDrop={(e) => (e.preventDefault(), setDropOver(false), dropPhotos(photoRow, e.dataTransfer.files))}
               className={`mb-3 flex h-20 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed text-sm ${dropOver ? 'border-brand bg-brand/5 text-brand' : 'border-slate-300 text-slate-500 hover:border-brand hover:text-brand'}`}
             >
-              <span className="font-semibold">{dropBusy ? 'Reading the photos…' : 'Drag & drop the photos here, or click to choose'}</span>
-              <span className="text-xs text-slate-400">Up to 5. They fill the boxes below by the time each was taken, oldest first.</span>
+              <span className="font-semibold">{dropBusy ? 'Reading…' : 'Drag & drop'}</span>
               <input type="file" accept="image/*" multiple hidden onChange={(e) => (dropPhotos(photoRow, e.target.files), (e.target.value = ''))} />
             </label>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
