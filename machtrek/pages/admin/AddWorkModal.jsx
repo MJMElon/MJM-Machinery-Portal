@@ -25,6 +25,35 @@ const IconBook = () => (
   </svg>
 )
 
+// Date and time as two simple boxes: the day, and a list of times (every 15 minutes).
+// The value is "YYYY-MM-DDTHH:MM"; a day with no time yet is "YYYY-MM-DD".
+// a day with no time chosen yet does not count as a date and time
+const full = (v) => (v && v.length >= 16 ? v : '')
+const TIMES = Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`)
+const time12 = (t) => {
+  const [h, m] = t.split(':').map(Number)
+  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`
+}
+function DateTimePick({ value, onChange, label: name }) {
+  const d = (value || '').slice(0, 10)
+  const t = (value || '').slice(11, 16)
+  const box = 'h-10 rounded-lg border border-slate-300 bg-white px-2 text-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20'
+  return (
+    <div className="flex gap-1">
+      <input type="date" value={d} onChange={(e) => onChange(e.target.value ? `${e.target.value}${t ? 'T' + t : ''}` : '')} className={`${box} min-w-0 flex-1`} aria-label={`${name} date`} />
+      <select value={t} onChange={(e) => onChange(d ? `${d}${e.target.value ? 'T' + e.target.value : ''}` : '')} disabled={!d} className={`${box} w-[92px] disabled:bg-slate-100`} aria-label={`${name} time`}>
+        <option value="">Time</option>
+        {/* a time read from a photo (e.g. 8:07) stays choosable */}
+        {[...new Set([...(t ? [t] : []), ...TIMES])].sort().map((x) => (
+          <option key={x} value={x}>
+            {time12(x)}
+          </option>
+        ))}
+      </select>
+    </div>
+  )
+}
+
 export const UNITS = [
   ['m', 'Meter'],
   ['unit', 'Unit'],
@@ -123,7 +152,7 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
 
   const calc = (r) => {
     const rate = rateChoices.find((x) => x.id === r.rateId) || null
-    const mins = minutesBetween(fromLocalInput(r.start), fromLocalInput(r.end))
+    const mins = minutesBetween(fromLocalInput(full(r.start)), fromLocalInput(full(r.end)))
     // hour work with no quantity typed: the hours between start and end
     const typed = r.quantity.trim()
     const qty = typed ? evalExpr(typed) : r.unit === 'jam' && mins != null ? Number(hoursQty(mins)) : null
@@ -156,13 +185,13 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
     setError('')
     if (!operator) return setError('Choose an operator.')
     if (!machine) return setError('Choose a machine.')
-    const list = rows.filter((r) => r.start || r.end || r.rateId || r.quantity.trim() || r.notes.trim() || photoCount(r))
+    const list = rows.filter((r) => r.start || full(r.end) || r.rateId || r.quantity.trim() || r.notes.trim() || photoCount(r))
     if (!list.length) return setError('Fill in at least one row.')
     for (let i = 0; i < list.length; i++) {
       const r = list[i]
       const at = bulk ? `Row ${rows.indexOf(r) + 1}: ` : ''
-      if (!r.start) return setError(`${at}Choose the start date and time.`)
-      if (r.end && new Date(r.end) < new Date(r.start)) return setError(`${at}The end is before the start.`)
+      if (!full(r.start)) return setError(`${at}Choose the start date and time.`)
+      if (full(r.end) && new Date(r.end) < new Date(r.start)) return setError(`${at}The end is before the start.`)
       if (r.quantity.trim() && !(evalExpr(r.quantity) > 0)) return setError(`${at}Quantity must be a number or sum greater than 0 (e.g. 5+5+10).`)
     }
     const company = (companies || []).find((c) => c.id === machine.companyId) || null
@@ -179,7 +208,7 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
           company,
           createdBy,
           startTime: fromLocalInput(r.start),
-          endTime: fromLocalInput(r.end),
+          endTime: fromLocalInput(full(r.end)),
           startGps: geoOf(r.startLoc, ph.start?.gps || ph.work?.gps),
           endGps: geoOf(r.endLoc, ph.end?.gps || ph.endwork?.gps),
           pieceRate: rate,
@@ -290,11 +319,11 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
 
           {(
             <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <table className="w-full min-w-[1080px] table-fixed text-sm">
+              <table className="w-full min-w-[1160px] table-fixed text-sm">
                 <colgroup>
                   <col className="w-10" />
-                  <col className="w-[190px]" />
-                  <col className="w-[190px]" />
+                  <col className="w-[240px]" />
+                  <col className="w-[240px]" />
                   <col className="w-[150px]" />
                   <col />
                   <col className="w-[100px]" />
@@ -306,8 +335,8 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                     <th className="px-2 py-2 text-center">#</th>
-                    <th className="px-2 py-2">Start date & time · location</th>
-                    <th className="px-2 py-2">End date & time · location</th>
+                    <th className="px-2 py-2">Start</th>
+                    <th className="px-2 py-2">End</th>
                     <th className="px-2 py-2">Area</th>
                     <th className="px-2 py-2">Work description</th>
                     <th className="px-2 py-2">Quantity</th>
@@ -324,11 +353,11 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
                       <tr key={r.key} className="align-top">
                         <td className="px-2 py-2 text-center font-semibold tabular-nums text-slate-500">{i + 1}</td>
                         <td className="px-2 py-2">
-                          <input type="datetime-local" value={r.start} onChange={(e) => setRow(r.key, { start: e.target.value })} className={input} aria-label={`Row ${i + 1} start`} />
+                          <DateTimePick value={r.start} onChange={(v) => setRow(r.key, { start: v, ...(!r.end && v ? { end: v.slice(0, 10) } : {}) })} label={`Row ${i + 1} start`} />
                           <input value={r.startLoc} onChange={(e) => setRow(r.key, { startLoc: e.target.value })} placeholder="Location (lat, lng)" className={`${input} mt-1 h-8 text-xs`} aria-label={`Row ${i + 1} start location`} />
                         </td>
                         <td className="px-2 py-2">
-                          <input type="datetime-local" value={r.end} onChange={(e) => setRow(r.key, { end: e.target.value })} className={input} aria-label={`Row ${i + 1} end`} />
+                          <DateTimePick value={r.end} onChange={(v) => setRow(r.key, { end: v })} label={`Row ${i + 1} end`} />
                           <input value={r.endLoc} onChange={(e) => setRow(r.key, { endLoc: e.target.value })} placeholder="Location (lat, lng)" className={`${input} mt-1 h-8 text-xs`} aria-label={`Row ${i + 1} end location`} />
                         </td>
                         <td className="px-2 py-2">{areaSelect(r)}</td>
