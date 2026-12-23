@@ -92,6 +92,11 @@ export default function CompleteTask() {
     (endWorkPhoto?.gps?.lat != null && endWorkPhoto.gps) ||
     undefined // repo falls back to the task's saved endGps
 
+  // Only one machine is theirs: it is the machine of the work, nothing to choose.
+  useEffect(() => {
+    if (!machineId && machines?.length === 1 && task && !task.machineId) setMachineId(machines[0].id)
+  }, [machines, machineId, task])
+
   // Resume a saved draft: fill the form (once) from whatever was saved on the
   // task. Photos re-hydrate from their stored rows on this device.
   useEffect(() => {

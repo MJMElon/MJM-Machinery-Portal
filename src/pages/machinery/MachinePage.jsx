@@ -291,7 +291,7 @@ export default function MachinePage({ mode, machineId, float }) {
     setForm((f) => ({ ...f, notes }))
     quickSave({ status: 'inactive', is_active: false, notes })
   }
-  const changeDriver = (uid) => quickSave({ driver_ids: uid ? [uid] : [] })
+  const changeDriver = (ids) => quickSave({ driver_ids: ids })
   function cancel() {
     uploaded.current.forEach(removeMachineFile)
     uploaded.current = []
@@ -371,13 +371,7 @@ export default function MachinePage({ mode, machineId, float }) {
             <StatusPick value={form.status} disabled={busy || (ro && !access.can('machines', 'edit'))} onChange={changeStatus} />
             {ro && form.hq_vehicle && <Badge color="violet">HQ vehicle</Badge>}
             {ro && form.general_use && <Badge color="blue">General-use car</Badge>}
-            <DriverChip
-              value={form.driver_ids[0] || ''}
-              people={people}
-              label={form.driver_ids[0] ? userLabel(person.get(form.driver_ids[0])) : ''}
-              canEdit={!busy && (!ro || access.can('machines', 'edit'))}
-              onChange={changeDriver}
-            />
+            <DriverChip value={form.driver_ids} people={people} nameOf={(id) => userLabel(person.get(id))} canEdit={!busy && (!ro || access.can('machines', 'edit'))} onChange={changeDriver} />
           </div>
           {editing ? (
             <div className="flex gap-2">
@@ -547,38 +541,57 @@ function StatusPick({ value, onChange, disabled }) {
   )
 }
 
-// The driver beside the title: the name (× to remove), or a "+ person" button that opens the search.
-function DriverChip({ value, label, people, canEdit, onChange }) {
+// The drivers beside the title: a person icon (with how many). Click it for a small window with
+// the drivers, one name a row (× to remove), and a search box to add another.
+function DriverChip({ value, people, nameOf, canEdit, onChange }) {
   const [open, setOpen] = useState(false)
-  if (value && !open)
-    return (
-      <span className="inline-flex h-7 items-center gap-1 rounded-full bg-brand-light pl-2.5 pr-1 text-xs font-semibold text-brand-dark" title="Driver">
-        <IconUsers width={13} height={13} />
-        {label || 'Driver'}
-        {canEdit && (
-          <button type="button" onClick={() => onChange('')} className="flex h-5 w-5 items-center justify-center rounded-full hover:bg-white/70 hover:text-red-600" aria-label="Remove driver">
-            <IconX width={12} height={12} />
-          </button>
-        )}
-      </span>
-    )
-  if (!canEdit) return null
-  return open ? (
-    <div className="w-64" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setTimeout(() => setOpen(false), 200)}>
-      <DriverPicker
-        value=""
-        people={people}
-        autoFocus
-        onChange={(uid) => {
-          setOpen(false)
-          if (uid) onChange(uid)
-        }}
-      />
-    </div>
-  ) : (
-    <button type="button" onClick={() => setOpen(true)} className="inline-flex h-7 items-center gap-1 rounded-full border border-dashed border-slate-300 px-2.5 text-xs font-semibold text-slate-500 hover:border-brand hover:text-brand" title="Add the driver" aria-label="Add driver">
-      <IconUsers width={14} height={14} />+
-    </button>
+  const ref = useRef(null)
+  useEffect(() => {
+    if (!open) return
+    const out = (e) => ref.current && !ref.current.contains(e.target) && setOpen(false)
+    const esc = (e) => e.key === 'Escape' && setOpen(false)
+    document.addEventListener('mousedown', out)
+    document.addEventListener('keydown', esc)
+    return () => {
+      document.removeEventListener('mousedown', out)
+      document.removeEventListener('keydown', esc)
+    }
+  }, [open])
+  if (!value.length && !canEdit) return null
+  const names = value.map((id) => nameOf(id) || 'Driver')
+  return (
+    <span ref={ref} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        title={names.length ? `Driver: ${names.join(', ')}` : 'Add a driver'}
+        aria-label="Drivers"
+        aria-expanded={open}
+        className={`inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs font-semibold ${names.length ? 'bg-brand-light text-brand-dark hover:bg-brand/20' : 'border border-dashed border-slate-300 text-slate-500 hover:border-brand hover:text-brand'}`}
+      >
+        <IconUsers width={14} height={14} />
+        {names.length ? names.length : '+'}
+      </button>
+      {open && (
+        <div className="absolute left-0 top-9 z-20 w-72 rounded-xl border border-slate-200 bg-white p-3 shadow-xl">
+          <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-slate-400">Driver ({names.length})</p>
+          {names.length === 0 && <p className="mb-2 text-sm text-slate-400">No driver yet.</p>}
+          <ul className="mb-2 space-y-0.5">
+            {value.map((id, i) => (
+              <li key={id} className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-sm text-slate-800 hover:bg-slate-50">
+                <span className="min-w-0 truncate">{names[i]}</span>
+                {canEdit && (
+                  <button type="button" onClick={() => onChange(value.filter((x) => x !== id))} className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label={`Remove ${names[i]}`}>
+                    <IconX width={13} height={13} />
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+          {canEdit && <DriverPicker value="" people={people.filter((p) => !value.includes(p.user_id))} autoFocus={!names.length} onChange={(uid) => uid && onChange([...value, uid])} />}
+        </div>
+      )}
+    </span>
   )
 }
 
