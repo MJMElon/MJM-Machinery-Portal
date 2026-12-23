@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import PageHeader from '../../components/PageHeader.jsx'
 import { Badge, Button, Card, Modal, Spinner, TextInput } from '../../components/ui.jsx'
-import { IconImage, IconPencil, IconTrash } from '../../components/icons.jsx'
+import { IconClock, IconImage, IconTrash } from '../../components/icons.jsx'
+import { readRenewalDoc } from '../../lib/renewalDoc.js'
 import {
   RENEWAL_KINDS,
   daysLeft,
@@ -95,15 +96,7 @@ export default function MachineryRenewal() {
     ['Machinery list', rows.filter((m) => !isDue(m))]
   ].filter(([, list]) => list.length)
   const companyName = useMemo(() => new Map(companies.map((c) => [c.id, c.short_name || c.name])), [companies])
-  const cols = 3 + RENEWAL_KINDS.length * 3 + (all ? 1 : 0)
-
-  // the insurance company of each machine: from its newest insurance renewal (renewals come newest first)
-  const insurerName = useMemo(() => {
-    const names = new Map(insurers.map((i) => [i.id, i.name]))
-    const by = new Map()
-    for (const r of renewals) if (r.kind === 'insurance' && !by.has(r.machine_id)) by.set(r.machine_id, names.get(r.insurer_id) || '')
-    return by
-  }, [renewals, insurers])
+  const cols = 3 + RENEWAL_KINDS.length * 2 + (all ? 1 : 0)
 
   return (
     <div className="space-y-4">
@@ -122,14 +115,14 @@ export default function MachineryRenewal() {
           <p className="px-5 py-10 text-center text-sm text-slate-500">{machines.length ? 'Nothing matches the search.' : 'No machines yet. Add them under Machinery Profile.'}</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1180px] text-sm">
+            <table className="w-full min-w-[820px] text-sm">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                   <th className="px-4 py-2.5">#</th>
                   <th className="px-3 py-2.5">Reg no.</th>
                   {all && <th className="px-3 py-2.5">Company</th>}
                   {RENEWAL_KINDS.map((k) => (
-                    <th key={k.key} colSpan={3} className="border-l border-slate-200 px-3 py-2.5 text-center">
+                    <th key={k.key} colSpan={2} className="border-l border-slate-200 px-3 py-2.5 text-center">
                       {k.label}
                     </th>
                   ))}
@@ -164,12 +157,7 @@ export default function MachineryRenewal() {
                       </td>
                       {all && <td className="px-3 py-2 text-slate-600">{companyName.get(m.company_id) || ''}</td>}
                       {RENEWAL_KINDS.map((k) => (
-                        <CoverCells
-                          key={k.key}
-                          c={cover(m, k.key)}
-                          sub={k.key === 'insurance' ? insurerName.get(m.id) : ''}
-                          onEdit={canEdit && m.company_id === current.id ? () => setDialog({ machine: m, kind: k.key }) : null}
-                        />
+                        <CoverCells key={k.key} c={cover(m, k.key)} onEdit={canEdit && m.company_id === current.id ? () => setDialog({ machine: m, kind: k.key }) : null} />
                       ))}
                       <td className="px-3 py-2" />
                     </tr>
@@ -212,36 +200,40 @@ function Field({ label, children }) {
 function HeadCells() {
   return (
     <>
-      <th className="border-l border-slate-200 px-3 py-1.5">Last renewal</th>
-      <th className="px-3 py-1.5">Expiry</th>
+      <th className="border-l border-slate-200 px-3 py-1.5 text-center">Expiry</th>
       <th className="px-3 py-1.5 text-center">Days left</th>
     </>
   )
 }
 
-// Days-left chip: green (> 90 days), amber (≤ 90), red (expired), grey (no record).
-function CoverCells({ c, sub, onEdit }) {
+// Expiry and days left. The date is the way in: a click opens the renewal window.
+// Days-left chip: green (> 90 days), amber (≤ 90), red (expired); no record: "-".
+function CoverCells({ c, onEdit }) {
   const chip =
     c.days == null ? (
-      <Badge>N/A</Badge>
+      <span className="text-slate-500">-</span>
     ) : c.days < 0 ? (
       <Badge color="red">Expired</Badge>
     ) : (
       <span className={`inline-flex min-w-12 justify-center rounded-md px-2 py-0.5 text-xs font-bold ${c.days <= 90 ? 'bg-amber-400 text-amber-950' : 'bg-green-500 text-white'}`}>{c.days}</span>
     )
+  const text = c.to ? day(c.to) : '-'
   return (
     <>
-      <td className="border-l border-slate-200 px-3 py-2">
+      <td className="border-l border-slate-200 px-1 py-1 text-center">
         {onEdit ? (
-          <button type="button" onClick={onEdit} className="inline-flex items-center gap-1.5 font-medium text-brand hover:underline">
-            {c.from ? day(c.from) : 'N/A'} <IconPencil width={13} height={13} className="text-slate-400" />
+          <button
+            type="button"
+            onClick={onEdit}
+            title={c.to ? 'Open the renewal' : 'Record a renewal'}
+            className="min-h-9 w-full rounded-lg px-2 font-medium tabular-nums text-slate-800 underline decoration-slate-300 decoration-dotted underline-offset-4 hover:bg-brand-light hover:text-brand-dark hover:decoration-brand"
+          >
+            {text}
           </button>
         ) : (
-          <span>{c.from ? day(c.from) : 'N/A'}</span>
+          <span className="tabular-nums text-slate-700">{text}</span>
         )}
-        {(sub || c.ref) && <span className="block text-xs text-slate-500">{[sub, c.ref].filter(Boolean).join(' · ')}</span>}
       </td>
-      <td className="px-3 py-2 text-slate-700">{c.to ? day(c.to) : '—'}</td>
       <td className="px-3 py-2 text-center">{chip}</td>
     </>
   )
@@ -265,17 +257,39 @@ function RenewalDialog({ company, machine, kind, insurers, onInsurers, history, 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [adding, setAdding] = useState(false) // the small 'new insurance company' form
+  const [showHistory, setShowHistory] = useState(false)
+  const [over, setOver] = useState(false) // a file is dragged over the drop box
+  const [read, setRead] = useState('') // what the dropped document filled in
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }))
   const expiry = expiryOf(f.last_date, f.months)
 
+  // A dropped / chosen document: attached to the renewal, and read to fill in what it says
+  // (policy no., period, insurance company, amounts). The figures are a draft to check.
   async function pickDoc(file) {
     if (!file) return
+    if (!/^image\//.test(file.type) && file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name || '')) return setError('Drop a PDF or a photo.')
     setBusy(true)
+    setRead('')
     try {
       if (f.doc_path) removeMachineFile(f.doc_path)
       const path = await uploadMachineFile(company.id, file)
       setF((x) => ({ ...x, doc_path: path }))
       setError('')
+      let found = {}
+      try {
+        found = await readRenewalDoc(file, insurers)
+      } catch {
+        // could not be read: the file is attached all the same
+      }
+      if (kind !== 'insurance') {
+        delete found.insured_amount
+        delete found.premium
+        delete found.insurer_id
+      }
+      const names = { ref_no: 'reference no.', last_date: 'renewal date', months: 'routine', insurer_id: 'insurance company', insured_amount: 'insured amount', premium: 'premium' }
+      const got = Object.keys(found)
+      if (got.length) setF((x) => ({ ...x, ...found }))
+      setRead(got.length ? `File attached. Filled in from it: ${got.map((k) => names[k]).join(', ')}. Please check them.` : 'File attached. Nothing could be read from it: fill in the details below.')
     } catch (e) {
       setError(e.message)
     } finally {
@@ -321,18 +335,103 @@ function RenewalDialog({ company, machine, kind, insurers, onInsurers, history, 
   }
 
   return (
-    <Modal open onClose={onClose} title={`Renewal — ${def.label}`} wide>
+    <Modal
+      open
+      onClose={onClose}
+      wide
+      title={
+        <span className="flex items-center gap-2">
+          Renewal — {def.label}
+          <button
+            type="button"
+            onClick={() => setShowHistory((v) => !v)}
+            aria-pressed={showHistory}
+            title={`Earlier ${def.label.toLowerCase()} renewals (${history.length})`}
+            aria-label="History"
+            className={`flex h-9 w-9 items-center justify-center rounded-lg border ${showHistory ? 'border-brand bg-brand-light text-brand-dark' : 'border-slate-200 text-slate-600 hover:border-brand hover:text-brand'}`}
+          >
+            <IconClock width={17} height={17} />
+          </button>
+        </span>
+      }
+    >
       <form onSubmit={save} className="space-y-2">
         {error && <p className="rounded-lg bg-red-100 p-2.5 text-sm text-red-700">{error}</p>}
-        <Field label="Reg no.">
-          <input value={machine.reg_no || machine.name} disabled className={cls} />
-        </Field>
-        <Field label="Brand (model)">
-          <input value={[machine.brand, machine.model].filter(Boolean).join(' ')} disabled className={cls} />
-        </Field>
-        <Field label="Year made">
-          <input value={machine.year_made || ''} disabled className={cls} />
-        </Field>
+        {showHistory && (
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">Earlier renewals</p>
+            {history.length === 0 ? (
+              <p className="text-sm text-slate-500">No renewal recorded yet.</p>
+            ) : (
+              <div className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white text-sm">
+                {history.map((r) => (
+                  <div key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+                    <span className="font-medium tabular-nums text-slate-800">{day(r.last_date)}</span>
+                    <span className="tabular-nums text-slate-500">to {day(r.expiry_date)}</span>
+                    {r.insurer_id && insurers.some((i) => i.id === r.insurer_id) && <span className="text-slate-500">{insurers.find((i) => i.id === r.insurer_id).name}</span>}
+                    {r.ref_no && <span className="text-slate-500">{r.ref_no}</span>}
+                    {r.premium != null && <span className="text-slate-500">premium {money(r.premium)}</span>}
+                    <span className="flex-1" />
+                    {r.doc_path ? (
+                      <button type="button" onClick={() => openMachineFile(r.doc_path).catch((e) => window.alert(e.message))} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 text-xs font-semibold text-brand hover:border-brand">
+                        <IconImage width={14} height={14} /> {isPdf(r.doc_path) ? 'PDF' : 'Photo'}
+                      </button>
+                    ) : (
+                      <span className="text-xs text-slate-500">No file</span>
+                    )}
+                    {canDelete && (
+                      <button type="button" onClick={() => remove(r)} className="flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-red-50 hover:text-red-600" aria-label="Delete">
+                        <IconTrash width={14} height={14} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+        {/* Drop the document here: attached, and read to fill in the details */}
+        {canEdit && (
+          <label
+            onDragOver={(e) => {
+              e.preventDefault()
+              setOver(true)
+            }}
+            onDragLeave={() => setOver(false)}
+            onDrop={(e) => {
+              e.preventDefault()
+              setOver(false)
+              pickDoc(e.dataTransfer.files?.[0])
+            }}
+            className={`flex min-h-24 w-full cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed px-4 py-4 text-center text-sm transition ${
+              over ? 'border-brand bg-brand-light text-brand-dark' : 'border-slate-300 text-slate-600 hover:border-brand hover:text-brand'
+            }`}
+          >
+            <span className="font-semibold">{busy ? 'Reading the document…' : f.doc_path ? 'Drop another document to replace it' : `Drag & drop the ${def.label.toLowerCase()} document here`}</span>
+            <span className="text-xs text-slate-500">PDF or photo, or click to choose. It is attached, and its details are filled in below for you to check.</span>
+            <input type="file" accept="image/*,application/pdf" className="hidden" disabled={busy} onChange={(e) => pickDoc(e.target.files?.[0])} />
+          </label>
+        )}
+        {read && <p className="rounded-lg bg-emerald-50 p-2.5 text-sm text-emerald-800">{read}</p>}
+        {f.doc_path && (
+          <button type="button" onClick={() => openMachineFile(f.doc_path).catch((e) => window.alert(e.message))} className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-brand hover:border-brand">
+            <IconImage width={16} height={16} /> {isPdf(f.doc_path) ? 'View the attached PDF' : 'View the attached photo'}
+          </button>
+        )}
+        {/* the machine: for reference only */}
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-2 rounded-xl bg-slate-50 px-4 py-3 text-sm">
+          {[
+            ['Reg no.', machine.reg_no || machine.name],
+            ['Brand', machine.brand],
+            ['Model', machine.model],
+            ['Year made', machine.year_made]
+          ].map(([k, v]) => (
+            <div key={k} className="min-w-0">
+              <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">{k}</dt>
+              <dd className="truncate font-semibold text-slate-800">{v || '-'}</dd>
+            </div>
+          ))}
+        </dl>
         <Field label={def.refLabel}>
           <input value={f.ref_no} onChange={set('ref_no')} maxLength={80} className={cls} disabled={!canEdit} />
         </Field>
@@ -381,21 +480,6 @@ function RenewalDialog({ company, machine, kind, insurers, onInsurers, history, 
         <Field label="Expiry date">
           <input value={expiry ? day(expiry) : ''} disabled className={cls} />
         </Field>
-        <Field label="Upload">
-          <div className="flex flex-wrap items-center gap-2">
-            {f.doc_path && (
-              <button type="button" onClick={() => openMachineFile(f.doc_path).catch((e) => window.alert(e.message))} className="inline-flex h-8 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-sm text-brand hover:border-brand">
-                <IconImage width={16} height={16} /> {isPdf(f.doc_path) ? 'View PDF' : 'View photo'}
-              </button>
-            )}
-            {canEdit && (
-              <label className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-dashed border-slate-300 px-2.5 text-sm text-slate-600 hover:border-brand hover:text-brand">
-                {busy ? 'Uploading…' : f.doc_path ? 'Replace file' : 'Select PDF or photo'}
-                <input type="file" accept="image/*,application/pdf" className="hidden" disabled={busy} onChange={(e) => pickDoc(e.target.files?.[0])} />
-              </label>
-            )}
-          </div>
-        </Field>
         <Field label="Notes">
           <input value={f.notes} onChange={set('notes')} maxLength={500} className={cls} disabled={!canEdit} />
         </Field>
@@ -410,33 +494,6 @@ function RenewalDialog({ company, machine, kind, insurers, onInsurers, history, 
           )}
         </div>
 
-        {history.length > 0 && (
-          <div className="mt-4 border-t border-slate-200 pt-3">
-            <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">History</p>
-            <div className="divide-y divide-slate-100 rounded-lg border border-slate-200 text-sm">
-              {history.map((r) => (
-                <div key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
-                  <span className="font-medium text-slate-800">{day(r.last_date)}</span>
-                  <span className="text-slate-500">to {day(r.expiry_date)}</span>
-                  {r.insurer_id && insurers.some((i) => i.id === r.insurer_id) && <span className="text-slate-500">{insurers.find((i) => i.id === r.insurer_id).name}</span>}
-                  {r.ref_no && <span className="text-slate-500">{r.ref_no}</span>}
-                  {r.premium != null && <span className="text-slate-500">premium {money(r.premium)}</span>}
-                  <span className="flex-1" />
-                  {r.doc_path && (
-                    <button type="button" onClick={() => openMachineFile(r.doc_path).catch((e) => window.alert(e.message))} className="text-xs font-medium text-brand hover:underline">
-                      File
-                    </button>
-                  )}
-                  {canDelete && (
-                    <button type="button" onClick={() => remove(r)} className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label="Delete">
-                      <IconTrash width={14} height={14} />
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
       </form>
     </Modal>
   )
