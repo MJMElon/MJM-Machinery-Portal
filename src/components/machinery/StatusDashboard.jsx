@@ -33,15 +33,6 @@ export function StatusDashboard() {
   const [listOf, setListOf] = useState(null) // the column whose machine list is open
   const [tick, setTick] = useState(0) // refresh
   const [boardOf, setBoardOf] = useState(null) // the column whose own dashboard is open
-  // One location of this company, or every one ('' = all). Kept per company on this computer.
-  const locKey = `cmms.dash.loc.${current?.id || ''}`
-  const [onlyLoc, setOnlyLoc] = useState(() => localStorage.getItem(locKey) || '')
-  useEffect(() => setOnlyLoc(localStorage.getItem(locKey) || ''), [locKey])
-  const pickLoc = (v) => {
-    setOnlyLoc(v)
-    if (v) localStorage.setItem(locKey, v)
-    else localStorage.removeItem(locKey)
-  }
 
   const scope = useMemo(() => {
     const list = (companies || []).filter((c) => c.cmms_enabled)
@@ -74,12 +65,7 @@ export function StatusDashboard() {
   }
 
   if (!current) return null
-  // The location picker: this company's active locations that have machines (one company shown).
-  // With one chosen, the whole board (its totals too) is that location's machines only.
-  const pickable = all ? [] : locs.filter((l) => l.company_id === current.id && l.is_active !== false && (fleet || []).some((m) => m.location_id === l.id))
-  const only = pickable.some((l) => l.id === onlyLoc) ? onlyLoc : ''
-  const shown = only ? (fleet || []).filter((m) => m.location_id === only) : fleet || []
-  const byId = new Map(shown.map((m) => [m.id, m]))
+  const byId = new Map((fleet || []).map((m) => [m.id, m]))
   const mine = jobs.filter((j) => byId.has(j.machine_id))
   const open = mine.filter((j) => j.status === 'pending' && j.case_type === 'repair_request')
   // repairs finished this month: how long a case took on average
@@ -91,7 +77,7 @@ export function StatusDashboard() {
   // Machines with no location, in a company that has locations: a "No location" column.
   const columns = []
   for (const co of scope) {
-    const ms = shown.filter((m) => m.company_id === co.id)
+    const ms = (fleet || []).filter((m) => m.company_id === co.id)
     const coLocs = locs.filter((l) => l.company_id === co.id && l.is_active !== false)
     const coName = co.short_name || co.name
     const add = (key, name, list) => {
@@ -104,12 +90,11 @@ export function StatusDashboard() {
       continue
     }
     for (const l of coLocs) {
-      if (only && l.id !== only) continue
       const here = ms.filter((m) => m.location_id === l.id)
       if (here.length) add(l.id, l.short_name || l.name, here)
     }
     const none = ms.filter((m) => !coLocs.some((l) => l.id === m.location_id))
-    if (none.length && !only) add(`${co.id}-none`, 'No location', none)
+    if (none.length) add(`${co.id}-none`, 'No location', none)
   }
 
   return (
@@ -118,14 +103,6 @@ export function StatusDashboard() {
       <div className="mb-4">
         <h2 className="text-center font-display text-lg font-extrabold uppercase tracking-[0.18em] text-slate-800 sm:text-xl">Machine Repair Monitor</h2>
         <div className="mt-2 flex justify-end gap-2">
-          {pickable.length > 1 && (
-            <select value={only} onChange={(e) => pickLoc(e.target.value)} aria-label="Location" title="Show one location" className="h-9 rounded-lg border border-slate-200 bg-white px-2 text-sm font-semibold text-slate-700 shadow-sm">
-              <option value="">All locations</option>
-              {pickable.map((l) => (
-                <option key={l.id} value={l.id}>{l.name || l.short_name}</option>
-              ))}
-            </select>
-          )}
           <button type="button" onClick={() => toggle(!all)} aria-pressed={all} title={all ? 'All companies shown. Click for this company only' : 'Show all companies'} aria-label="All companies" className={`flex h-9 w-9 items-center justify-center rounded-lg border shadow-sm transition ${all ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'}`}>
             <IconConsolidate width={18} height={18} />
           </button>
