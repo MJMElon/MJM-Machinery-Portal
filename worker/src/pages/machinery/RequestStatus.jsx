@@ -91,6 +91,12 @@ export default function RequestStatus() {
         <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-base">
           <dt className="text-slate-500">{t('Date')}</dt>
           <dd className="font-semibold text-slate-900">{day(c.opened_at)}</dd>
+          {c.sender_name && (
+            <>
+              <dt className="text-slate-500">{t('Sent by')}</dt>
+              <dd className="font-semibold text-slate-900">{c.sender_name}</dd>
+            </>
+          )}
           {!service && (c.category || c.problem) && (
             <>
               <dt className="text-slate-500">{t('Problem')}</dt>

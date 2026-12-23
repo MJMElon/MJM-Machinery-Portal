@@ -259,8 +259,14 @@ export async function listOpenCasesHere(companyId, locationId) {
   return data || []
 }
 
-/** One case the worker can see (their own request), or null. */
+/** One case the worker can see (their own request, or one at their own location), or null. */
 export async function getMyCase(id) {
+  // A request somebody else sent at the worker's location is read through the database rule
+  // (machinery_case_here, migration 20270302120000); before that migration, the table as before.
+  const here = await supabase.rpc('machinery_case_here', { p_id: id })
+  if (!here.error) {
+    if (here.data?.length) return here.data[0]
+  }
   const { data, error } = await supabase.from('machinery_cases').select('*').eq('id', id).maybeSingle()
   if (error) throw friendly(error)
   return data
@@ -285,6 +291,9 @@ export async function listMyPendingRequests(companyId, userId) {
  * to the workshop, closed / reopened. (Internal office notes are left out.)
  */
 export async function listCaseUpdates(caseId) {
+  // Through the database rule, so a request of somebody else at the worker's location shows its updates too
+  const here = await supabase.rpc('machinery_case_updates_here', { p_id: caseId })
+  if (!here.error && here.data?.length) return here.data.filter((a) => !(a.kind === 'sent' && a.delivery === 'failed'))
   const { data, error } = await supabase
     .from('machinery_case_actions')
     .select('id, kind, body, supplier_name, delivery, created_at')

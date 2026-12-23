@@ -595,7 +595,7 @@ function CaseRow({ c, done, machineById, closedOn }) {
     <li>
       <button
         type="button"
-        disabled={!isRequest(c) || c.other}
+        disabled={!isRequest(c)}
         onClick={() => navigate(`/app/request/${c.id}`)}
         className="flex w-full items-center justify-between gap-3 py-2.5 text-left enabled:active:bg-slate-50"
       >

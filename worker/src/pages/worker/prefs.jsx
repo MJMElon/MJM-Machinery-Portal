@@ -78,6 +78,7 @@ const MS = {
   'Your requests': 'Permohonan anda',
   'Open requests': 'Permohonan terbuka',
   'By {name}': 'Oleh {name}',
+  'Sent by': 'Dihantar oleh',
   'Nothing sent yet.': 'Belum ada yang dihantar.',
   Case: 'Kes',
   Machine: 'Mesin',
