@@ -525,7 +525,7 @@ export async function listFleet(companyIds) {
 
 /** Repair / service requests still open, and those finished since `since` (YYYY-MM-DD). */
 export async function listJobs(since) {
-  const cols = 'id, case_no, case_type, status, machine_id, machine_name, problem, category, machine_stopped, stopped_from, fixed_on, opened_at, solved_at, urgent, benchmark_id, sender_name'
+  const cols = 'id, case_no, case_type, status, machine_id, machine_name, problem, category, machine_stopped, stopped_from, fixed_on, opened_at, solved_at, urgent, benchmark_id, sender_name, supplier_id, sent_at'
   const run = (c) =>
     supabase
       .from('machinery_cases')
