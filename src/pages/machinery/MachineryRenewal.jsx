@@ -122,7 +122,7 @@ export default function MachineryRenewal() {
     const ranks = new Map(list.map((m) => [m.id, rank(m)]))
     return list.sort((a, b) => ranks.get(a.id)[0] - ranks.get(b.id)[0] || ranks.get(a.id)[1] - ranks.get(b.id)[1] || String(a.reg_no || a.name).localeCompare(String(b.reg_no || b.name)))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [machines, q, pick, inactive])
+  }, [machines, q, pick, inactive, dueDays])
   const isDue = (m) => RENEWAL_KINDS.some((k) => dueIn(m, k.key))
   const groups = [
     ['Due for renewal', rows.filter(isDue)],
