@@ -60,7 +60,7 @@ export default function MachTrekLayout({ section = 'machtrek' }) {
       <Card className="mx-auto mt-6 max-w-lg p-8 text-center">
         <p className="text-lg font-bold text-slate-800">No access</p>
         <p className="mt-1 text-sm text-slate-500">
-          Ask your admin to tick {section === 'piece_rate' ? 'Piece Rate' : 'MachTrek'} for you in CMMS 2 User Access for {current.name}.
+          Ask your admin to tick {section === 'piece_rate' ? 'Machinery Piece Rate' : 'MachTrek'} for you in CMMS 2 User Access for {current.name}.
         </p>
       </Card>
     )

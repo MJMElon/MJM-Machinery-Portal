@@ -95,7 +95,7 @@ export default function PortalHome() {
               {master && <ModuleTile key="master" to="/cmms/settings" label={'Master\nSetting'} Icon={SettingsIcon} />}
               {/* The company's profile, locations and blocks (blocks come from Plantation Operation) */}
               {company && <ModuleTile key="company" to="/settings" label={'Company\nSetting'} Icon={CompanyIcon} />}
-              {show.pieceRate && <ModuleTile key="piece-rates" to="/piece-rates" label="Piece Rate" Icon={PieceRateIcon} />}
+              {show.pieceRate && <ModuleTile key="piece-rates" to="/piece-rates" label={'Machinery\nPiece Rate'} Icon={PieceRateIcon} />}
               {userAccess && <ModuleTile key="users" to="/settings/users" label="User Access" Icon={UserAccessIcon} />}
             </TileGrid>
           </Group>

@@ -43,7 +43,7 @@ export const MODULES = [
     label: 'MachTrek',
     sections: [
       { key: 'machtrek', label: 'MachTrek', actions: ['view'], special: [], hint: 'Work records from the operators, payroll, claim forms and dashboard' },
-      { key: 'piece_rate', label: 'Piece Rate', actions: ['view', 'edit'], special: [], hint: 'Piece rates and hourly rate of each machine, used by MachTrek to work out pay' }
+      { key: 'piece_rate', label: 'Machinery Piece Rate', actions: ['view', 'edit'], special: [], hint: 'Piece rates and hourly rate of each machine, used by MachTrek to work out pay' }
     ]
   },
   {
@@ -209,7 +209,7 @@ export const ROLE_MODEL = [
   },
   {
     key: 'piece_rate',
-    label: 'Piece Rate',
+    label: 'Machinery Piece Rate',
     adminKey: 'machinery',
     sections: ['piece_rate'],
     pages: [{ section: 'piece_rate', label: 'Piece rates & hourly rate of each machine', options: [VIEW, { key: 'edit', label: 'Change rates', actions: ['edit'] }] }]
