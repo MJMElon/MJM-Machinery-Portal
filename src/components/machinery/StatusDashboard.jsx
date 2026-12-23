@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { Spinner } from '../ui.jsx'
-import { IconConsolidate, IconRefresh, IconSend, IconX } from '../icons.jsx'
+import { IconConsolidate, IconPencil, IconRefresh, IconSend, IconX } from '../icons.jsx'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { caseNo, jobMessage } from '../../lib/cases.js'
 import { benchmarkOf, daysText, hoursText, jobHours, jobStart, listBenchmarks, WORK_TAGS, setCaseStopped, setCaseTag, addCaseNote, addCaseUpdate, caseStatusName, getMasterSetting, assignCase, listCaseActions, listFleet, listSuppliers, markCaseSent, listJobs, listLocationsOf } from '../../lib/cmms.js'
@@ -184,7 +184,7 @@ function Sum({ label, value, tone, unit }) {
   )
 }
 
-// A machine in repair on the board, short: case no. over the reg no., type and model under it,
+// A machine in repair on the board, short: case no. over the reg no., the machine's name under it,
 // the downtime in hours on the right with days + hours under it. Click for the details.
 function RepairRow({ job, machine, down, onOpen }) {
   const h = jobHours(job)
@@ -193,7 +193,8 @@ function RepairRow({ job, machine, down, onOpen }) {
       <span className="min-w-0">
         {job.case_no != null && <span className="block text-[11px] font-semibold tabular-nums text-slate-400">{caseNo(job)}</span>}
         <span className="block truncate text-sm font-bold text-slate-900">{machine?.reg_no || machine?.name || job.machine_name || 'Machine'}</span>
-        <span className="block truncate text-xs text-slate-500">{[machine?.machine_type, machine?.model].filter(Boolean).join(' · ') || '—'}</span>
+        {/* the machine's own name (its nickname), when it is not the reg no. already shown */}
+        <span className="block truncate text-xs text-slate-500">{(machine?.reg_no && machine?.name !== machine.reg_no && machine?.name) || '—'}</span>
       </span>
       <span className="shrink-0 text-right">
         <span className={`block text-lg font-extrabold tabular-nums ${down ? 'text-red-600' : 'text-slate-900'}`}>{hoursText(h)}</span>
@@ -378,6 +379,7 @@ export function Progress({ job, machine, company, onClose, onChanged, link = tru
   const [suppliers, setSuppliers] = useState([])
   const [supplierId, setSupplierId] = useState(job.supplier_id || '')
   const [choice, setChoice] = useState('')
+  const [changing, setChanging] = useState(false) // the workshop is being changed (edit → choose → save)
   const [text, setText] = useState('')
   const [notify, setNotify] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -460,8 +462,8 @@ export function Progress({ job, machine, company, onClose, onChanged, link = tru
               <div className="min-w-0">
                 <p className="flex flex-wrap items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-400">
                   Case {job.case_no != null ? caseNo(job) : ''}
-                  <span className={`rounded-full px-2 py-0.5 text-[11px] normal-case tracking-normal ${stage.cls}`}>{stage.label}</span>
                   {pending && job.urgent && <span className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] text-white">Urgent</span>}
+                  <span className={`rounded-full px-2 py-0.5 text-[11px] normal-case tracking-normal ${stage.cls}`}>{stage.label}</span>
                 </p>
                 <p className="truncate text-xl font-extrabold text-slate-900">{machine?.reg_no || machine?.name || job.machine_name}</p>
                 {machine?.reg_no && machine?.name && machine.name !== machine.reg_no && <p className="truncate text-sm text-slate-500">{machine.name}</p>}
@@ -541,13 +543,30 @@ export function Progress({ job, machine, company, onClose, onChanged, link = tru
           {/* right: the workshop, and the status update */}
           <div className="flex min-h-0 flex-col gap-4 bg-slate-50 p-5 md:overflow-y-auto">
             <div className="flex items-center justify-between">
-              <p className="text-xs font-bold uppercase tracking-wide text-slate-400">Workshop</p>
+              <p className="flex items-center gap-1 text-xs font-bold uppercase tracking-wide text-slate-400">
+                Workshop
+                {pending && supplier && !changing && suppliers.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setChoice(supplierId)
+                      setChanging(true)
+                    }}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-200 hover:text-slate-800"
+                    aria-label="Change the workshop"
+                    title="Change the workshop"
+                  >
+                    <IconPencil width={15} height={15} />
+                  </button>
+                )}
+              </p>
               <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700" aria-label="Close">
                 <IconX width={18} height={18} />
               </button>
             </div>
             <div className="-mt-2 rounded-xl border border-slate-200 bg-white p-4">
-              {supplier ? (
+              {supplier && !changing ? (
                 <>
                   <p className="text-base font-bold text-slate-900">{supplier.name}</p>
                   <dl className="mt-1.5 space-y-1 text-sm">
@@ -584,9 +603,24 @@ export function Progress({ job, machine, company, onClose, onChanged, link = tru
                         </option>
                       ))}
                   </select>
-                  <button type="button" disabled={busy || !choice} onClick={async () => (await run(() => assignCase(job.id, choice))) && setSupplierId(choice)} className={`${btn} bg-slate-900 text-white hover:bg-slate-700`}>
-                    Assign
+                  <button
+                    type="button"
+                    disabled={busy || !choice || (changing && choice === supplierId)}
+                    onClick={async () => {
+                      if (await run(() => assignCase(job.id, choice))) {
+                        setSupplierId(choice)
+                        setChanging(false)
+                      }
+                    }}
+                    className={`${btn} bg-slate-900 text-white hover:bg-slate-700`}
+                  >
+                    {changing ? 'Save' : 'Assign'}
                   </button>
+                  {changing && (
+                    <button type="button" disabled={busy} onClick={() => setChanging(false)} className={`${btn} border border-slate-300 bg-white text-slate-700 hover:bg-slate-100`}>
+                      Cancel
+                    </button>
+                  )}
                 </div>
               )}
             </div>

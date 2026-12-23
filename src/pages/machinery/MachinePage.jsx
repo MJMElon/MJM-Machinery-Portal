@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Badge, Button, Card, Spinner } from '../../components/ui.jsx'
+import { Badge, Button, Card, Modal, Spinner } from '../../components/ui.jsx'
 import { IconImage, IconPencil, IconTrash, IconUsers, IconWarning, IconX } from '../../components/icons.jsx'
 import {
   MACHINE_STATUS,
@@ -26,7 +26,7 @@ import { listCompanyPerms } from '../../lib/perms.js'
 import { printMachineLabels } from '../../lib/machineMatch.js'
 import { listLocations } from '../../lib/companies.js'
 import { useCompany } from '../../lib/CompanyContext.jsx'
-import { day, money } from '../../lib/format.js'
+import { day, money, today } from '../../lib/format.js'
 
 // One machine / vehicle: the full particulars (same as the old CMMS "Machine
 // Particular" screen) in two columns, then the fuel details and the drivers.
@@ -266,7 +266,19 @@ export default function MachinePage({ mode, machineId, float }) {
       setBusy(false)
     }
   }
-  const changeStatus = (v) => quickSave({ status: v, is_active: v === 'active' })
+  // Moving to Inactive asks why first (sold to whom, at what price, when); the answer is kept in
+  // Purchase & value → Remarks.
+  const [leaving, setLeaving] = useState(null) // the reason form, while it is open
+  const changeStatus = (v) => (v === 'inactive' && form.status !== 'inactive' ? setLeaving({ reason: '', sold_to: '', price: '', date: today() }) : quickSave({ status: v, is_active: v === 'active' }))
+  function confirmInactive(e) {
+    e.preventDefault()
+    const l = leaving
+    const line = [`Inactive: ${l.reason.trim()}`, l.sold_to.trim() && `Sold to ${l.sold_to.trim()}`, l.price !== '' && `Sold price ${money(l.price)}`, l.date && `Date ${day(l.date)}`].filter(Boolean).join(' · ')
+    const notes = [String(form.notes || '').trim(), line].filter(Boolean).join('\n')
+    setLeaving(null)
+    setForm((f) => ({ ...f, notes }))
+    quickSave({ status: 'inactive', is_active: false, notes })
+  }
   const changeDriver = (uid) => quickSave({ driver_ids: uid ? [uid] : [] })
   function cancel() {
     uploaded.current.forEach(removeMachineFile)
@@ -299,6 +311,43 @@ export default function MachinePage({ mode, machineId, float }) {
   const title = mode === 'new' ? 'New machine / vehicle' : `${machineNo(machine)} · ${form.name || 'Machine'}`
 
   return (
+    <>
+    {leaving && (
+      <Modal open onClose={() => setLeaving(null)} title={`Move ${form.name} to Inactive`}>
+        <form onSubmit={confirmInactive} className="space-y-3">
+          {[
+            ['reason', 'Reason', 'text', true, 'e.g. Sold, scrapped, written off'],
+            ['sold_to', 'Sold to', 'text', false, 'Buyer (if sold)'],
+            ['price', 'Sold price (RM)', 'number', false, ''],
+            ['date', 'Date', 'date', false, '']
+          ].map(([k, label, type, required, hint]) => (
+            <label key={k} className="block">
+              <span className="mb-1 block text-sm font-semibold text-slate-700">{label}</span>
+              <input
+                type={type}
+                step={type === 'number' ? '0.01' : undefined}
+                min={type === 'number' ? '0' : undefined}
+                required={required}
+                autoFocus={k === 'reason'}
+                maxLength={type === 'text' ? 200 : undefined}
+                value={leaving[k]}
+                placeholder={hint}
+                onChange={(e) => setLeaving((x) => ({ ...x, [k]: e.target.value }))}
+                className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+              />
+            </label>
+          ))}
+          <div className="flex justify-end gap-2 pt-1">
+            <Button type="button" variant="secondary" onClick={() => setLeaving(null)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={!leaving.reason.trim()}>
+              Move to Inactive
+            </Button>
+          </div>
+        </form>
+      </Modal>
+    )}
     <form onSubmit={save} className="space-y-4">
       {error && <p className="rounded-xl bg-red-100 p-3 text-sm text-red-700">{error}</p>}
 
@@ -339,13 +388,13 @@ export default function MachinePage({ mode, machineId, float }) {
                 Label
               </Button>
               {access.can('machines', 'edit') && (
-                <Button type="button" variant="secondary" onClick={() => navigate(`/cmms/machines/${id}/edit`)}>
-                  <IconPencil width={18} height={18} /> Edit
+                <Button type="button" variant="secondary" className="w-11 px-0" aria-label="Edit" title="Edit" onClick={() => navigate(`/cmms/machines/${id}/edit`)}>
+                  <IconPencil width={18} height={18} />
                 </Button>
               )}
               {access.can('machines', 'delete') && (
-                <Button type="button" variant="secondary" className="text-red-600" onClick={remove} disabled={busy}>
-                  <IconTrash width={18} height={18} /> Delete
+                <Button type="button" variant="secondary" className="w-11 px-0 text-red-600" aria-label="Delete" title="Delete" onClick={remove} disabled={busy}>
+                  <IconTrash width={18} height={18} />
                 </Button>
               )}
             </div>
@@ -379,17 +428,20 @@ export default function MachinePage({ mode, machineId, float }) {
                 onChange={(ids) => setForm((f) => ({ ...f, general_company_ids: ids }))}
               />
             )}
-            {locations.length > 0 && (
-              <Row
-                ro={ro}
-                label="Location"
-                type="select"
-                value={form.location_id || ''}
-                onChange={set('location_id')}
-                options={[['', '— Not set —'], ...locations.map((l) => [l.id, l.name])]}
-                show={locations.find((l) => l.id === form.location_id)?.name || ''}
-              />
-            )}
+            {/* HQ is a place of its own here: choosing it tags the machine HQ vehicle, and an HQ
+                vehicle with no other location shows HQ. */}
+            <Row
+              ro={ro}
+              label="Location"
+              type="select"
+              value={form.location_id || (form.hq_vehicle ? 'hq' : '')}
+              onChange={(e) => {
+                const v = e.target.value
+                setForm((f) => (v === 'hq' ? { ...f, location_id: '', hq_vehicle: true } : { ...f, location_id: v, hq_vehicle: !f.location_id && f.hq_vehicle && !v ? false : f.hq_vehicle }))
+              }}
+              options={[['', '— Not set —'], ['hq', 'HQ'], ...locations.map((l) => [l.id, l.name])]}
+              show={locations.find((l) => l.id === form.location_id)?.name || (form.hq_vehicle ? 'HQ' : '')}
+            />
             {(!machine || 'daily_status' in machine) && (
               <Tick
                 label="Daily status update (Mantap)"
@@ -450,6 +502,7 @@ export default function MachinePage({ mode, machineId, float }) {
         </div>
       )}
     </form>
+    </>
   )
 }
 
