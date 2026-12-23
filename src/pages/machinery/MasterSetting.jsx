@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Button, Card, Modal, Spinner } from '../../components/ui.jsx'
 import { IconPencil, IconTrash } from '../../components/icons.jsx'
-import { CASE_STATUS_DEFAULT, MACHINE_TYPES, RENEWAL_DUE_DEFAULT, RENEWAL_KINDS, canEditBenchmarks, deleteInsurer, getMachineCatalog, getMasterSetting, listBenchmarks, listInsurers, saveBenchmarks, saveInsurer, saveMasterSetting } from '../../lib/cmms.js'
+import { CASE_STATUS_DEFAULT, MACHINE_TYPES, RENEWAL_DUE_DEFAULT, RENEWAL_KINDS, canEditBenchmarks, deleteInsurer, fillMachineCatalog, getMachineCatalog, saveMachineCatalog, getMasterSetting, listBenchmarks, listInsurers, saveBenchmarks, saveInsurer, saveMasterSetting } from '../../lib/cmms.js'
 
 // Machinery Manage → Master Setting. A side tab on the left with its categories:
 //   Repair Case Master Setting   Benchmark (the kinds of repair work and the standard time of
@@ -257,9 +257,10 @@ function PieceRateUnits({ admin }) {
 
 // How many days before expiry a machine moves into Pending renewal: one figure each for
 // insurance, road tax and Puspakom.
-// Machinery type: the types, the brands of each type and the models of each brand. Click a type
-// to see its brands, click a brand to see its models. Machinery Profile and the supplier form
-// choose from these lists.
+// Machinery type: the types, the brands of each type and the models of each brand. A row's
+// arrow leads to the next list: a type to its brands, a brand to its models. Machinery Profile
+// and the supplier form choose from these lists, and the lists are linked to the machines: a
+// name changed here is changed on every machine that uses it (`o` = the name as it was loaded).
 function MachineCatalog({ admin }) {
   const [rows, setRows] = useState(null)
   const [saved, setSaved] = useState('')
@@ -267,9 +268,10 @@ function MachineCatalog({ admin }) {
   const [bi, setBi] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [note, setNote] = useState('')
   const load = () =>
     getMachineCatalog().then((v) => {
-      const r = v.map((t) => ({ type: t.type || '', brands: (t.brands || []).map((b) => ({ name: b.name || '', models: [...(b.models || [])] })) }))
+      const r = v.map((t) => ({ type: t.type || '', o: t.type || '', brands: (t.brands || []).map((b) => ({ name: b.name || '', o: b.name || '', models: (b.models || []).map((m) => ({ name: m, o: m })) })) }))
       setRows(r)
       setSaved(JSON.stringify(r))
     })
@@ -285,46 +287,89 @@ function MachineCatalog({ admin }) {
       fn(c)
       return c
     })
+  const clean = (s) => String(s || '').trim()
+  // The names changed since loading, deepest first, each with the names as they were.
+  const renames = () => {
+    const out = { model: [], brand: [], type: [] }
+    for (const t of rows || []) {
+      if (t.o && clean(t.type) && clean(t.type) !== t.o) out.type.push({ level: 'type', from: t.o, to: clean(t.type) })
+      for (const b of t.brands) {
+        if (t.o && b.o && clean(b.name) && clean(b.name) !== b.o) out.brand.push({ level: 'brand', type: t.o, from: b.o, to: clean(b.name) })
+        for (const m of b.models) if (t.o && b.o && m.o && clean(m.name) && clean(m.name) !== m.o) out.model.push({ level: 'model', type: t.o, brand: b.o, from: m.o, to: clean(m.name) })
+      }
+    }
+    return [...out.model, ...out.brand, ...out.type]
+  }
   async function save() {
     setBusy(true)
     setError('')
+    setNote('')
     try {
-      const clean = (s) => String(s).trim()
       const out = rows
         .filter((t) => clean(t.type))
-        .map((t) => ({ type: clean(t.type), brands: t.brands.filter((b) => clean(b.name)).map((b) => ({ name: clean(b.name), models: b.models.map(clean).filter(Boolean) })) }))
-      await saveMasterSetting('machine_catalog', out)
+        .map((t) => ({ type: clean(t.type), brands: t.brands.filter((b) => clean(b.name)).map((b) => ({ name: clean(b.name), models: b.models.map((m) => clean(m.name)).filter(Boolean) })) }))
+      const r = renames()
+      await saveMachineCatalog(out, r)
       await load()
+      setNote(r.length ? `Saved. ${r.length} name${r.length === 1 ? '' : 's'} changed on the machines that use ${r.length === 1 ? 'it' : 'them'}.` : 'Saved.')
     } catch (e) {
       setError(e.message || 'Could not save.')
     } finally {
       setBusy(false)
     }
   }
-  const column = (title, hint, items, picked, onPick, onName, onAdd, onDel, addLabel) => (
-    <div className="flex min-h-[18rem] flex-col rounded-xl border border-slate-200">
+  async function fill() {
+    setBusy(true)
+    setError('')
+    setNote('')
+    try {
+      await fillMachineCatalog()
+      await load()
+      setNote('Added what the machines in Machinery Profile carry.')
+    } catch (e) {
+      setError(e.message || 'Could not fill the list.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  // `next`: what a row's arrow leads to ('brands' | 'models'); none on the last list
+  const column = (title, hint, items, picked, onPick, onName, onAdd, onDel, addLabel, next) => (
+    <div className="flex min-h-[18rem] min-w-0 flex-1 flex-col rounded-xl border border-slate-200">
       <p className="border-b border-slate-200 bg-slate-100 px-3 py-2 text-xs font-bold uppercase tracking-wide text-slate-600">
         {title}
-        {hint && <span className="ml-1 font-semibold normal-case tracking-normal text-slate-400">{hint}</span>}
+        {hint && <span className="ml-1 font-semibold normal-case tracking-normal text-slate-500">{hint}</span>}
       </p>
       <div className="flex-1 space-y-1 p-2">
         {items == null ? (
-          <p className="px-1 py-2 text-sm text-slate-400">Choose one on the left first.</p>
+          <p className="px-1 py-2 text-sm text-slate-500">Choose one on the left first.</p>
         ) : (
           <>
             {items.map((name, i) => (
               <div key={i} className={`flex items-center gap-1 rounded-lg p-1 ${picked === i ? 'bg-brand-light' : ''}`} onClick={() => onPick?.(i)}>
                 <input value={name} disabled={!admin} onChange={(e) => onName(i, e.target.value)} onFocus={() => onPick?.(i)} maxLength={60} className={`${INPUT} h-9 min-w-0 flex-1`} aria-label={title} />
                 {admin && (
-                  <button type="button" onClick={(e) => (e.stopPropagation(), onDel(i))} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label={`Remove ${name || title}`}>
+                  <button type="button" onClick={(e) => (e.stopPropagation(), onDel(i))} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600" aria-label={`Remove ${name || title}`}>
                     <IconTrash width={16} height={16} />
+                  </button>
+                )}
+                {next && (
+                  <button
+                    type="button"
+                    onClick={() => onPick(i)}
+                    aria-label={`Show the ${next} of ${name || 'this one'}`}
+                    title={`Show its ${next}`}
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${picked === i ? 'bg-brand text-white' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'}`}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M5 12h14M13 6l6 6-6 6" />
+                    </svg>
                   </button>
                 )}
               </div>
             ))}
-            {items.length === 0 && !admin && <p className="px-1 py-2 text-sm text-slate-400">None yet.</p>}
+            {items.length === 0 && !admin && <p className="px-1 py-2 text-sm text-slate-500">None yet.</p>}
             {admin && (
-              <button type="button" onClick={onAdd} className="mt-1 w-full rounded-lg border border-dashed border-slate-300 px-3 py-2 text-left text-sm font-semibold text-slate-500 hover:border-brand hover:text-brand">
+              <button type="button" onClick={onAdd} className="mt-1 w-full rounded-lg border border-dashed border-slate-300 px-3 py-2 text-left text-sm font-semibold text-slate-600 hover:border-brand hover:text-brand">
                 + {addLabel}
               </button>
             )}
@@ -337,15 +382,23 @@ function MachineCatalog({ admin }) {
     <Card className="p-5 sm:p-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-bold text-slate-900">Machinery type, brand & model</h2>
-        {admin && <SaveBar show={changed} busy={busy} onCancel={() => setRows(JSON.parse(saved))} onSave={save} />}
+        <div className="flex flex-wrap items-center gap-2">
+          {admin && !changed && rows != null && (
+            <Button variant="secondary" size="sm" onClick={fill} disabled={busy} title="Add every type, brand and model the machines in Machinery Profile already carry. Nothing is removed.">
+              Fill from Machinery Profile
+            </Button>
+          )}
+          {admin && <SaveBar show={changed} busy={busy} onCancel={() => setRows(JSON.parse(saved))} onSave={save} />}
+        </div>
       </div>
       {error && <p className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {note && !changed && <p className="mb-3 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{note}</p>}
       {rows == null ? (
         <div className="flex justify-center py-8 text-brand">
           <Spinner className="h-6 w-6" />
         </div>
       ) : (
-        <div className="grid gap-3 md:grid-cols-3">
+        <div className="flex flex-col gap-3 md:flex-row md:items-start">
           {column(
             'Type',
             '',
@@ -353,9 +406,10 @@ function MachineCatalog({ admin }) {
             ti,
             (i) => (setTi(i), setBi(0)),
             (i, v) => edit((c) => (c[i].type = v)),
-            () => (edit((c) => c.push({ type: '', brands: [] })), setTi(rows.length), setBi(0)),
+            () => (edit((c) => c.push({ type: '', o: '', brands: [] })), setTi(rows.length), setBi(0)),
             (i) => (edit((c) => c.splice(i, 1)), setTi(0), setBi(0)),
-            'Add type'
+            'Add type',
+            'brands'
           )}
           {column(
             'Brand',
@@ -364,18 +418,19 @@ function MachineCatalog({ admin }) {
             bi,
             setBi,
             (i, v) => edit((c) => (c[ti].brands[i].name = v)),
-            () => (edit((c) => c[ti].brands.push({ name: '', models: [] })), setBi(type.brands.length)),
+            () => (edit((c) => c[ti].brands.push({ name: '', o: '', models: [] })), setBi(type.brands.length)),
             (i) => (edit((c) => c[ti].brands.splice(i, 1)), setBi(0)),
-            'Add brand'
+            'Add brand',
+            'models'
           )}
           {column(
             'Model',
             brand?.name ? `of ${brand.name}` : '',
-            brand ? brand.models : null,
+            brand ? brand.models.map((m) => m.name) : null,
             -1,
             null,
-            (i, v) => edit((c) => (c[ti].brands[bi].models[i] = v)),
-            () => edit((c) => c[ti].brands[bi].models.push('')),
+            (i, v) => edit((c) => (c[ti].brands[bi].models[i].name = v)),
+            () => edit((c) => c[ti].brands[bi].models.push({ name: '', o: '' })),
             (i) => edit((c) => c[ti].brands[bi].models.splice(i, 1)),
             'Add model'
           )}
