@@ -11,7 +11,8 @@ import { linkOffice, machineLabel } from '../../../machtrek/cmmsLink.js'
 // MachTrek), and the machines each one drives. A person only sees their own machines
 // on the phone. The machines are Machinery Profile's own driver list, so a change
 // here shows there too. Needs migration 20270304120000_machtrek_in_cmms.sql.
-const ROLE = { operator: ['Operator', 'blue'], siteadmin: ['Site admin', 'amber'] }
+// the name alone: without the bracket some logins carry after it
+const plainName = (n) => String(n || '').replace(/\s*[(\[][^)\]]*[)\]]\s*$/, '').trim() || String(n || '')
 
 export default function MachTrekUsers() {
   const { current } = useCompany()
@@ -40,7 +41,6 @@ export default function MachTrekUsers() {
     if (current) listLocations(current.id).then(setLocations).catch(() => setLocations([]))
   }, [load, current])
 
-  const byId = useMemo(() => new Map(state.machines.map((m) => [m.id, m])), [state.machines])
   // A person's locations come from Mantap / Nursery (by name); the business is that of the company's location of the same name.
   const norm = (v) => String(v || '').trim().toLowerCase()
   const locOf = useMemo(() => {
@@ -61,7 +61,7 @@ export default function MachTrekUsers() {
   const locNames = [...new Set([...locations.map((l) => l.name), ...state.users.flatMap((u) => u.locations || [])].filter(Boolean))].sort((a, b) => a.localeCompare(b))
   const shownUsers = state.users.filter((u) => {
     const mine = u.locations || []
-    if (!where) return true
+    if (!where) return true // (the list has no Location column; the filter still narrows it)
     if (where === 'none') return mine.length === 0
     if (where.startsWith('b:')) return mine.some((n) => businessOf(n) === where.slice(2))
     return mine.some((n) => norm(n) === norm(where.slice(2)))
@@ -99,56 +99,21 @@ export default function MachTrekUsers() {
         <table className="w-full text-left text-sm">
           <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
             <tr>
-              <th className="px-4 py-2.5">Person</th>
-              <th className="px-4 py-2.5">User ID</th>
-              <th className="px-4 py-2.5">From</th>
-              <th className="px-4 py-2.5">Location</th>
-              <th className="px-4 py-2.5">MachTrek</th>
-              <th className="px-4 py-2.5">Machines</th>
+              <th className="w-48 px-4 py-2.5">From</th>
+              <th className="px-4 py-2.5">User</th>
               <th className="px-4 py-2.5" />
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {shownUsers.map((u) => {
-              const role = ROLE[u.role]
-              const mine = (u.machine_ids || []).map((id) => byId.get(id)).filter(Boolean)
               return (
                 <tr key={u.user_id}>
-                  <td className="px-4 py-3 font-semibold text-slate-800">{u.full_name}</td>
-                  <td className="px-4 py-3 text-slate-600">{u.login !== u.full_name ? u.login : ''}</td>
                   <td className="px-4 py-3">
                     <Badge color={from(u)[1]}>{from(u)[0]}</Badge>
                   </td>
-                  <td className="px-4 py-3 text-slate-700">
-                    {(u.locations || []).length ? (
-                      (u.locations || []).map((n) => (
-                        <span key={n} className="block">
-                          {n}
-                          {businessOf(n) && <span className="text-xs text-slate-500"> · {businessOf(n)}</span>}
-                        </span>
-                      ))
-                    ) : (
-                      <span className="text-xs text-slate-500">—</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3">
-                    {role ? <Badge color={role[1]}>{role[0]}</Badge> : <span className="text-xs text-slate-500">Not shown</span>}
-                  </td>
-                  <td className="px-4 py-3">
-                    {mine.length ? (
-                      <div className="flex flex-wrap gap-1.5">
-                        {mine.map((m) => (
-                          <span key={m.id} className="rounded-full bg-brand-light px-2.5 py-1 text-xs font-semibold text-brand-dark">
-                            {machineLabel(m)}
-                          </span>
-                        ))}
-                      </div>
-                    ) : (
-                      <span className="text-xs text-slate-500">No machine yet</span>
-                    )}
-                  </td>
+                  <td className="px-4 py-3 font-semibold text-slate-800">{plainName(u.full_name)}</td>
                   <td className="px-4 py-3 text-right">
-                    <button type="button" onClick={() => setEditing(u)} title="Edit" aria-label={`Edit ${u.full_name}`} className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-brand">
+                    <button type="button" onClick={() => setEditing(u)} title="Edit" aria-label={`Edit ${plainName(u.full_name)}`} className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-brand">
                       <IconPencil width={18} height={18} />
                     </button>
                   </td>
@@ -157,7 +122,7 @@ export default function MachTrekUsers() {
             })}
             {!shownUsers.length && !state.error && (
               <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-sm text-slate-500">
+                <td colSpan={3} className="px-4 py-8 text-center text-sm text-slate-500">
                   {state.users.length ? 'Nobody at this location.' : 'Nobody yet. Listed here: office logins with MachTrek ticked in CMMS 2 User Access, and the Mantap / Nursery app logins of this company.'}
                 </td>
               </tr>
@@ -171,6 +136,7 @@ export default function MachTrekUsers() {
         company={current}
         machines={state.machines}
         users={state.users}
+        businessOf={businessOf}
         onClose={() => setEditing(null)}
         onSaved={async () => {
           setEditing(null)
@@ -195,9 +161,10 @@ const byType = (a, b) => typeRank(a) - typeRank(b) || typeName(a).localeCompare(
 
 // One person: name, e-mail / user ID, the machines they drive ("+" opens the company's machines
 // to add more) and whether MachTrek shows for them in Mantap. Saved together.
-function UserEditor({ user, company, machines, users, onClose, onSaved }) {
+function UserEditor({ user, company, machines, users, businessOf, onClose, onSaved }) {
   const [picked, setPicked] = useState(() => new Set(user?.machine_ids || []))
-  const [show, setShow] = useState(Boolean(user?.show_mantap))
+  const [show, setShow] = useState(Boolean(user?.show_mantap)) // Show on: Mantap app
+  const [showN, setShowN] = useState(Boolean(user?.show_nursery)) // Show on: Nursery app
   const [adding, setAdding] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -213,15 +180,17 @@ function UserEditor({ user, company, machines, users, onClose, onSaved }) {
       return n
     })
   const before = new Set(user.machine_ids || [])
-  const dirty = show !== Boolean(user.show_mantap) || picked.size !== before.size || [...picked].some((id) => !before.has(id))
+  const dirty = show !== Boolean(user.show_mantap) || showN !== Boolean(user.show_nursery) || picked.size !== before.size || [...picked].some((id) => !before.has(id))
   async function save() {
     setBusy(true)
     setError('')
     const a = await supabase.rpc('machinery_machtrek_set_machines', { p_company: company.id, p_user: user.user_id, p_machines: [...picked] })
-    const b = a.error ? a : show !== Boolean(user.show_mantap) ? await supabase.rpc('machinery_machtrek_set_show', { p_company: company.id, p_user: user.user_id, p_show: show }) : a
-    const err = a.error || b.error
+    const setOn = (system, v) => supabase.rpc('machinery_machtrek_set_show_on', { p_company: company.id, p_user: user.user_id, p_system: system, p_show: v })
+    const b = a.error ? a : show !== Boolean(user.show_mantap) ? await setOn('mantap', show) : a
+    const c = a.error || b.error ? b : showN !== Boolean(user.show_nursery) ? await setOn('nursery', showN) : b
+    const err = a.error || b.error || c.error
     if (err) {
-      setError(['PGRST202', '42883'].includes(err.code) ? 'Database not up to date. Run 20270308120000_machtrek_show_on_mantap.sql in Supabase.' : err.message)
+      setError(['PGRST202', '42883'].includes(err.code) ? 'Database not up to date. Run 20270311120000_machtrek_show_on_apps.sql in Supabase.' : err.message)
       setBusy(false)
       return
     }
@@ -234,11 +203,24 @@ function UserEditor({ user, company, machines, users, onClose, onSaved }) {
       <div>
         <div className={line}>
           <span className="font-semibold text-slate-500">Name</span>
-          <span className="font-semibold text-slate-900">{user.full_name}</span>
+          <span className="font-semibold text-slate-900">{plainName(user.full_name)}</span>
         </div>
         <div className={line}>
           <span className="font-semibold text-slate-500">Email / User ID</span>
           <span className="break-words text-slate-800">{user.login || '—'}</span>
+        </div>
+        <div className={line}>
+          <span className="font-semibold text-slate-500">Location</span>
+          <span className="text-slate-800">
+            {(user.locations || []).length
+              ? (user.locations || []).map((n) => (
+                  <span key={n} className="block">
+                    {n}
+                    {businessOf(n) && <span className="text-xs text-slate-500"> · {businessOf(n)}</span>}
+                  </span>
+                ))
+              : '—'}
+          </span>
         </div>
         <div className={line}>
           <span className="pt-1.5 font-semibold text-slate-500">Machine list</span>
@@ -290,10 +272,20 @@ function UserEditor({ user, company, machines, users, onClose, onSaved }) {
             )}
           </div>
         </div>
-        <label className="flex min-h-11 cursor-pointer items-center gap-3 py-2.5 text-sm font-semibold text-slate-800">
-          <input type="checkbox" className="h-5 w-5" checked={show} onChange={(e) => setShow(e.target.checked)} />
-          Show on Mantap app
-        </label>
+        {/* Show on: which phone app shows MachTrek for this person */}
+        <div className={line.replace('border-b border-slate-100 ', '')}>
+          <span className="pt-2 font-semibold text-slate-500">Show on</span>
+          <div className="flex flex-wrap gap-x-6">
+            <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm font-semibold text-slate-800">
+              <input type="checkbox" className="h-5 w-5" checked={show} onChange={(e) => setShow(e.target.checked)} />
+              Mantap app
+            </label>
+            <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm font-semibold text-slate-800">
+              <input type="checkbox" className="h-5 w-5" checked={showN} onChange={(e) => setShowN(e.target.checked)} />
+              Nursery app
+            </label>
+          </div>
+        </div>
         {error && <p className="mb-2 text-sm text-red-600">{error}</p>}
         <div className="mt-2 flex justify-end gap-2">
           <Button variant="secondary" onClick={close} disabled={busy}>
