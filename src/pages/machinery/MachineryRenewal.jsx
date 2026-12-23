@@ -143,7 +143,11 @@ export default function MachineryRenewal() {
     ['Machinery list', rows.filter((m) => !isDue(m))]
   ].filter(([, list]) => list.length)
   const companyName = useMemo(() => new Map(companies.map((c) => [c.id, c.short_name || c.name])), [companies])
-  const cols = 3 + RENEWAL_KINDS.length * 2 + (all ? 1 : 0)
+  // Location column: only when a company shown has more than one location
+  const locsOf = (coId) => locations.filter((l) => l.company_id === coId).length
+  const showLoc = all ? companies.some((c) => locsOf(c.id) > 1) : locsOf(current?.id) > 1
+  const locById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
+  const cols = 3 + RENEWAL_KINDS.length * 2 + (all ? 1 : 0) + (showLoc ? 1 : 0)
 
   return (
     <div className="space-y-4">
@@ -173,6 +177,7 @@ export default function MachineryRenewal() {
                 <col className="w-12" />
                 <col />
                 {all && <col />}
+                {showLoc && <col className="w-[150px]" />}
                 {RENEWAL_KINDS.map((k) => [<col key={k.key + 'e'} className="w-[128px]" />, <col key={k.key + 'd'} className="w-[88px]" />])}
                 <col className="w-2" />
               </colgroup>
@@ -198,6 +203,7 @@ export default function MachineryRenewal() {
                       </button>
                     </span>
                   </th>
+                  {showLoc && <th rowSpan={2} className="px-3 py-2.5">Location</th>}
                   {RENEWAL_KINDS.map((k) => (
                     <th key={k.key} colSpan={2} className="border-l border-slate-200 px-3 py-2.5 text-center">
                       {k.label}
@@ -235,6 +241,11 @@ export default function MachineryRenewal() {
                         {/* the code (Code / name) first, the car plate under it when there is one */}
                         {m.name && m.reg_no && m.reg_no !== m.name && <span className="block text-xs text-slate-500">{m.reg_no}</span>}
                       </td>
+                      {showLoc && (
+                        <td className="px-3 py-2 text-sm text-slate-700" title={locById.get(m.location_id)?.name || ''}>
+                          {locById.get(m.location_id)?.short_name || locById.get(m.location_id)?.name || '—'}
+                        </td>
+                      )}
                       {RENEWAL_KINDS.map((k) => (
                         <CoverCells key={k.key} c={cover(m, k.key)} onEdit={canEdit && m.company_id === current.id ? () => setDialog({ machine: m, kind: k.key }) : null} />
                       ))}
