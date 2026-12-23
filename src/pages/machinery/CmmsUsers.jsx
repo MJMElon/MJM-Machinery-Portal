@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import PageHeader from '../../components/PageHeader.jsx'
-import { Badge, Button, Card, Spinner } from '../../components/ui.jsx'
+import { Badge, Button, Card, Spinner, TextInput } from '../../components/ui.jsx'
 import { IconEye, IconPencil, IconRefresh } from '../../components/icons.jsx'
 import { listPortalUsers } from '../../lib/cmms.js'
 import { MODULE_ADMIN_LABEL, adminModules, listCompanyPerms, usePerms } from '../../lib/perms.js'
@@ -25,6 +25,7 @@ export default function CmmsUsers() {
   const [error, setError] = useState('')
   const [syncing, setSyncing] = useState(false)
   const [syncMsg, setSyncMsg] = useState('')
+  const [q, setQ] = useState('')
 
   const load = useCallback(async () => {
     if (!current || !mine.loaded) return
@@ -86,7 +87,13 @@ export default function CmmsUsers() {
   }
 
   // Everyone given CMMS 2 / Fuel Claims access in MJM Intranet, or with a role here.
-  const rows = users.filter((u) => u.is_super_admin || u.intranet_cmms || u.intranet_fuel || Object.keys(perms[u.user_id] || {}).length)
+  // A to Z by user name (no name: by email, at the end); the search looks in the name and the email.
+  const nameOf = (u) => String(u.full_name || '').trim()
+  const term = q.trim().toLowerCase()
+  const rows = users
+    .filter((u) => u.is_super_admin || u.intranet_cmms || u.intranet_fuel || Object.keys(perms[u.user_id] || {}).length)
+    .filter((u) => !term || [u.full_name, u.email].some((v) => String(v || '').toLowerCase().includes(term)))
+    .sort((a, b) => (!nameOf(a)) - (!nameOf(b)) || nameOf(a).localeCompare(nameOf(b), undefined, { sensitivity: 'base' }) || String(a.email || '').localeCompare(String(b.email || '')))
 
   return (
     <div className="space-y-4">
@@ -108,10 +115,15 @@ export default function CmmsUsers() {
       {error && <p className="rounded-xl bg-red-100 p-3 text-sm text-red-700">{error}</p>}
 
       <Card className="overflow-hidden">
+        <div className="flex justify-end border-b border-slate-200 px-5 py-3">
+          <TextInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or email" aria-label="Search users" className="h-10 w-full sm:w-80" />
+        </div>
         {loading ? (
           <div className="flex justify-center py-12 text-brand">
             <Spinner className="h-7 w-7" />
           </div>
+        ) : rows.length === 0 && term ? (
+          <p className="px-5 py-10 text-center text-sm text-slate-500">Nobody matches the search.</p>
         ) : rows.length === 0 ? (
           <p className="px-5 py-10 text-center text-sm text-slate-400">
             Nobody yet. Give people the CMMS 2 or Fuel Claims icon in MJM Intranet; they appear here after they sign in or after Sync.
