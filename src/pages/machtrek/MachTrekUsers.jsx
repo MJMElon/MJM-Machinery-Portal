@@ -6,7 +6,8 @@ import { supabase } from '../../lib/supabase.js'
 import { listLocations } from '../../lib/companies.js'
 import { linkOffice, machineLabel } from '../../../machtrek/cmmsLink.js'
 
-// MachTrek → User setting: the people given MachTrek (Mantap: MANTAP User Setting →
+// MachTrek → User setting: office logins with MachTrek in CMMS 2 User Access (Intranet user) and the
+// worker logins of the Mantap / Nursery app; nobody else. (Mantap: MANTAP User Setting →
 // MachTrek), and the machines each one drives. A person only sees their own machines
 // on the phone. The machines are Machinery Profile's own driver list, so a change
 // here shows there too. Needs migration 20270304120000_machtrek_in_cmms.sql.
@@ -48,6 +49,14 @@ export default function MachTrekUsers() {
     return m
   }, [locations])
   const businessOf = (name) => locOf.get(norm(name))?.business || ''
+  // Where a person comes from: an office login with MachTrek in CMMS 2 User Access, or a worker
+  // login of the Mantap / Nursery app (Nursery when their location is of the Nursery business).
+  const from = (u) =>
+    u.source === 'intranet'
+      ? ['Intranet user', 'violet']
+      : u.source === 'nursery' || (u.locations || []).some((n) => /nursery/i.test(businessOf(n)))
+      ? ['Nursery app user', 'green']
+      : ['Mantap app user', 'blue']
   const businesses = [...new Set(locations.map((l) => l.business).filter(Boolean))].sort()
   const locNames = [...new Set([...locations.map((l) => l.name), ...state.users.flatMap((u) => u.locations || [])].filter(Boolean))].sort((a, b) => a.localeCompare(b))
   const shownUsers = state.users.filter((u) => {
@@ -92,6 +101,7 @@ export default function MachTrekUsers() {
             <tr>
               <th className="px-4 py-2.5">Person</th>
               <th className="px-4 py-2.5">User ID</th>
+              <th className="px-4 py-2.5">From</th>
               <th className="px-4 py-2.5">Location</th>
               <th className="px-4 py-2.5">MachTrek</th>
               <th className="px-4 py-2.5">Machines</th>
@@ -106,6 +116,9 @@ export default function MachTrekUsers() {
                 <tr key={u.user_id}>
                   <td className="px-4 py-3 font-semibold text-slate-800">{u.full_name}</td>
                   <td className="px-4 py-3 text-slate-600">{u.login !== u.full_name ? u.login : ''}</td>
+                  <td className="px-4 py-3">
+                    <Badge color={from(u)[1]}>{from(u)[0]}</Badge>
+                  </td>
                   <td className="px-4 py-3 text-slate-700">
                     {(u.locations || []).length ? (
                       (u.locations || []).map((n) => (
@@ -144,8 +157,8 @@ export default function MachTrekUsers() {
             })}
             {!shownUsers.length && !state.error && (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-sm text-slate-500">
-                  {state.users.length ? 'Nobody at this location.' : 'Nobody yet. Mantap worker logins of this company appear here after they open Mantap once.'}
+                <td colSpan={7} className="px-4 py-8 text-center text-sm text-slate-500">
+                  {state.users.length ? 'Nobody at this location.' : 'Nobody yet. Listed here: office logins with MachTrek ticked in CMMS 2 User Access, and the Mantap / Nursery app logins of this company.'}
                 </td>
               </tr>
             )}
