@@ -287,11 +287,12 @@ function CompanyWork() {
           </div>
         ) : (
           <>
-            <CaseTableHeader types={types} onTypes={setTypes} />
+            <CaseTableHeader types={types} onTypes={setTypes} noPin={tab === 'solved'} />
             <div className="divide-y divide-slate-100">
               {rows.map((c) => (
                 <CaseTableRow
                   key={c.id}
+                  noPin={tab === 'solved'}
                   c={c}
                   urls={urls}
                   machine={machineById.get(c.machine_id)}

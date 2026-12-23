@@ -13,14 +13,25 @@ export const caseLink = (id) => `/cmms/work/case/${id}`
 // Laptop: one row per case in columns. Smaller screens: the same row stacks.
 const COLS =
   'xl:grid xl:grid-cols-[40px_52px_104px_112px_minmax(80px,1fr)_minmax(120px,2.4fr)_124px_168px] xl:items-center'
+// the Solved list: no Pin column (nothing to pin there)
+const COLS_NO_PIN = 'xl:grid xl:grid-cols-[52px_104px_112px_minmax(80px,1fr)_minmax(120px,2.4fr)_140px_168px] xl:items-center'
+
+/** "Done in 3 days": request (or record) to case solved. */
+function doneIn(c, head) {
+  const from = new Date(head?.opened_at || c.opened_at)
+  const to = new Date(c.solved_at)
+  if (!c.solved_at || isNaN(from) || isNaN(to)) return 'Done'
+  const days = Math.round((to - from) / 86400000)
+  return days < 1 ? 'Done in under 1 day' : `Done in ${days} day${days === 1 ? '' : 's'}`
+}
 
 /** `types` (a Set of case types, empty = all) and `onTypes` make the Type title a filter. */
-export function CaseTableHeader({ types, onTypes }) {
+export function CaseTableHeader({ types, onTypes, noPin }) {
   return (
     <div
-      className={`hidden gap-3 border-b border-slate-200 bg-slate-50/80 px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500 ${COLS}`}
+      className={`hidden gap-3 border-b border-slate-200 bg-slate-50/80 px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500 ${noPin ? COLS_NO_PIN : COLS}`}
     >
-      <span className="text-center">Pin</span>
+      {!noPin && <span className="text-center">Pin</span>}
       <span>Case</span>
       <span>Date</span>
       {onTypes ? <TypeFilter types={types} onTypes={onTypes} /> : <span>Type</span>}
@@ -92,7 +103,7 @@ const NEXT = {
  * runs the case's next step (approve / solve / cost). `supplier` = the case's
  * workshop, `onAssign` / `onSent` save from the workshop card.
  */
-export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], company, access = {}, busy, urgent, onNext, onReopen, onCost, onWork, onEdit, onDelete, onPin, onAssign, onSent, onOpen }) {
+export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], company, access = {}, busy, urgent, onNext, onReopen, onCost, onWork, onEdit, onDelete, onPin, noPin, onAssign, onSent, onOpen }) {
   const navigate = useNavigate()
   // Work Manage opens the case in a floating window (onOpen); elsewhere its own page
   const open = () => (onOpen ? onOpen(c.id) : navigate(caseLink(head.id)))
@@ -121,9 +132,10 @@ export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], compa
       tabIndex={0}
       onClick={open}
       onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && open()}
-      className={`block cursor-pointer gap-3 px-4 py-3.5 hover:bg-brand-light/40 ${COLS} ${c.pinned_at ? 'bg-amber-50/70' : ''}`}
+      className={`block cursor-pointer gap-3 px-4 py-3.5 hover:bg-brand-light/40 ${noPin ? COLS_NO_PIN : COLS} ${c.pinned_at ? 'bg-amber-50/70' : ''}`}
     >
       {/* Pin: always there, at the far left; pressed = pinned to the top */}
+      {!noPin && (
       <span className="float-left -ml-1 mr-1 flex justify-center xl:float-none xl:m-0">
         {!solved && onPin && (
           <IconButton
@@ -138,6 +150,7 @@ export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], compa
           </IconButton>
         )}
       </span>
+      )}
       <span className="flex flex-wrap items-center gap-2">
         <span className="inline-flex items-center gap-1 font-bold tabular-nums text-brand">
           {caseNo(head)}
@@ -192,7 +205,7 @@ export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], compa
       </span>
       <span className="mt-2 block xl:mt-0">
         <Badge color={stage.color} className="whitespace-normal leading-tight">
-          {stage.label}
+          {solved ? doneIn(c, head) : stage.label}
         </Badge>
         {solved && c.cost != null && <span className="mt-0.5 block text-xs text-slate-500">RM {Number(c.cost).toLocaleString('en-MY', { minimumFractionDigits: 2 })}</span>}
           {solved
