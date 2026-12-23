@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import PageHeader from '../../components/PageHeader.jsx'
 import { Badge, Button, Card, Modal, Spinner, TextInput } from '../../components/ui.jsx'
 import { IconClock, IconImage, IconTrash } from '../../components/icons.jsx'
+import { Float } from '../../components/CaseActionInfo.jsx'
 import { readRenewalDoc } from '../../lib/renewalDoc.js'
 import {
   RENEWAL_KINDS,
@@ -13,9 +14,9 @@ import {
   listInsurers,
   listMachines,
   listRenewals,
+  machineFileUrl,
   machineNo,
   machineStatus,
-  openMachineFile,
   removeMachineFile,
   saveInsurer,
   saveRenewal,
@@ -100,7 +101,7 @@ export default function MachineryRenewal() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title={all ? 'Machinery Renewal List · all companies' : 'Machinery Renewal List'} />
+      {all && <PageHeader title="All companies" />}
       {error && <p className="rounded-xl bg-red-100 p-3 text-sm text-red-700">{error}</p>}
 
       <Card className="overflow-hidden">
@@ -115,7 +116,15 @@ export default function MachineryRenewal() {
           <p className="px-5 py-10 text-center text-sm text-slate-500">{machines.length ? 'Nothing matches the search.' : 'No machines yet. Add them under Machinery Profile.'}</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[820px] text-sm">
+            <table className="w-full min-w-[980px] table-fixed text-sm">
+              {/* the three covers take the same width */}
+              <colgroup>
+                <col className="w-12" />
+                <col />
+                {all && <col />}
+                {RENEWAL_KINDS.map((k) => [<col key={k.key + 'e'} className="w-[140px]" />, <col key={k.key + 'd'} className="w-[100px]" />])}
+                <col className="w-6" />
+              </colgroup>
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                   <th className="px-4 py-2.5">#</th>
@@ -197,6 +206,48 @@ function Field({ label, children }) {
   )
 }
 
+// A date as day · month · year in three fixed-width parts, so every row lines up.
+function DateText({ d }) {
+  const [dd, mon, yy] = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(d + 'T00:00:00')).split(' ')
+  return (
+    <span className="inline-grid grid-cols-[1.4rem_2.2rem_2.6rem] gap-x-1 tabular-nums">
+      <span className="text-right">{dd}</span>
+      <span className="text-center">{mon}</span>
+      <span className="text-left">{yy}</span>
+    </span>
+  )
+}
+
+// A renewal's document in a floating window: photo or PDF.
+function DocWindow({ path, onClose }) {
+  const [url, setUrl] = useState(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let on = true
+    machineFileUrl(path, 600)
+      .then((u) => on && (u ? setUrl(u) : setError('Could not open the file.')))
+      .catch((e) => on && setError(e.message || 'Could not open the file.'))
+    return () => {
+      on = false
+    }
+  }, [path])
+  return (
+    <Modal open wide="xl" onClose={onClose} title="Attached document">
+      {error ? (
+        <p className="rounded-lg bg-red-100 p-3 text-sm text-red-700">{error}</p>
+      ) : !url ? (
+        <div className="flex justify-center py-12 text-brand">
+          <Spinner className="h-7 w-7" />
+        </div>
+      ) : isPdf(path) ? (
+        <iframe src={url} title="Attached document" className="h-[75dvh] w-full rounded-lg border border-slate-200" />
+      ) : (
+        <img src={url} alt="Attached document" className="mx-auto max-h-[75dvh] rounded-lg object-contain" />
+      )}
+    </Modal>
+  )
+}
+
 function HeadCells() {
   return (
     <>
@@ -217,7 +268,7 @@ function CoverCells({ c, onEdit }) {
     ) : (
       <span className={`inline-flex min-w-12 justify-center rounded-md px-2 py-0.5 text-xs font-bold ${c.days <= 90 ? 'bg-amber-400 text-amber-950' : 'bg-green-500 text-white'}`}>{c.days}</span>
     )
-  const text = c.to ? day(c.to) : '-'
+  const text = c.to ? <DateText d={c.to} /> : '-'
   return (
     <>
       <td className="border-l border-slate-200 px-1 py-1 text-center">
@@ -258,6 +309,8 @@ function RenewalDialog({ company, machine, kind, insurers, onInsurers, history, 
   const [error, setError] = useState('')
   const [adding, setAdding] = useState(false) // the small 'new insurance company' form
   const [showHistory, setShowHistory] = useState(false)
+  const historyBtn = useRef(null)
+  const [viewDoc, setViewDoc] = useState(null) // path of the document open in the floating window
   const [over, setOver] = useState(false) // a file is dragged over the drop box
   const [read, setRead] = useState('') // what the dropped document filled in
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }))
@@ -344,6 +397,7 @@ function RenewalDialog({ company, machine, kind, insurers, onInsurers, history, 
           Renewal — {def.label}
           <button
             type="button"
+            ref={historyBtn}
             onClick={() => setShowHistory((v) => !v)}
             aria-pressed={showHistory}
             title={`Earlier ${def.label.toLowerCase()} renewals (${history.length})`}
@@ -357,39 +411,42 @@ function RenewalDialog({ company, machine, kind, insurers, onInsurers, history, 
     >
       <form onSubmit={save} className="space-y-2">
         {error && <p className="rounded-lg bg-red-100 p-2.5 text-sm text-red-700">{error}</p>}
+        {/* History: a small card under the clock button — each renewal's expiry date and its document */}
         {showHistory && (
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-            <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">Earlier renewals</p>
+          <Float anchor={historyBtn} side="bottom" onClose={() => setShowHistory(false)} role="dialog" label="History" className="!z-[60] w-60 rounded-xl border border-slate-200 bg-white p-3 text-sm shadow-xl">
+            <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">History · expiry date</p>
             {history.length === 0 ? (
               <p className="text-sm text-slate-500">No renewal recorded yet.</p>
             ) : (
-              <div className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white text-sm">
+              <ul className="max-h-64 divide-y divide-slate-100 overflow-y-auto">
                 {history.map((r) => (
-                  <div key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
-                    <span className="font-medium tabular-nums text-slate-800">{day(r.last_date)}</span>
-                    <span className="tabular-nums text-slate-500">to {day(r.expiry_date)}</span>
-                    {r.insurer_id && insurers.some((i) => i.id === r.insurer_id) && <span className="text-slate-500">{insurers.find((i) => i.id === r.insurer_id).name}</span>}
-                    {r.ref_no && <span className="text-slate-500">{r.ref_no}</span>}
-                    {r.premium != null && <span className="text-slate-500">premium {money(r.premium)}</span>}
-                    <span className="flex-1" />
-                    {r.doc_path ? (
-                      <button type="button" onClick={() => openMachineFile(r.doc_path).catch((e) => window.alert(e.message))} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 text-xs font-semibold text-brand hover:border-brand">
-                        <IconImage width={14} height={14} /> {isPdf(r.doc_path) ? 'PDF' : 'Photo'}
-                      </button>
-                    ) : (
-                      <span className="text-xs text-slate-500">No file</span>
-                    )}
+                  <li key={r.id} className="flex items-center gap-1 py-1">
+                    <span className="flex-1 font-medium text-slate-800">{r.expiry_date ? <DateText d={r.expiry_date} /> : '—'}</span>
+                    <button
+                      type="button"
+                      disabled={!r.doc_path}
+                      onClick={() => {
+                        setShowHistory(false)
+                        setViewDoc(r.doc_path)
+                      }}
+                      title={r.doc_path ? 'See the attached file' : 'No file attached'}
+                      aria-label="See the attached file"
+                      className="flex h-9 w-9 items-center justify-center rounded-lg text-brand hover:bg-brand-light disabled:text-slate-300 disabled:hover:bg-transparent"
+                    >
+                      <IconImage width={17} height={17} />
+                    </button>
                     {canDelete && (
-                      <button type="button" onClick={() => remove(r)} className="flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-red-50 hover:text-red-600" aria-label="Delete">
-                        <IconTrash width={14} height={14} />
+                      <button type="button" onClick={() => remove(r)} className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600" aria-label="Delete" title="Delete this renewal">
+                        <IconTrash width={15} height={15} />
                       </button>
                     )}
-                  </div>
+                  </li>
                 ))}
-              </div>
+              </ul>
             )}
-          </div>
+          </Float>
         )}
+        {viewDoc && <DocWindow path={viewDoc} onClose={() => setViewDoc(null)} />}
         {/* Drop the document here: attached, and read to fill in the details */}
         {canEdit && (
           <label
@@ -407,14 +464,14 @@ function RenewalDialog({ company, machine, kind, insurers, onInsurers, history, 
               over ? 'border-brand bg-brand-light text-brand-dark' : 'border-slate-300 text-slate-600 hover:border-brand hover:text-brand'
             }`}
           >
-            <span className="font-semibold">{busy ? 'Reading the document…' : f.doc_path ? 'Drop another document to replace it' : `Drag & drop the ${def.label.toLowerCase()} document here`}</span>
-            <span className="text-xs text-slate-500">PDF or photo, or click to choose. It is attached, and its details are filled in below for you to check.</span>
+            <span className="font-semibold">{busy ? 'Reading the document…' : 'Drag & Drop'}</span>
+            <span className="text-xs text-slate-500">Autofill for section below</span>
             <input type="file" accept="image/*,application/pdf" className="hidden" disabled={busy} onChange={(e) => pickDoc(e.target.files?.[0])} />
           </label>
         )}
         {read && <p className="rounded-lg bg-emerald-50 p-2.5 text-sm text-emerald-800">{read}</p>}
         {f.doc_path && (
-          <button type="button" onClick={() => openMachineFile(f.doc_path).catch((e) => window.alert(e.message))} className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-brand hover:border-brand">
+          <button type="button" onClick={() => setViewDoc(f.doc_path)} className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-brand hover:border-brand">
             <IconImage width={16} height={16} /> {isPdf(f.doc_path) ? 'View the attached PDF' : 'View the attached photo'}
           </button>
         )}
