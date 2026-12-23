@@ -73,89 +73,66 @@ export const MODULES = [
   }
 ]
 
-// Role setup screen: module → pages → options. Each option ticks a set of
-// actions in the matrix; "approvers" marks the option that carries the list
-// of people whose claims this user approves (perms.approve_for).
+const VIEW = { key: 'view', label: 'View', actions: ['view'] }
+// User Access screen: main module (an icon on the CMMS 2 main page) → its pages (sub modules)
+// → the functions of each page, one tick each. A tick gives a set of actions in the matrix;
+// "approvers" marks the option that carries the list of people whose claims this user
+// approves (perms.approve_for). `adminKey`: whose module admins may set it ('machinery' / 'fuel').
+// Master Setting and User Access have no ticks: they follow "Admin of this module".
 export const ROLE_MODEL = [
   {
     key: 'machinery',
     label: 'Machinery Manage',
-    sections: ['work', 'machines', 'suppliers', 'records'],
+    sections: ['work', 'machines', 'records'],
     pages: [
       {
         section: 'work',
-        label: 'Maintenance Work Manage',
+        label: 'Repair & Maintenance Work Manage',
         options: [
-          { key: 'view', label: 'View page', actions: ['view'] },
-          { key: 'edit', label: 'Edit cases, approve and send to supplier', actions: ['edit', 'send'] },
-          { key: 'solve', label: 'Solve / close cases', actions: ['solve'] },
-          { key: 'delete', label: 'Delete cases', actions: ['delete'] }
+          VIEW,
+          { key: 'edit', label: 'Edit case', actions: ['edit'] },
+          { key: 'send', label: 'Approve & send to workshop', actions: ['send'] },
+          { key: 'solve', label: 'Solve / close case', actions: ['solve'] },
+          { key: 'delete', label: 'Delete case', actions: ['delete'] }
         ]
       },
       {
         section: 'machines',
         label: 'Machinery Profile',
         options: [
-          { key: 'view', label: 'View page', actions: ['view'] },
-          { key: 'manage', label: 'Add / edit / delete machines & vehicles', actions: ['add', 'edit', 'delete'] }
-        ]
-      },
-      {
-        section: 'suppliers',
-        label: 'Supplier / Workshop Profile List',
-        options: [
-          { key: 'view', label: 'View page', actions: ['view'] },
-          { key: 'manage', label: 'Add / edit / delete suppliers', actions: ['add', 'edit', 'delete'] }
+          VIEW,
+          { key: 'add', label: 'Add machine', actions: ['add'] },
+          { key: 'edit', label: 'Edit machine & renewals', actions: ['edit'] },
+          { key: 'delete', label: 'Delete machine', actions: ['delete'] }
         ]
       },
       {
         section: 'records',
-        label: 'Machinery Record',
+        label: 'Monthly Record',
         options: [
-          { key: 'view', label: 'View meter readings and dipping records', actions: ['view'] },
-          { key: 'manage', label: 'Add / edit / delete meter readings and dipping records', actions: ['add', 'edit', 'delete'] }
+          VIEW,
+          { key: 'add', label: 'Add record', actions: ['add'] },
+          { key: 'edit', label: 'Edit record', actions: ['edit'] },
+          { key: 'delete', label: 'Delete record', actions: ['delete'] }
         ]
       }
     ]
   },
-  // Worker CMMS (the phone screens). Who may use it at all is set here; which
-  // modules inside (Diesel, Service) is set by the system the person signs in
-  // through (Mantap: MANTAP User Setting). Set by Machinery Manage admins.
   {
-    key: 'worker',
-    label: 'Worker CMMS',
+    key: 'supplier_list',
+    label: 'Supplier List',
     adminKey: 'machinery',
-    sections: ['worker', 'worker_setting'],
+    sections: ['suppliers'],
     pages: [
       {
-        section: 'worker',
-        label: 'Worker CMMS',
-        options: [{ key: 'view', label: 'Use Worker CMMS (Machinery in Mantap, Nursery and other systems)', actions: ['view'] }]
-      },
-      {
-        section: 'worker_setting',
-        label: 'System setting',
-        options: [{ key: 'manage', label: 'Set which system may open which Worker CMMS module', actions: ['view', 'edit'] }]
-      }
-    ]
-  },
-  // MachTrek (piece-rate work records) and the Piece Rate setting it pays by.
-  // Operators record from the phone (Worker CMMS → MachTrek); this is the office side.
-  {
-    key: 'machtrek',
-    label: 'MachTrek',
-    adminKey: 'machinery',
-    sections: ['machtrek', 'piece_rate'],
-    pages: [
-      {
-        section: 'machtrek',
-        label: 'MachTrek',
-        options: [{ key: 'view', label: 'Records, payroll, claim forms and dashboard (HQ admin)', actions: ['view'] }]
-      },
-      {
-        section: 'piece_rate',
-        label: 'Piece Rate',
-        options: [{ key: 'manage', label: 'Set the piece rates and hourly rate of each machine', actions: ['view', 'edit'] }]
+        section: 'suppliers',
+        label: 'Supplier / Workshop',
+        options: [
+          VIEW,
+          { key: 'add', label: 'Add supplier', actions: ['add'] },
+          { key: 'edit', label: 'Edit supplier', actions: ['edit'] },
+          { key: 'delete', label: 'Delete supplier', actions: ['delete'] }
+        ]
       }
     ]
   },
@@ -168,40 +145,74 @@ export const ROLE_MODEL = [
         section: 'claims',
         label: 'Fuel Claims',
         options: [
-          { key: 'own', label: 'View own claims record (submit, edit, delete own claims)', actions: ['view', 'add', 'edit', 'delete'] },
-          { key: 'all', label: 'View all users’ claims in this company', actions: ['view_all'] },
+          { key: 'own', label: 'Own claims (submit, edit, delete)', actions: ['view', 'add', 'edit', 'delete'] },
+          { key: 'all', label: 'View all users’ claims', actions: ['view_all'] },
           { key: 'approve', label: 'Approve claims', actions: ['approve'], approvers: true },
-          { key: 'pay', label: 'Accountant: mark approved claims paid', actions: ['pay'] }
+          { key: 'pay', label: 'Accountant: mark paid', actions: ['pay'] }
         ]
       },
       {
         section: 'cards',
         label: 'Fleet Card Manage',
         options: [
-          { key: 'view', label: 'View page', actions: ['view'] },
-          { key: 'manage', label: 'Add / edit cards and reloads', actions: ['add', 'edit', 'delete'] }
+          VIEW,
+          { key: 'add', label: 'Add card / reload', actions: ['add'] },
+          { key: 'edit', label: 'Edit card / reload', actions: ['edit'] },
+          { key: 'delete', label: 'Delete card / reload', actions: ['delete'] }
         ]
       },
       {
         section: 'usage',
         label: 'Reports',
         options: [
-          { key: 'view', label: 'View page', actions: ['view'] },
-          { key: 'manage', label: 'Record / delete card fill-ups', actions: ['add', 'delete'] }
+          VIEW,
+          { key: 'add', label: 'Record card fill-ups', actions: ['add'] },
+          { key: 'delete', label: 'Delete card fill-ups', actions: ['delete'] }
         ]
       },
       {
         section: 'fuel_record',
         label: 'Estate Fuel Record',
         options: [
-          { key: 'view', label: 'View page', actions: ['view'] },
-          { key: 'add', label: 'Add records', actions: ['add'] },
-          { key: 'edit', label: 'Edit records', actions: ['edit'] },
-          { key: 'delete', label: 'Delete records', actions: ['delete'] }
+          VIEW,
+          { key: 'add', label: 'Add record', actions: ['add'] },
+          { key: 'edit', label: 'Edit record', actions: ['edit'] },
+          { key: 'delete', label: 'Delete record', actions: ['delete'] }
         ]
       },
-      { section: 'report', label: 'Report (old)', options: [{ key: 'view', label: 'View Reports', actions: ['view'] }] }
+      { section: 'report', label: 'Report (old)', options: [VIEW] }
     ]
+  },
+  // The phone screens. Which modules inside (Diesel, Service, MachTrek) is set by the system
+  // the person signs in through (Mantap: MANTAP User Setting).
+  {
+    key: 'worker',
+    label: 'CMMS Worker Portal',
+    adminKey: 'machinery',
+    sections: ['worker', 'worker_setting'],
+    pages: [
+      { section: 'worker', label: 'Worker CMMS (phone screens)', options: [{ key: 'view', label: 'Use', actions: ['view'] }] },
+      {
+        section: 'worker_setting',
+        label: 'System setting',
+        options: [VIEW, { key: 'edit', label: 'Change which system opens which module', actions: ['edit'] }]
+      }
+    ]
+  },
+  // The office side of MachTrek; operators record from the phone (Worker CMMS → MachTrek).
+  {
+    key: 'machtrek',
+    label: 'MachTrek',
+    adminKey: 'machinery',
+    sections: ['machtrek'],
+    pages: [{ section: 'machtrek', label: 'Records, payroll, claim forms, dashboard', options: [{ key: 'view', label: 'Use', actions: ['view'] }] }]
+  },
+  {
+    key: 'piece_rate',
+    label: 'Piece Rate',
+    adminKey: 'machinery',
+    sections: ['piece_rate'],
+    pages: [{ section: 'piece_rate', label: 'Piece rates & hourly rate of each machine', options: [VIEW, { key: 'edit', label: 'Change rates', actions: ['edit'] }] }]
   }
 ]
 

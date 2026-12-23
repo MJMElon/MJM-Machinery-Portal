@@ -52,7 +52,7 @@ export default function SupplierList() {
 
   return (
     <div className="space-y-4">
-      {access.can_suppliers && (
+      {access.can('suppliers', 'add') && (
         <div className="flex justify-end">
           <Button onClick={() => setEditing({})}>
             <IconPlus width={18} height={18} /> Add supplier
@@ -173,15 +173,15 @@ export default function SupplierList() {
             />
           </dl>
           <div className="mt-5 flex justify-end gap-2">
-            {access.can_suppliers && (
-              <>
-                <Button size="sm" variant="secondary" onClick={() => remove(viewing)}>
-                  <IconTrash width={16} height={16} /> Delete
-                </Button>
-                <Button size="sm" onClick={() => setEditing(viewing)}>
-                  <IconPencil width={16} height={16} /> Edit
-                </Button>
-              </>
+            {access.can('suppliers', 'delete') && (
+              <Button size="sm" variant="secondary" onClick={() => remove(viewing)}>
+                <IconTrash width={16} height={16} /> Delete
+              </Button>
+            )}
+            {access.can('suppliers', 'edit') && (
+              <Button size="sm" onClick={() => setEditing(viewing)}>
+                <IconPencil width={16} height={16} /> Edit
+              </Button>
             )}
             <Button size="sm" variant="secondary" onClick={() => setViewing(null)}>
               Close

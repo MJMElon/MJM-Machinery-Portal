@@ -118,11 +118,11 @@ export default function UserAccessEdit() {
           !readOnly && (
             <div className="flex items-center gap-3">
               {!dirty && saved && <span className="text-sm text-green-700">Saved</span>}
-              <Button variant="secondary" onClick={() => navigate('/settings/users')}>
+              <Button variant="secondary" onClick={() => (!dirty || window.confirm('You have changes that are not saved. Discard the changes?')) && navigate('/settings/users')}>
                 Cancel
               </Button>
               <Button disabled={busy || !dirty} onClick={save}>
-                {busy ? 'Saving…' : 'Save role'}
+                {busy ? 'Saving…' : 'Save'}
               </Button>
             </div>
           )
@@ -151,7 +151,7 @@ export default function UserAccessEdit() {
             <div className="flex flex-wrap items-center gap-3">
               <h3 className="font-display text-xl font-extrabold tracking-tight text-slate-900">{m.label}</h3>
               <Badge color={on ? 'green' : 'slate'}>{on ? 'Access' : 'No access'}</Badge>
-              {!person?.is_super_admin && m.adminKey && <span className="text-xs text-slate-500">Set by Machinery Manage admins</span>}
+              
               {!person?.is_super_admin && !m.adminKey &&
                 (readOnly ? (
                   isAdminOf(m) && <Badge color="violet">{MODULE_ADMIN_LABEL[m.key]}</Badge>
@@ -172,15 +172,16 @@ export default function UserAccessEdit() {
                 </span>
               )}
             </div>
-            <div className="grid gap-3 lg:grid-cols-2">
+            {/* the module's pages, set in from the module title so they read as its sub modules */}
+            <div className="ml-3 space-y-2 border-l-2 border-slate-200 pl-4 sm:ml-6 sm:pl-6">
               {m.pages.map((page) => {
                 const pageOn = person?.is_super_admin || acts(page.section).length > 0
                 return (
-                  <Card key={page.section} className={`p-4 ${pageOn ? '' : 'opacity-80'}`}>
-                    <div className="flex items-center justify-between gap-3">
+                  <Card key={page.section} className="p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                       <p className="font-semibold text-slate-800">{page.label}</p>
                       <div className="flex items-center gap-3">
-                        {!readOnly && (
+                        {!readOnly && page.options.length > 1 && (
                           <label className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-600">
                             <input
                               type="checkbox"
@@ -194,52 +195,49 @@ export default function UserAccessEdit() {
                         <Badge color={pageOn ? 'green' : 'slate'}>{pageOn ? 'Can see' : 'Hidden'}</Badge>
                       </div>
                     </div>
-                    <div className="mt-3 space-y-2">
+                    {/* the functions of the page: one tick each */}
+                    <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
                       {page.options.map((opt) => {
                         const checked = person?.is_super_admin || optOn(page.section, opt)
                         return (
-                          <div key={opt.key}>
-                            <label className={`flex items-center gap-2 text-sm ${readOnly ? 'text-slate-500' : 'cursor-pointer text-slate-700'}`}>
-                              <input
-                                type="checkbox"
-                                className="h-5 w-5 accent-[#2563eb] disabled:cursor-not-allowed"
-                                checked={checked}
-                                disabled={readOnly}
-                                onChange={(e) => setOpt(page.section, opt, e.target.checked)}
-                              />
-                              {opt.label}
-                            </label>
-                            {opt.approvers && checked && !person?.is_super_admin && (
-                              <div className="ml-7 mt-2 rounded-xl bg-slate-50 p-3">
-                                <p className="mb-2 text-xs text-slate-600">
-                                  Approves the claims of: {approveFor(perms).length === 0 && <span className="font-medium">everyone in {current.name}</span>}
-                                </p>
-                                <div className="flex flex-wrap gap-1.5">
-                                  {others.map((p) => {
-                                    const sel = approveFor(perms).includes(p.user_id)
-                                    return (
-                                      <button
-                                        key={p.user_id}
-                                        type="button"
-                                        disabled={readOnly}
-                                        onClick={() => toggleApprover(p.user_id)}
-                                        className={`rounded-full border px-2.5 py-1 text-xs ${
-                                          sel ? 'border-brand bg-brand-light text-brand-dark' : 'border-slate-200 bg-white text-slate-600 hover:border-brand/50'
-                                        }`}
-                                      >
-                                        {sel ? '✓ ' : ''}
-                                        {userLabel(p)}
-                                      </button>
-                                    )
-                                  })}
-                                </div>
-                                <p className="mt-2 text-[11px] text-slate-500">Tick names to limit this approver to those people; no names = anyone.</p>
-                              </div>
-                            )}
-                          </div>
+                          <label key={opt.key} className={`flex min-h-9 items-center gap-2 text-sm ${readOnly ? 'text-slate-500' : 'cursor-pointer text-slate-700'}`}>
+                            <input
+                              type="checkbox"
+                              className="h-5 w-5 accent-[#2563eb] disabled:cursor-not-allowed"
+                              checked={checked}
+                              disabled={readOnly}
+                              onChange={(e) => setOpt(page.section, opt, e.target.checked)}
+                            />
+                            {opt.label}
+                          </label>
                         )
                       })}
                     </div>
+                    {page.options.some((opt) => opt.approvers && optOn(page.section, opt)) && !person?.is_super_admin && (
+                      <div className="mt-3 rounded-xl bg-slate-50 p-3">
+                        <p className="mb-2 text-xs text-slate-600">
+                          Approves the claims of: {approveFor(perms).length === 0 && <span className="font-medium">everyone in {current.name}</span>}
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {others.map((p) => {
+                            const sel = approveFor(perms).includes(p.user_id)
+                            return (
+                              <button
+                                key={p.user_id}
+                                type="button"
+                                disabled={readOnly}
+                                onClick={() => toggleApprover(p.user_id)}
+                                className={`rounded-full border px-2.5 py-1 text-xs ${sel ? 'border-brand bg-brand-light text-brand-dark' : 'border-slate-200 bg-white text-slate-600 hover:border-brand/50'}`}
+                              >
+                                {sel ? '✓ ' : ''}
+                                {userLabel(p)}
+                              </button>
+                            )
+                          })}
+                        </div>
+                        <p className="mt-2 text-[11px] text-slate-500">Tick names to limit this approver to those people; no names = anyone.</p>
+                      </div>
+                    )}
                   </Card>
                 )
               })}
@@ -247,6 +245,12 @@ export default function UserAccessEdit() {
           </section>
         )
       })}
+      <section className="space-y-2">
+        <h3 className="font-display text-xl font-extrabold tracking-tight text-slate-900">Master Setting · User Access</h3>
+        <p className="ml-3 border-l-2 border-slate-200 pl-4 text-sm text-slate-600 sm:ml-6 sm:pl-6">
+          These two have no ticks. A person opens them with “Admin of this module” ticked on Machinery Manage or Fuel Manage (User Access: for that module only). The Insurance Company tab of Supplier List is also changed by Machinery Manage admins.
+        </p>
+      </section>
     </div>
   )
 }
