@@ -5,6 +5,8 @@ import { IconImage, IconPencil, IconTrash, IconUsers, IconWarning, IconX } from 
 import {
   MACHINE_STATUS,
   MACHINE_TYPES,
+  catalogChoices,
+  getMachineCatalog,
   SERVICE_UNITS,
   machineStatus,
   coverState,
@@ -92,6 +94,10 @@ export default function MachinePage({ mode, machineId, float }) {
   const [form, setForm] = useState(EMPTY)
   const [machine, setMachine] = useState(null)
   const [people, setPeople] = useState([])
+  const [catalog, setCatalog] = useState([])
+  useEffect(() => {
+    getMachineCatalog().then(setCatalog)
+  }, [])
   const [locations, setLocations] = useState([])
   const [loading, setLoading] = useState(mode !== 'new')
   const [error, setError] = useState('')
@@ -142,6 +148,12 @@ export default function MachinePage({ mode, machineId, float }) {
     load()
   }, [load])
 
+  const choices = catalogChoices(catalog, form.machine_type, form.brand)
+  // a drop-down when Master Setting has choices (the value saved before stays choosable), else a text box
+  const pick = (list, value, onPick, onType, text) =>
+    catalog.length && list.length
+      ? { type: 'select', onChange: (e) => onPick(e.target.value), options: [['', '— Choose —'], ...[...new Set([...(value ? [value] : []), ...list])].map((x) => [x, x])] }
+      : { onChange: onType, ...text }
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e?.target ? (e.target.type === 'checkbox' ? e.target.checked : e.target.value) : e }))
   const person = useMemo(() => new Map(people.map((p) => [p.user_id, p])), [people])
 
@@ -404,9 +416,10 @@ export default function MachinePage({ mode, machineId, float }) {
           <Section title="Machine particular">
             <Row ro={ro} label="Code / name" required value={form.name} onChange={set('name')} placeholder="e.g. VNL1234 or EX-03" />
             <Row ro={ro} label="Car plate no." value={form.reg_no} onChange={set('reg_no')} placeholder="e.g. QM 1275 J (blank if none)" />
-            <Row ro={ro} label="Type" value={form.machine_type} onChange={set('machine_type')} list="machine-types" placeholder="Light vehicle, Lorry, Excavator…" />
-            <Row ro={ro} label="Brand" value={form.brand} onChange={set('brand')} placeholder="Toyota" />
-            <Row ro={ro} label="Model" value={form.model} onChange={set('model')} placeholder="Hilux 2 cabs" />
+            {/* Type → its brands → its models, from Master Setting (typed freely until a list is set up there) */}
+            <Row ro={ro} label="Type" value={form.machine_type} {...pick(choices.types, form.machine_type, (v) => setForm((f) => ({ ...f, machine_type: v, brand: '', model: '' })), set('machine_type'), { list: 'machine-types', placeholder: 'Light vehicle, Lorry, Excavator…' })} />
+            <Row ro={ro} label="Brand" value={form.brand} {...pick(choices.brands, form.brand, (v) => setForm((f) => ({ ...f, brand: v, model: '' })), set('brand'), { placeholder: 'Toyota' })} />
+            <Row ro={ro} label="Model" value={form.model} {...pick(choices.models, form.model, (v) => setForm((f) => ({ ...f, model: v })), set('model'), { placeholder: 'Hilux 2 cabs' })} />
             <Row ro={ro} label="Serial no." value={form.serial_no} onChange={set('serial_no')} />
             <Row ro={ro} label="Chassis no." value={form.chassis_no} onChange={set('chassis_no')} />
             <Row ro={ro} label="Engine no." value={form.engine_no} onChange={set('engine_no')} />

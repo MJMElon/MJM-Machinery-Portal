@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import PageHeader from '../../components/PageHeader.jsx'
 import { Button, Card, Field, Modal, Spinner, TextArea, TextInput } from '../../components/ui.jsx'
 import { IconEye, IconPencil, IconPlus, IconTrash } from '../../components/icons.jsx'
-import { deleteSupplier, listMachines, listSuppliers, saveSupplier, useCmmsAccess } from '../../lib/cmms.js'
+import { catalogChoices, deleteSupplier, getMachineCatalog, listMachines, listSuppliers, saveSupplier, useCmmsAccess } from '../../lib/cmms.js'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 
 // Suppliers / workshops and the machines each one handles. The machine list is
@@ -231,6 +231,16 @@ function SupplierForm({ supplier, machines, onClose, onSave }) {
   })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  // choose the machines by type and brand (Master Setting → Machinery type)
+  const [catalog, setCatalog] = useState([])
+  const [fType, setFType] = useState('')
+  const [fBrand, setFBrand] = useState('')
+  useEffect(() => {
+    getMachineCatalog().then(setCatalog)
+  }, [])
+  const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase()
+  const uniq = (list) => [...new Map(list.map((x) => String(x || '').trim()).filter(Boolean).map((x) => [x.toLowerCase(), x])).values()].sort((a, b) => a.localeCompare(b))
+  const shownMachines = machines.filter((m) => (!fType || same(m.machine_type, fType)) && (!fBrand || same(m.brand, fBrand)))
   const set = (k) => (e) => setV((x) => ({ ...x, [k]: e.target.value }))
   const toggle = (id) =>
     setV((x) => ({
@@ -289,8 +299,26 @@ function SupplierForm({ supplier, machines, onClose, onSave }) {
           {machines.length === 0 ? (
             <p className="text-sm text-slate-400">Add machines in Machinery Profile first.</p>
           ) : (
+            <>
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <select value={fType} onChange={(e) => (setFType(e.target.value), setFBrand(''))} className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-sm" aria-label="Type">
+                <option value="">All types</option>
+                {uniq([...catalogChoices(catalog).types, ...machines.map((m) => m.machine_type)]).map((t) => (
+                  <option key={t}>{t}</option>
+                ))}
+              </select>
+              <select value={fBrand} onChange={(e) => setFBrand(e.target.value)} className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-sm" aria-label="Brand">
+                <option value="">All brands</option>
+                {uniq([...(fType ? catalogChoices(catalog, fType).brands : []), ...machines.filter((m) => !fType || same(m.machine_type, fType)).map((m) => m.brand)]).map((t) => (
+                  <option key={t}>{t}</option>
+                ))}
+              </select>
+              <button type="button" onClick={() => setV((x) => ({ ...x, machine_ids: [...new Set([...x.machine_ids, ...shownMachines.map((m) => m.id)])] }))} disabled={!shownMachines.length} className="h-9 rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40">
+                Tick all shown ({shownMachines.length})
+              </button>
+            </div>
             <div className="grid max-h-48 gap-1.5 overflow-y-auto rounded-xl border border-slate-200 p-2 sm:grid-cols-2">
-              {machines.map((m) => (
+              {shownMachines.map((m) => (
                 <label
                   key={m.id}
                   className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-slate-50"
@@ -306,6 +334,7 @@ function SupplierForm({ supplier, machines, onClose, onSave }) {
                 </label>
               ))}
             </div>
+            </>
           )}
         </div>
         {error && <p className="rounded-lg bg-red-100 p-2.5 text-sm text-red-700">{error}</p>}

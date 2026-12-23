@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Button, Card, Modal, Spinner } from '../../components/ui.jsx'
 import { IconPencil, IconTrash } from '../../components/icons.jsx'
-import { CASE_STATUS_DEFAULT, MACHINE_TYPES, RENEWAL_DUE_DEFAULT, RENEWAL_KINDS, canEditBenchmarks, deleteInsurer, getMasterSetting, listBenchmarks, listInsurers, saveBenchmarks, saveInsurer, saveMasterSetting } from '../../lib/cmms.js'
+import { CASE_STATUS_DEFAULT, MACHINE_TYPES, RENEWAL_DUE_DEFAULT, RENEWAL_KINDS, canEditBenchmarks, deleteInsurer, getMachineCatalog, getMasterSetting, listBenchmarks, listInsurers, saveBenchmarks, saveInsurer, saveMasterSetting } from '../../lib/cmms.js'
 
 // Machinery Manage → Master Setting. A side tab on the left with its categories:
 //   Repair Case Master Setting   Benchmark (the kinds of repair work and the standard time of
@@ -33,11 +33,12 @@ const toRow = (b) => {
 
 const CATEGORIES = [
   ['repair', 'Repair Case Master Setting'],
-  ['insurance', 'Insurance Master Setting']
+  ['insurance', 'Insurance Master Setting'],
+  ['machinery', 'Machinery Type Master Setting']
 ]
 export default function MasterSetting() {
   const [params, setParams] = useSearchParams()
-  const tab = params.get('tab') === 'insurance' ? 'insurance' : 'repair'
+  const tab = ['insurance', 'machinery'].includes(params.get('tab')) ? params.get('tab') : 'repair'
   const [admin, setAdmin] = useState(false)
   useEffect(() => {
     canEditBenchmarks().then(setAdmin)
@@ -65,6 +66,8 @@ export default function MasterSetting() {
             <Benchmarks admin={admin} />
             <CaseStatuses admin={admin} />
           </>
+        ) : tab === 'machinery' ? (
+          <MachineCatalog admin={admin} />
         ) : (
           <>
             <RenewalDays admin={admin} />
@@ -182,6 +185,134 @@ function CaseStatuses({ admin }) {
 
 // How many days before expiry a machine moves into Pending renewal: one figure each for
 // insurance, road tax and Puspakom.
+// Machinery type: the types, the brands of each type and the models of each brand. Click a type
+// to see its brands, click a brand to see its models. Machinery Profile and the supplier form
+// choose from these lists.
+function MachineCatalog({ admin }) {
+  const [rows, setRows] = useState(null)
+  const [saved, setSaved] = useState('')
+  const [ti, setTi] = useState(0)
+  const [bi, setBi] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const load = () =>
+    getMachineCatalog().then((v) => {
+      const r = v.map((t) => ({ type: t.type || '', brands: (t.brands || []).map((b) => ({ name: b.name || '', models: [...(b.models || [])] })) }))
+      setRows(r)
+      setSaved(JSON.stringify(r))
+    })
+  useEffect(() => {
+    load()
+  }, [])
+  const changed = rows && JSON.stringify(rows) !== saved
+  const type = rows?.[ti]
+  const brand = type?.brands[bi]
+  const edit = (fn) =>
+    setRows((r) => {
+      const c = JSON.parse(JSON.stringify(r))
+      fn(c)
+      return c
+    })
+  async function save() {
+    setBusy(true)
+    setError('')
+    try {
+      const clean = (s) => String(s).trim()
+      const out = rows
+        .filter((t) => clean(t.type))
+        .map((t) => ({ type: clean(t.type), brands: t.brands.filter((b) => clean(b.name)).map((b) => ({ name: clean(b.name), models: b.models.map(clean).filter(Boolean) })) }))
+      await saveMasterSetting('machine_catalog', out)
+      await load()
+    } catch (e) {
+      setError(e.message || 'Could not save.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const column = (title, hint, items, picked, onPick, onName, onAdd, onDel, addLabel) => (
+    <div className="flex min-h-[18rem] flex-col rounded-xl border border-slate-200">
+      <p className="border-b border-slate-200 bg-slate-100 px-3 py-2 text-xs font-bold uppercase tracking-wide text-slate-600">
+        {title}
+        {hint && <span className="ml-1 font-semibold normal-case tracking-normal text-slate-400">{hint}</span>}
+      </p>
+      <div className="flex-1 space-y-1 p-2">
+        {items == null ? (
+          <p className="px-1 py-2 text-sm text-slate-400">Choose one on the left first.</p>
+        ) : (
+          <>
+            {items.map((name, i) => (
+              <div key={i} className={`flex items-center gap-1 rounded-lg p-1 ${picked === i ? 'bg-brand-light' : ''}`} onClick={() => onPick?.(i)}>
+                <input value={name} disabled={!admin} onChange={(e) => onName(i, e.target.value)} onFocus={() => onPick?.(i)} maxLength={60} className={`${INPUT} h-9 min-w-0 flex-1`} aria-label={title} />
+                {admin && (
+                  <button type="button" onClick={(e) => (e.stopPropagation(), onDel(i))} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label={`Remove ${name || title}`}>
+                    <IconTrash width={16} height={16} />
+                  </button>
+                )}
+              </div>
+            ))}
+            {items.length === 0 && !admin && <p className="px-1 py-2 text-sm text-slate-400">None yet.</p>}
+            {admin && (
+              <button type="button" onClick={onAdd} className="mt-1 w-full rounded-lg border border-dashed border-slate-300 px-3 py-2 text-left text-sm font-semibold text-slate-500 hover:border-brand hover:text-brand">
+                + {addLabel}
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  )
+  return (
+    <Card className="p-5 sm:p-6">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-lg font-bold text-slate-900">Machinery type, brand & model</h2>
+        {admin && <SaveBar show={changed} busy={busy} onCancel={() => setRows(JSON.parse(saved))} onSave={save} />}
+      </div>
+      {error && <p className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {rows == null ? (
+        <div className="flex justify-center py-8 text-brand">
+          <Spinner className="h-6 w-6" />
+        </div>
+      ) : (
+        <div className="grid gap-3 md:grid-cols-3">
+          {column(
+            'Type',
+            '',
+            rows.map((t) => t.type),
+            ti,
+            (i) => (setTi(i), setBi(0)),
+            (i, v) => edit((c) => (c[i].type = v)),
+            () => (edit((c) => c.push({ type: '', brands: [] })), setTi(rows.length), setBi(0)),
+            (i) => (edit((c) => c.splice(i, 1)), setTi(0), setBi(0)),
+            'Add type'
+          )}
+          {column(
+            'Brand',
+            type?.type ? `of ${type.type}` : '',
+            type ? type.brands.map((b) => b.name) : null,
+            bi,
+            setBi,
+            (i, v) => edit((c) => (c[ti].brands[i].name = v)),
+            () => (edit((c) => c[ti].brands.push({ name: '', models: [] })), setBi(type.brands.length)),
+            (i) => (edit((c) => c[ti].brands.splice(i, 1)), setBi(0)),
+            'Add brand'
+          )}
+          {column(
+            'Model',
+            brand?.name ? `of ${brand.name}` : '',
+            brand ? brand.models : null,
+            -1,
+            null,
+            (i, v) => edit((c) => (c[ti].brands[bi].models[i] = v)),
+            () => edit((c) => c[ti].brands[bi].models.push('')),
+            (i) => edit((c) => c[ti].brands[bi].models.splice(i, 1)),
+            'Add model'
+          )}
+        </div>
+      )}
+    </Card>
+  )
+}
+
 function RenewalDays({ admin }) {
   const [v, setV] = useState(null)
   const [saved, setSaved] = useState('')

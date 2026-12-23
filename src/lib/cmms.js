@@ -592,7 +592,7 @@ export const CASE_STATUS_DEFAULT = [
   { name: 'Complete', when: 'complete' }
 ]
 export const RENEWAL_DUE_DEFAULT = { insurance: 30, road_tax: 30, puspakom: 30 }
-const MASTER_DEFAULT = { case_statuses: CASE_STATUS_DEFAULT, renewal_due_days: RENEWAL_DUE_DEFAULT }
+const MASTER_DEFAULT = { case_statuses: CASE_STATUS_DEFAULT, renewal_due_days: RENEWAL_DUE_DEFAULT, machine_catalog: [] }
 const masterCache = {}
 /** A preset of Master Setting; its default before the migration or when it cannot be read. */
 export function getMasterSetting(key) {
@@ -607,8 +607,22 @@ export function getMasterSetting(key) {
 }
 export async function saveMasterSetting(key, value) {
   const { error } = await supabase.from('machinery_master_settings').upsert({ key, value, updated_at: new Date().toISOString() })
-  if (error) throw missing(error) ? new Error('Run supabase/migrations/20270305120000_master_settings.sql in the Supabase SQL Editor first.') : friendly(error)
+  if (error) throw missing(error) ? new Error('Run supabase/migrations/20270305120000_master_settings.sql in the Supabase SQL Editor first.') : error.code === '23514' ? new Error('Run supabase/migrations/20270306120000_machine_catalog.sql in the Supabase SQL Editor first.') : friendly(error)
   delete masterCache[key]
+}
+/** Master Setting → Machinery type: [{ type, brands: [{ name, models: [] }] }] ([] = not set up yet). */
+export const getMachineCatalog = () => getMasterSetting('machine_catalog').then((v) => (Array.isArray(v) ? v : []))
+/** The choices of a drop-down from the catalog: the brands of a type, the models of a brand (of that type, or of any type). */
+export function catalogChoices(catalog, type, brand) {
+  const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase()
+  const rows = type ? catalog.filter((t) => same(t.type, type)) : catalog
+  const brands = rows.flatMap((t) => t.brands || [])
+  const uniq = (list) => [...new Map(list.filter(Boolean).map((x) => [x.toLowerCase(), x])).values()].sort((a, b) => a.localeCompare(b))
+  return {
+    types: uniq(catalog.map((t) => t.type)),
+    brands: uniq(brands.map((b) => b.name)),
+    models: uniq((brand ? brands.filter((b) => same(b.name, brand)) : brands).flatMap((b) => b.models || []))
+  }
 }
 /** The name the office gave to one of the statuses CMMS 2 works out by itself ('new' | 'handling' | 'complete'). */
 export function caseStatusName(list, when) {
