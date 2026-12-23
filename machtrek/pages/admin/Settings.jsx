@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
+import { MultiPick } from '../../../src/components/diesel/MultiPick.jsx'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { getMeta } from '../../db/database.js'
 import { formatMoney, formatRate } from '../../lib/format.js'
@@ -84,6 +85,12 @@ export function PieceRates() {
 // English and in Malay, unit, rate. The pencil turns every row into boxes to change, add or
 // remove work; Save writes them all. A click on a machine's bar (not while editing) opens the
 // machine: its hourly rate.
+// Order of the machines: heavy machine, lorry, tractor, light vehicle, generator set, water pump, then the rest.
+const TYPE_ORDER = [/^HEAVY MACHINE/, /^LORRY|^VAN\b/, /^TRACTOR/, /^LIGHT VEHICLE/, /^GENERATOR|^GENSET/, /^WATER PUMP/]
+const typeRank = (type) => {
+  const i = TYPE_ORDER.findIndex((r) => r.test(String(type || '').trim().toUpperCase()))
+  return i >= 0 ? i : TYPE_ORDER.length
+}
 const stripCode = (name) => String(name || '').replace(/^M\d{4}\s*·\s*/, '')
 const cell = 'h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30'
 function CompanyRates({ companyId, onOpenMachine }) {
@@ -95,19 +102,23 @@ function CompanyRates({ companyId, onOpenMachine }) {
   const [draft, setDraft] = useState(null) // editing: { [rate id]: { machineId, name, nameMs, unit, price, isNew, gone } }
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [locs, setLocs] = useState([]) // the company's locations
+  const [pickLoc, setPickLoc] = useState([]) // locations ticked ([] = all); '' = machines with no location
 
   useEffect(() => {
     let live = true
     setDraft(null)
+    setPickLoc([])
     if (!supabase) return
     Promise.all([
-      supabase.from('machinery_machines').select('id, name, reg_no, location_id').eq('company_id', companyId),
+      supabase.from('machinery_machines').select('id, name, reg_no, location_id, machine_type').eq('company_id', companyId),
       supabase.from('machinery_company_locations').select('id, name, short_name').eq('company_id', companyId),
       supabase.from('machinery_master_settings').select('value').eq('key', 'piece_rate_units').maybeSingle()
     ]).then(([m, l, u]) => {
       if (!live) return
       const loc = new Map((l.data || []).map((x) => [x.id, x.short_name || x.name]))
-      setInfo(new Map((m.data || []).map((x) => [x.id, { name: x.name, reg: x.reg_no, loc: loc.get(x.location_id) || '' }])))
+      setInfo(new Map((m.data || []).map((x) => [x.id, { name: x.name, reg: x.reg_no, loc: loc.get(x.location_id) || '', locId: loc.has(x.location_id) ? x.location_id : '', type: x.machine_type || '' }])))
+      setLocs((l.data || []).map((x) => ({ id: x.id, name: x.short_name || x.name })).sort((a, b) => a.name.localeCompare(b.name)))
       if (Array.isArray(u.data?.value) && u.data.value.length) setUnits(u.data.value.map(String))
     })
     return () => {
@@ -130,11 +141,12 @@ function CompanyRates({ companyId, onOpenMachine }) {
   }
   const label = (m) => info.get(m.id)?.name || stripCode(m.name)
   const t = q.trim().toLowerCase()
-  const hit = (m) => !t || [label(m), info.get(m.id)?.reg, info.get(m.id)?.loc, ...(by.get(m.id) || []).flatMap((r) => [r.name, r.nameMs])].some((v) => String(v || '').toLowerCase().includes(t))
+  const inLoc = (m) => !pickLoc.length || pickLoc.includes(info.get(m.id)?.locId || '')
+  const hit = (m) => inLoc(m) && (!t || [label(m), info.get(m.id)?.reg, info.get(m.id)?.loc, ...(by.get(m.id) || []).flatMap((r) => [r.name, r.nameMs])].some((v) => String(v || '').toLowerCase().includes(t)))
   const list = machines
     // looking: only machines that have work; editing: every machine, to add work to it
     .filter((m) => (editing ? m.active || by.get(m.id)?.length : by.get(m.id)?.length) && hit(m))
-    .sort((a, b) => Number(Boolean(by.get(b.id)?.length)) - Number(Boolean(by.get(a.id)?.length)) || label(a).localeCompare(label(b), undefined, { numeric: true }))
+    .sort((a, b) => Number(Boolean(by.get(b.id)?.length)) - Number(Boolean(by.get(a.id)?.length)) || typeRank(info.get(a.id)?.type) - typeRank(info.get(b.id)?.type) || label(a).localeCompare(label(b), undefined, { numeric: true }))
 
   const start = () => {
     const d = {}
@@ -173,7 +185,17 @@ function CompanyRates({ companyId, onOpenMachine }) {
 
   return (
     <div className="space-y-3 pb-6">
-      <div className="flex items-center justify-end gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {/* Location: tick one or several; none ticked = all */}
+        <div className="mr-auto w-64 max-w-full">
+          <MultiPick
+            label="Location"
+            allLabel="All locations"
+            options={[...locs.map((l) => ({ value: l.id, label: l.name })), { value: '', label: 'No location' }]}
+            value={pickLoc}
+            onChange={setPickLoc}
+          />
+        </div>
         <TextInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search" className="h-10 sm:w-72" />
         {editing ? (
           <>
