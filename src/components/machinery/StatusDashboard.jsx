@@ -5,7 +5,7 @@ import { Spinner } from '../ui.jsx'
 import { IconConsolidate, IconRefresh, IconSend, IconX } from '../icons.jsx'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { caseNo, jobMessage } from '../../lib/cases.js'
-import { benchmarkOf, daysText, hoursText, jobHours, jobStart, listBenchmarks, WORK_TAGS, addCaseNote, addCaseUpdate, assignCase, setCaseStopped, setCaseTag, listCaseActions, listFleet, listSuppliers, markCaseSent, listJobs, listLocationsOf } from '../../lib/cmms.js'
+import { benchmarkOf, daysText, hoursText, jobHours, jobStart, listBenchmarks, WORK_TAGS, setCaseStopped, setCaseTag, addCaseNote, addCaseUpdate, caseStatusName, getMasterSetting, assignCase, listCaseActions, listFleet, listSuppliers, markCaseSent, listJobs, listLocationsOf } from '../../lib/cmms.js'
 
 // CMMS 2 main page → status dashboard, above the module boxes.
 //   Machinery status   running / all active machines (not inactive, not insurance only, no HQ
@@ -371,6 +371,10 @@ export function Progress({ job, machine, company, onClose, onChanged, link = tru
   const companyId = machine?.company_id || company?.id
   const navigate = useNavigate()
   const [log, setLog] = useState(null)
+  const [statusNames, setStatusNames] = useState(null) // Master Setting → case status presets
+  useEffect(() => {
+    getMasterSetting('case_statuses').then(setStatusNames)
+  }, [])
   const [suppliers, setSuppliers] = useState([])
   const [supplierId, setSupplierId] = useState(job.supplier_id || '')
   const [choice, setChoice] = useState('')
@@ -442,7 +446,7 @@ export function Progress({ job, machine, company, onClose, onChanged, link = tru
   const pending = job.status === 'pending'
   // three statuses only: Pending handling (just requested) → Handling (a workshop is on it) → Complete
   const handling = Boolean(supplierId || job.sent_at || (log || []).some((a) => a.kind === 'sent'))
-  const stage = !pending ? { label: 'Complete', cls: 'bg-emerald-100 text-emerald-700' } : handling ? { label: 'Handling', cls: 'bg-sky-100 text-sky-700' } : { label: 'Pending handling', cls: 'bg-amber-100 text-amber-700' }
+  const stage = !pending ? { label: caseStatusName(statusNames, 'complete'), cls: 'bg-emerald-100 text-emerald-700' } : handling ? { label: caseStatusName(statusNames, 'handling'), cls: 'bg-sky-100 text-sky-700' } : { label: caseStatusName(statusNames, 'new'), cls: 'bg-amber-100 text-amber-700' }
   const field = 'h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30'
   const btn = 'inline-flex h-9 items-center justify-center rounded-lg px-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-40'
 

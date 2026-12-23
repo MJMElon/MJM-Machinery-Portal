@@ -8,7 +8,9 @@ import { IconClock, IconImage, IconPlus, IconTrash } from '../../components/icon
 import { Float } from '../../components/CaseActionInfo.jsx'
 import { readRenewalDoc } from '../../lib/renewalDoc.js'
 import {
+  RENEWAL_DUE_DEFAULT,
   RENEWAL_KINDS,
+  getMasterSetting,
   daysLeft,
   deleteRenewal,
   expiryOf,
@@ -35,10 +37,10 @@ import { day, money, today } from '../../lib/format.js'
 // insurance company). Renewals are kept as history; the newest one is what the
 // Machinery Profile shows.
 // Order of the list: what needs attention first. Expired or due within
-// DUE_DAYS: insurance first (soonest first), then road tax, then Puspakom;
+// its countdown days: insurance first (soonest first), then road tax, then Puspakom;
 // after those, the machines whose covers are all far off (soonest first);
 // machines with no record at all come last.
-const DUE_DAYS = 30
+// The countdown days of each kind come from Master Setting → Insurance Master Setting.
 // Machines filter: the value of a machine's type / brand / model, and whether it fits the choice
 const val = (m, k) => String((k === 'type' ? m.machine_type : m[k]) || '').trim().toUpperCase()
 const fits = (m, pick) => ['type', 'brand', 'model'].every((k) => !pick[k] || val(m, k) === pick[k])
@@ -54,6 +56,14 @@ export default function MachineryRenewal() {
   const [error, setError] = useState('')
   const [q, setQ] = useState('')
   const [insurers, setInsurers] = useState([])
+  const [dueDays, setDueDays] = useState(RENEWAL_DUE_DEFAULT)
+  useEffect(() => {
+    getMasterSetting('renewal_due_days').then((v) => setDueDays({ ...RENEWAL_DUE_DEFAULT, ...v }))
+  }, [])
+  const dueIn = (m, k) => {
+    const d = cover(m, k).days
+    return d != null && d <= dueDays[k]
+  }
   const [dialog, setDialog] = useState(null) // { machine, kind }
   const [profile, setProfile] = useState(null) // machine profile in the floating window: { mode: 'view' | 'edit' | 'new', id }
   const [pick, setPick] = useState({ type: '', brand: '', model: '' }) // Machines filter: type → brand → model
@@ -104,7 +114,7 @@ export default function MachineryRenewal() {
     const rank = (m) => {
       const days = RENEWAL_KINDS.map((k) => cover(m, k.key).days)
       // the first kind (insurance, road tax, Puspakom) that is expired or due soon
-      const due = days.findIndex((d) => d != null && d <= DUE_DAYS)
+      const due = RENEWAL_KINDS.findIndex((k) => dueIn(m, k.key))
       if (due >= 0) return [due, days[due]]
       const known = days.filter((d) => d != null)
       return known.length ? [RENEWAL_KINDS.length, Math.min(...known)] : [RENEWAL_KINDS.length + 1, 0]
@@ -112,8 +122,8 @@ export default function MachineryRenewal() {
     const ranks = new Map(list.map((m) => [m.id, rank(m)]))
     return list.sort((a, b) => ranks.get(a.id)[0] - ranks.get(b.id)[0] || ranks.get(a.id)[1] - ranks.get(b.id)[1] || String(a.reg_no || a.name).localeCompare(String(b.reg_no || b.name)))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [machines, q, pick, inactive])
-  const isDue = (m) => RENEWAL_KINDS.some((k) => cover(m, k.key).days != null && cover(m, k.key).days <= DUE_DAYS)
+  }, [machines, q, pick, inactive, dueDays])
+  const isDue = (m) => RENEWAL_KINDS.some((k) => dueIn(m, k.key))
   const groups = [
     ['Due for renewal', rows.filter(isDue)],
     ['Machinery list', rows.filter((m) => !isDue(m))]
@@ -228,7 +238,7 @@ export default function MachineryRenewal() {
                     </th>
                   </tr>
                   {list.map((m, i) => (
-                    // yellow: something is expired or must be renewed within DUE_DAYS
+                    // yellow: something is expired or must be renewed within its countdown days
                     <tr key={m.id} className={isDue(m) ? 'bg-amber-100/70 hover:bg-amber-100' : 'hover:bg-slate-50/60'}>
                       <td className="px-4 py-2 text-slate-500">{i + 1}</td>
                       {all && <td className="px-3 py-2 text-slate-600">{companyName.get(m.company_id) || ''}</td>}
@@ -419,6 +429,7 @@ function CoverCells({ c, onEdit }) {
 
 // Record a renewal (like the old CMMS "Edit Renewal …" dialog), with history.
 function RenewalDialog({ company, machine, kind, insurers, onInsurers, history, canEdit, canDelete, onClose, onSaved }) {
+  const forType = (i) => Boolean(machine.machine_type && (i.machine_types || []).some((t) => t.toLowerCase() === machine.machine_type.toLowerCase()))
   const def = RENEWAL_KINDS.find((k) => k.key === kind)
   const latest = history[0]
   const [f, setF] = useState({
@@ -632,11 +643,14 @@ function RenewalDialog({ company, machine, kind, insurers, onInsurers, history, 
                 disabled={!canEdit}
               >
                 <option value="">Not chosen</option>
-                {insurers.map((i) => (
-                  <option key={i.id} value={i.id}>
-                    {i.name}
-                  </option>
-                ))}
+                {/* the companies preset for this kind of machine first (Master Setting) */}
+                {[...insurers]
+                  .sort((a, b) => Number(forType(b)) - Number(forType(a)))
+                  .map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {i.name}
+                    </option>
+                  ))}
                 {canEdit && <option value="+">+ Add insurance company…</option>}
               </select>
             </Field>

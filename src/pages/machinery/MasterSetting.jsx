@@ -1,9 +1,15 @@
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Button, Card, Modal, Spinner } from '../../components/ui.jsx'
 import { IconPencil, IconTrash } from '../../components/icons.jsx'
-import { canEditBenchmarks, deleteInsurer, listBenchmarks, listInsurers, saveBenchmarks, saveInsurer } from '../../lib/cmms.js'
+import { CASE_STATUS_DEFAULT, MACHINE_TYPES, RENEWAL_DUE_DEFAULT, RENEWAL_KINDS, canEditBenchmarks, deleteInsurer, getMasterSetting, listBenchmarks, listInsurers, saveBenchmarks, saveInsurer, saveMasterSetting } from '../../lib/cmms.js'
 
-// Machinery Manage → Master setting.
+// Machinery Manage → Master Setting. A side tab on the left with its categories:
+//   Repair Case Master Setting   Benchmark (the kinds of repair work and the standard time of
+//                                each) and the case status presets.
+//   Insurance Master Setting     the countdown days at which insurance / road tax / Puspakom
+//                                move into Pending renewal, and the insurance companies
+//                                (with the kinds of machine each is mainly for).
 //   Benchmark  the standard time for each kind of work (Service Request, Minor repair, Major
 //              repair, …): add, rename, change the hours, remove, and move up / down. "Default
 //              for" makes it the benchmark of every case of that type that has none chosen
@@ -25,10 +31,217 @@ const toRow = (b) => {
   return { key: b.id, id: b.id, name: b.name, target: String(days ? h / 24 : h), unit: days ? 'd' : 'h', applies_to: b.applies_to || '' }
 }
 
+const CATEGORIES = [
+  ['repair', 'Repair Case Master Setting'],
+  ['insurance', 'Insurance Master Setting']
+]
 export default function MasterSetting() {
+  const [params, setParams] = useSearchParams()
+  const tab = params.get('tab') === 'insurance' ? 'insurance' : 'repair'
+  const [admin, setAdmin] = useState(false)
+  useEffect(() => {
+    canEditBenchmarks().then(setAdmin)
+  }, [])
+  return (
+    <div className="lg:flex lg:items-start lg:gap-6">
+      <nav aria-label="Master Setting categories" className="mb-5 flex gap-1.5 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm lg:sticky lg:top-[100px] lg:mb-0 lg:w-[16.5rem] lg:shrink-0 lg:flex-col lg:p-2">
+        {CATEGORIES.map(([k, label]) => (
+          <button
+            key={k}
+            type="button"
+            aria-current={tab === k ? 'page' : undefined}
+            onClick={() => setParams(k === 'repair' ? {} : { tab: k }, { replace: true })}
+            className={`flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-xl px-3 py-1.5 text-left text-sm font-semibold leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 lg:whitespace-normal ${
+              tab === k ? 'bg-brand-light text-brand-dark' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+      <div className="min-w-0 max-w-4xl flex-1 space-y-5">
+        {tab === 'repair' ? (
+          <>
+            <Benchmarks admin={admin} />
+            <CaseStatuses admin={admin} />
+          </>
+        ) : (
+          <>
+            <RenewalDays admin={admin} />
+            <Insurers admin={admin} />
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
+const INPUT = 'h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-slate-50'
+function SaveBar({ show, busy, disabled, onCancel, onSave }) {
+  if (!show) return null
+  return (
+    <div className="flex gap-2">
+      <Button variant="secondary" size="sm" onClick={onCancel} disabled={busy}>
+        Cancel
+      </Button>
+      <Button size="sm" onClick={onSave} disabled={busy || disabled}>
+        {busy ? 'Saving…' : 'Save'}
+      </Button>
+    </div>
+  )
+}
+
+// Case status presets: the names a case can stand at. Three are worked out by CMMS 2 itself
+// ("Set by"): just requested, a workshop is on it, completed. More can be added or removed.
+const WHEN = [
+  ['', 'Not automatic'],
+  ['new', 'Just requested'],
+  ['handling', 'A workshop is on it'],
+  ['complete', 'Case completed']
+]
+function CaseStatuses({ admin }) {
   const [rows, setRows] = useState(null)
   const [saved, setSaved] = useState('[]')
-  const [admin, setAdmin] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const load = () =>
+    getMasterSetting('case_statuses').then((v) => {
+      const r = (Array.isArray(v) ? v : CASE_STATUS_DEFAULT).map((x) => ({ name: x.name || '', when: x.when || '' }))
+      setRows(r)
+      setSaved(JSON.stringify(r))
+    })
+  useEffect(() => {
+    load()
+  }, [])
+  const set = (i, patch) => setRows((rs) => rs.map((r, n) => (n === i ? { ...r, ...patch } : r)))
+  const changed = rows && JSON.stringify(rows) !== saved
+  const bad = (rows || []).some((r) => !r.name.trim())
+  const twice = WHEN.slice(1).find(([k]) => (rows || []).filter((r) => r.when === k).length > 1)
+  async function save() {
+    setBusy(true)
+    setError('')
+    try {
+      await saveMasterSetting('case_statuses', rows.map((r) => ({ name: r.name.trim(), when: r.when })))
+      await load()
+    } catch (e) {
+      setError(e.message || 'Could not save.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Card className="p-5 sm:p-6">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-lg font-bold text-slate-900">Case status</h2>
+        {admin && <SaveBar show={changed} busy={busy} disabled={bad || Boolean(twice)} onCancel={() => setRows(JSON.parse(saved))} onSave={save} />}
+      </div>
+      {error && <p className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {rows == null ? (
+        <div className="flex justify-center py-8 text-brand">
+          <Spinner className="h-6 w-6" />
+        </div>
+      ) : (
+        <>
+          <div className="hidden grid-cols-[2rem_1fr_13rem_2.75rem] gap-2 px-1 pb-1 text-[11px] font-bold uppercase tracking-wide text-slate-500 sm:grid">
+            <span />
+            <span>Status</span>
+            <span>Set by</span>
+            <span />
+          </div>
+          <ul className="space-y-2">
+            {rows.map((r, i) => (
+              <li key={i} className="grid grid-cols-[2rem_1fr] items-center gap-2 sm:grid-cols-[2rem_1fr_13rem_2.75rem]">
+                <span className="text-center text-sm font-semibold tabular-nums text-slate-500">{i + 1}</span>
+                <input value={r.name} disabled={!admin} onChange={(e) => set(i, { name: e.target.value })} placeholder="e.g. Waiting for parts" maxLength={40} className={INPUT} />
+                <select value={r.when} disabled={!admin} onChange={(e) => set(i, { when: e.target.value })} className={`${INPUT} col-start-2 sm:col-start-auto`}>
+                  {WHEN.map(([k, l]) => (
+                    <option key={k} value={k}>
+                      {l}
+                    </option>
+                  ))}
+                </select>
+                {admin && (
+                  <button type="button" onClick={() => setRows((rs) => rs.filter((_, n) => n !== i))} className="col-start-2 flex h-11 w-11 items-center justify-center justify-self-end rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600 sm:col-start-auto" aria-label={`Remove ${r.name || 'status'}`}>
+                    <IconTrash width={16} height={16} />
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+          {admin && (
+            <button type="button" onClick={() => setRows((rs) => [...rs, { name: '', when: '' }])} className="mt-3 text-sm font-semibold text-brand hover:underline">
+              + Add status
+            </button>
+          )}
+          {admin && changed && twice && <p className="mt-2 text-xs text-red-600">“{twice[1]}” is chosen on two statuses.</p>}
+        </>
+      )}
+    </Card>
+  )
+}
+
+// How many days before expiry a machine moves into Pending renewal: one figure each for
+// insurance, road tax and Puspakom.
+function RenewalDays({ admin }) {
+  const [v, setV] = useState(null)
+  const [saved, setSaved] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const load = () =>
+    getMasterSetting('renewal_due_days').then((x) => {
+      const r = Object.fromEntries(RENEWAL_KINDS.map((k) => [k.key, String(x?.[k.key] ?? RENEWAL_DUE_DEFAULT[k.key])]))
+      setV(r)
+      setSaved(JSON.stringify(r))
+    })
+  useEffect(() => {
+    load()
+  }, [])
+  const changed = v && JSON.stringify(v) !== saved
+  const bad = v && RENEWAL_KINDS.some((k) => !(Number(v[k.key]) >= 1 && Number(v[k.key]) <= 365))
+  async function save() {
+    setBusy(true)
+    setError('')
+    try {
+      await saveMasterSetting('renewal_due_days', Object.fromEntries(RENEWAL_KINDS.map((k) => [k.key, Math.round(Number(v[k.key]))])))
+      await load()
+    } catch (e) {
+      setError(e.message || 'Could not save.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Card className="p-5 sm:p-6">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-lg font-bold text-slate-900">Pending renewal countdown</h2>
+        {admin && <SaveBar show={changed} busy={busy} disabled={bad} onCancel={() => setV(JSON.parse(saved))} onSave={save} />}
+      </div>
+      {error && <p className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {v == null ? (
+        <div className="flex justify-center py-8 text-brand">
+          <Spinner className="h-6 w-6" />
+        </div>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-3">
+          {RENEWAL_KINDS.map((k) => (
+            <label key={k.key} className="block">
+              <span className="mb-1 block text-sm font-semibold text-slate-700">{k.label}</span>
+              <span className="flex items-center gap-2">
+                <input value={v[k.key]} disabled={!admin} onChange={(e) => setV((x) => ({ ...x, [k.key]: e.target.value.replace(/\D/g, '').slice(0, 3) }))} inputMode="numeric" className={`${INPUT} w-24 text-center tabular-nums`} aria-label={`${k.label}: days before expiry`} />
+                <span className="text-sm text-slate-600">days before expiry</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      )}
+      {changed && bad && <p className="mt-2 text-xs text-red-600">Enter 1 to 365 days for each.</p>}
+    </Card>
+  )
+}
+
+function Benchmarks({ admin }) {
+  const [rows, setRows] = useState(null)
+  const [saved, setSaved] = useState('[]')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [note, setNote] = useState('')
@@ -43,7 +256,6 @@ export default function MasterSetting() {
       .catch((e) => (setError(e.message), setRows([])))
   useEffect(() => {
     load()
-    canEditBenchmarks().then(setAdmin)
   }, [])
 
   const set = (key, patch) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)))
@@ -75,10 +287,9 @@ export default function MasterSetting() {
 
   const input = 'h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-slate-50'
   return (
-    <div className="max-w-4xl space-y-5">
       <Card className="p-5 sm:p-6">
-        <div className="mb-1 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-bold text-slate-900">Benchmark</h2>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-bold text-slate-900">Type of repair work & standard time</h2>
           {admin && changed && (
             <div className="flex gap-2">
               <Button variant="secondary" size="sm" onClick={() => setRows(JSON.parse(saved))} disabled={busy}>
@@ -90,9 +301,6 @@ export default function MasterSetting() {
             </div>
           )}
         </div>
-        <p className="mb-4 text-sm text-slate-500">
-          The standard time for each kind of work. Every repair and service request is measured against one: the one chosen on the case, or else the default for its type. The status dashboard shows the jobs that take longer.
-        </p>
         {error && <p className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
         {note && !changed && <p className="mb-3 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{note}</p>}
         {rows == null ? (
@@ -154,12 +362,10 @@ export default function MasterSetting() {
           </>
         )}
       </Card>
-      <Insurers admin={admin} />
-    </div>
   )
 }
 
-const BLANK = { name: '', contact_person: '', phone: '', email: '', address: '', notes: '' }
+const BLANK = { name: '', contact_person: '', phone: '', email: '', address: '', notes: '', machine_types: [] }
 const FIELDS = [
   ['name', 'Company name', 120],
   ['contact_person', 'Contact person / agent', 120],
@@ -192,6 +398,7 @@ function Insurers({ admin }) {
     try {
       const row = { id: edit.id }
       for (const [k] of FIELDS) row[k] = String(edit[k] || '').trim() || null
+      row.machine_types = edit.machine_types || []
       await saveInsurer(row)
       await load()
       setEdit(null)
@@ -215,7 +422,7 @@ function Insurers({ admin }) {
   const input = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20'
   return (
     <Card className="p-5 sm:p-6">
-      <div className="mb-1 flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-bold text-slate-900">Insurance company</h2>
         {admin && (
           <Button size="sm" onClick={() => (setFormError(''), setEdit({ ...BLANK }))}>
@@ -223,9 +430,6 @@ function Insurers({ admin }) {
           </Button>
         )}
       </div>
-      <p className="mb-4 text-sm text-slate-500">
-        The insurance companies the machines are insured with, and who to contact at each. Choose one when recording an insurance renewal (Machinery Renewal), so the next renewal knows who to contact.
-      </p>
       {error && <p className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {list == null ? (
         <div className="flex justify-center py-8 text-brand">
@@ -240,6 +444,15 @@ function Insurers({ admin }) {
               <div className="min-w-0 flex-1">
                 <p className="font-semibold text-slate-900">{i.name}</p>
                 <p className="text-sm text-slate-600">{[i.contact_person, i.phone, i.email].filter(Boolean).join(' · ') || 'No contact details yet'}</p>
+                {(i.machine_types || []).length > 0 && (
+                  <p className="mt-1 flex flex-wrap gap-1">
+                    {i.machine_types.map((t) => (
+                      <span key={t} className="rounded-full bg-brand-light px-2 py-0.5 text-xs font-semibold text-brand-dark">
+                        {t}
+                      </span>
+                    ))}
+                  </p>
+                )}
                 {i.address && <p className="whitespace-pre-line text-xs text-slate-500">{i.address}</p>}
                 {i.notes && <p className="whitespace-pre-line text-xs text-slate-500">{i.notes}</p>}
               </div>
@@ -273,6 +486,20 @@ function Insurers({ admin }) {
                 )}
               </label>
             ))}
+            <fieldset>
+              <legend className="mb-1 block text-sm font-semibold text-slate-700">Mainly for (type of machine)</legend>
+              <div className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-3">
+                {[...new Set([...MACHINE_TYPES, ...(edit.machine_types || [])])].map((t) => {
+                  const on = (edit.machine_types || []).includes(t)
+                  return (
+                    <label key={t} className="flex min-h-9 cursor-pointer items-center gap-2 text-sm text-slate-700">
+                      <input type="checkbox" className="h-4 w-4" checked={on} onChange={() => setEdit((x) => ({ ...x, machine_types: on ? x.machine_types.filter((y) => y !== t) : [...(x.machine_types || []), t] }))} />
+                      {t}
+                    </label>
+                  )
+                })}
+              </div>
+            </fieldset>
             <div className="flex justify-end gap-2 pt-1">
               <Button type="button" variant="secondary" onClick={() => setEdit(null)} disabled={busy}>
                 Cancel
