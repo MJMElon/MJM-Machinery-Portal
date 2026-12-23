@@ -148,9 +148,11 @@ function CompanyRates({ companyId, onOpenMachine }) {
     .filter((m) => (editing ? m.active || by.get(m.id)?.length : by.get(m.id)?.length) && hit(m))
     .sort((a, b) => Number(Boolean(by.get(b.id)?.length)) - Number(Boolean(by.get(a.id)?.length)) || typeRank(info.get(a.id)?.type) - typeRank(info.get(b.id)?.type) || label(a).localeCompare(label(b), undefined, { numeric: true }))
 
-  const start = () => {
+  // into editing; addFor: with a new, empty work already under that machine
+  const start = (addFor) => {
     const d = {}
     for (const rs of by.values()) for (const r of rs) d[r.id] = { machineId: r.machineId, name: r.name || '', nameMs: r.nameMs || '', unit: r.unit || '', price: String(r.price ?? ''), active: r.active }
+    if (addFor) d['new-' + Math.random().toString(36).slice(2)] = { machineId: addFor, name: '', nameMs: '', unit: units[0] || '', price: '', active: true, isNew: true }
     setDraft(d)
     setError('')
   }
@@ -207,7 +209,12 @@ function CompanyRates({ companyId, onOpenMachine }) {
             </Button>
           </>
         ) : (
-          <button type="button" onClick={start} title="Edit the work, units and rates" aria-label="Edit" className="flex h-10 w-11 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:border-brand hover:text-brand">
+          <Button variant="secondary" onClick={() => start()} title="Shows every machine, each with a + to add its work" className="h-10">
+            <IconPlus width={16} height={16} /> Add
+          </Button>
+        )}
+        {!editing && (
+          <button type="button" onClick={() => start()} title="Edit the work, units and rates" aria-label="Edit" className="flex h-10 w-11 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:border-brand hover:text-brand">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M12 20h9" />
               <path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z" />
@@ -218,7 +225,7 @@ function CompanyRates({ companyId, onOpenMachine }) {
       {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       <Card className="overflow-hidden">
         {list.length === 0 ? (
-          <p className="px-5 py-10 text-center text-sm text-slate-500">{t ? 'Nothing matches the search.' : machines.length ? 'No piece rate yet. Press the pencil to add work to a machine.' : 'No machines in this company. Add them in Machinery Profile.'}</p>
+          <p className="px-5 py-10 text-center text-sm text-slate-500">{t ? 'Nothing matches the search.' : machines.length ? 'No piece rate yet. Press Add, then the + on a machine.' : 'No machines in this company. Add them in Machinery Profile.'}</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[760px] table-fixed text-sm">
@@ -252,7 +259,22 @@ function CompanyRates({ companyId, onOpenMachine }) {
                               {label(m)}
                               {!m.active && <span className="ml-2 text-xs font-medium text-slate-300">Inactive</span>}
                             </span>
-                            <span className="text-xs font-semibold uppercase tracking-wide text-slate-200">{i?.loc || ''}</span>
+                            <span className="flex items-center gap-3">
+                              <span className="text-xs font-semibold uppercase tracking-wide text-slate-200">{i?.loc || ''}</span>
+                              {/* + : a new work under this machine */}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  editing ? add(m.id) : start(m.id)
+                                }}
+                                title="Add a piece rate to this machine"
+                                aria-label={`Add a piece rate to ${label(m)}`}
+                                className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/40 text-white hover:bg-white/20"
+                              >
+                                <IconPlus width={16} height={16} />
+                              </button>
+                            </span>
                           </span>
                         </td>
                       </tr>
@@ -292,15 +314,6 @@ function CompanyRates({ companyId, onOpenMachine }) {
                             <td className="px-3 py-2.5 text-right tabular-nums text-slate-800">{formatRate(r.price)}</td>
                           </tr>
                         )
-                      )}
-                      {editing && (
-                        <tr className="border-b border-slate-100">
-                          <td colSpan={5} className="px-4 py-1.5">
-                            <button type="button" onClick={() => add(m.id)} className="inline-flex min-h-9 items-center gap-1.5 text-sm font-semibold text-brand hover:underline">
-                              <IconPlus width={15} height={15} /> Add work
-                            </button>
-                          </td>
-                        </tr>
                       )}
                     </Fragment>
                   )
