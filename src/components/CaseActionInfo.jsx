@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { IconChat, IconMail, IconPlus, IconSend, IconUser, IconWrench } from './icons.jsx'
 import { Spinner } from './ui.jsx'
 import { caseNo, isRequest, jobMessage } from '../lib/cases.js'
-import { setSupplierContact } from '../lib/cmms.js'
+import { setSupplierContact, supplierHandles } from '../lib/cmms.js'
 import { formatSender, formatShort } from '../lib/whatsapp.js'
 
 // The "who" of a case as icons in the Action column of Work Manage:
@@ -165,7 +165,7 @@ export function WorkshopInfo({ job, machine, supplier, suppliers, company, ownMe
   const needsApproval = job.case_type === 'service_request' && !job.approved_at
   // The time belongs to the sent date unless the date was changed by hand.
   const sentTime = sent && job.sent_out_at && dayInMalaysia(job.sent_out_at) === job.sent_at
-  const handles = (s) => job.machine_id && (s.machine_ids || []).includes(job.machine_id)
+  const handles = (s) => (job.machine_id && (s.machine_ids || []).includes(job.machine_id)) || supplierHandles(s, machine)
   const sorted = [...suppliers].sort((a, b) => Number(Boolean(handles(b))) - Number(Boolean(handles(a))) || a.name.localeCompare(b.name))
 
   async function run(fn) {

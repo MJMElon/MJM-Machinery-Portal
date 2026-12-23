@@ -117,12 +117,21 @@ export async function deleteMachine(id) {
 
 // ---- suppliers / workshops ---------------------------------------------------
 
-export async function listSuppliers(companyId) {
-  const { data, error } = await supabase.from(SUPPLIERS).select('*').eq('company_id', companyId).order('name')
+// One list for every company with CMMS 2 (migration 20270307120000_shared_suppliers.sql);
+// company_id on a row is only the company it was added from.
+export async function listSuppliers() {
+  const { data, error } = await supabase.from(SUPPLIERS).select('*').order('name')
   if (error) throw friendly(error)
   return data || []
 }
 export const saveSupplier = (companyId, s) => save(SUPPLIERS, companyId, s)
+/** The supplier services this machine: ticked for it, or its type (and brand, when brands are ticked) is in the supplier's service list. */
+export function supplierHandles(s, machine) {
+  if (!s || !machine) return false
+  if ((s.machine_ids || []).includes(machine.id)) return true
+  const has = (list, v) => Boolean(v) && (list || []).some((x) => String(x).trim().toLowerCase() === String(v).trim().toLowerCase())
+  return has(s.machine_types, machine.machine_type) && (!(s.brands || []).length || has(s.brands, machine.brand))
+}
 export const deleteSupplier = (id) => remove(SUPPLIERS, id)
 
 /** Fill in a workshop's email or phone (from the Send out card); returns the saved row. */

@@ -71,7 +71,6 @@ export default function MasterSetting() {
         ) : (
           <>
             <RenewalDays admin={admin} />
-            <Insurers admin={admin} />
           </>
         )}
       </div>
@@ -506,7 +505,8 @@ const FIELDS = [
   ['notes', 'Notes', 500]
 ]
 
-function Insurers({ admin }) {
+// Shown in Supplier List → Insurance Company (moved there from Master Setting).
+export function Insurers({ admin }) {
   const [list, setList] = useState(null)
   const [edit, setEdit] = useState(null) // null | a row (BLANK = new)
   const [busy, setBusy] = useState(false)

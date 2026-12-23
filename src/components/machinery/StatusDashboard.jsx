@@ -5,7 +5,7 @@ import { Spinner } from '../ui.jsx'
 import { IconConsolidate, IconPencil, IconRefresh, IconSend, IconX } from '../icons.jsx'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { caseNo, jobMessage } from '../../lib/cases.js'
-import { benchmarkOf, downtimeHours, daysText, hoursText, jobHours, jobStart, listBenchmarks, WORK_TAGS, setCaseStopped, setCaseTag, addCaseNote, addCaseUpdate, caseStatusName, getMasterSetting, assignCase, closeCase, useCmmsAccess, listCaseActions, listFleet, listSuppliers, markCaseSent, listJobs, listLocationsOf } from '../../lib/cmms.js'
+import { benchmarkOf, downtimeHours, daysText, hoursText, jobHours, jobStart, listBenchmarks, WORK_TAGS, supplierHandles, setCaseStopped, setCaseTag, addCaseNote, addCaseUpdate, caseStatusName, getMasterSetting, assignCase, closeCase, useCmmsAccess, listCaseActions, listFleet, listSuppliers, markCaseSent, listJobs, listLocationsOf } from '../../lib/cmms.js'
 
 // CMMS 2 main page → status dashboard, above the module boxes.
 //   Machinery status   running / all active machines (not inactive, not insurance only, no HQ
@@ -448,7 +448,7 @@ export function Progress({ job, machine, company, onClose, onChanged, link = tru
     }
   }
   const supplier = suppliers.find((s) => s.id === supplierId)
-  const handles = (s) => job.machine_id && (s.machine_ids || []).includes(job.machine_id)
+  const handles = (s) => (job.machine_id && (s.machine_ids || []).includes(job.machine_id)) || supplierHandles(s, machine)
   const message = jobMessage(job, machine)
   const subject = `${company ? (company.short_name || company.name) + ' · ' : ''}Case ${caseNo(job)}${job.machine_name ? ` · ${job.machine_name}` : ''}`
   const phone = waNumber(supplier?.phone)

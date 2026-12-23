@@ -65,7 +65,7 @@ export function Shell() {
 // Centre title of the top bar for each page ('' = main page).
 function pageTitle(path) {
   if (path === '/') return ''
-  if (path.startsWith('/suppliers')) return 'Supplier / Workshop Profile List'
+  if (path.startsWith('/suppliers')) return 'Supplier List'
   if (path.startsWith('/cmms/work')) return 'Maintenance Work Manage'
   if (path.startsWith('/cmms/settings')) return 'Master Setting'
   if (path.startsWith('/cmms/machines')) return 'Machinery Profile'
