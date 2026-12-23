@@ -107,6 +107,13 @@ jobs:
             --project-ref "${{ steps.check.outputs.ref }}" \
             --no-verify-jwt --yes
 
+      - name: Deploy sync-port-blocks (blocks from Plantation Operation → Estate Info)
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          supabase functions deploy sync-port-blocks \
+            --project-ref "${{ steps.check.outputs.ref }}" \
+            --no-verify-jwt --yes
+
       - name: Deploy sync-intranet (businesses / companies from MJM Intranet)
         if: steps.check.outputs.skip != 'true'
         run: |

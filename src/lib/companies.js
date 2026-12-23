@@ -181,13 +181,29 @@ export const fromIntranet = (row) => Boolean(row?.intranet_id)
 // ---- blocks of a company ---------------------------------------------------
 
 export async function listBlocks(companyId) {
-  const { data, error } = await supabase
-    .from(BLOCK_TABLE)
-    .select('id, name, area_ha, notes')
-    .eq('company_id', companyId)
-    .order('name')
+  let { data, error } = await supabase.from(BLOCK_TABLE).select('id, name, area_ha, notes, location_id, estate, division, phase, palm_count, year_planted, sort_order, source').eq('company_id', companyId)
+  // before the blocks_from_port migration: the older columns only
+  if (error && ['42703', 'PGRST204'].includes(error.code)) ({ data, error } = await supabase.from(BLOCK_TABLE).select('id, name, area_ha, notes').eq('company_id', companyId))
   if (error) throw friendly(error)
-  return data || []
+  const n = (a, b) => String(a || '').localeCompare(String(b || ''), undefined, { numeric: true })
+  return (data || []).sort((a, b) => n(a.estate, b.estate) || n(a.division, b.division) || n(a.phase, b.phase) || (a.sort_order || 0) - (b.sort_order || 0) || n(a.name, b.name))
+}
+
+/** Bring the blocks over from Plantation Operation → Estate Info (Edge Function sync-port-blocks). */
+export async function syncPortBlocks() {
+  const { data, error } = await supabase.functions.invoke('sync-port-blocks', { body: {} })
+  if (error) {
+    let msg = error.message
+    try {
+      const body = await error.context?.json?.()
+      if (body?.detail || body?.error) msg = body.detail || body.error
+    } catch {
+      // keep
+    }
+    if (/Failed to send a request|FunctionsFetchError|Function not found|404/i.test(msg)) msg = 'The sync-port-blocks function is not deployed yet.'
+    throw new Error(msg)
+  }
+  return data
 }
 
 export async function createBlock(companyId, block) {
