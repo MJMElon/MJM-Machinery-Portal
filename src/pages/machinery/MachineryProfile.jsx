@@ -205,25 +205,6 @@ export default function MachineryProfile() {
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {/* Location: the same filter as the Location column heading (one location, or all) */}
-            {hasLocations && (
-              <select
-                value={colF.loc.length === 1 ? (colF.loc[0] === '' ? 'none' : colF.loc[0]) : colF.loc.length ? 'some' : ''}
-                onChange={(e) => setColF((f) => ({ ...f, loc: e.target.value === '' ? [] : [e.target.value === 'none' ? '' : e.target.value] }))}
-                aria-label="Location"
-                title="Show the machines of one location"
-                className="h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700"
-              >
-                <option value="">All locations</option>
-                {colF.loc.length > 1 && <option value="some" disabled>{colF.loc.length} locations</option>}
-                {locations.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.name || l.short_name} ({countIn(l.id)})
-                  </option>
-                ))}
-                <option value="none">No location ({countIn('none')})</option>
-              </select>
-            )}
             <TextInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" className="h-10 sm:w-80" />
           </div>
         </div>

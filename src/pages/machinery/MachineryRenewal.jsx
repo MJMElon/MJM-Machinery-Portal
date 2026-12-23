@@ -27,6 +27,7 @@ import {
   useCmmsAccess
 } from '../../lib/cmms.js'
 import { useCompany } from '../../lib/CompanyContext.jsx'
+import { listLocations } from '../../lib/companies.js'
 import { useCmmsScope } from './CmmsLayout.jsx'
 import { day, money, today } from '../../lib/format.js'
 
@@ -70,6 +71,10 @@ export default function MachineryRenewal() {
   const filterBtn = useRef(null)
   const [statusPick, setStatusPick] = useState('active') // Filter → Status: 'active' (not inactive) | 'inactive' | 'all'
   const inStatus = (m) => statusPick === 'all' || (machineStatus(m) === 'inactive') === (statusPick === 'inactive')
+  // Filter → Location: one location ('none' = machines with no location; '' = every location)
+  const [locations, setLocations] = useState([])
+  const [locPick, setLocPick] = useState('')
+  const inLoc = (m) => !locPick || (locPick === 'none' ? !locations.some((l) => l.id === m.location_id) : m.location_id === locPick)
   const navigate = useNavigate()
 
   const load = useCallback(async () => {
@@ -78,8 +83,14 @@ export default function MachineryRenewal() {
       const ids = all ? companies.filter((c) => c.cmms_enabled).map((c) => c.id) : [current.id]
       if (!ids.includes(current.id)) ids.push(current.id)
       const each = (fn) => Promise.all(ids.map((id) => fn(id).catch((e) => (id === current.id ? Promise.reject(e) : [])))).then((lists) => lists.flat())
-      const [m, r, ins] = await Promise.all([each(listMachines), each(listRenewals), listInsurers().catch(() => [])])
+      const [m, r, ins, ls] = await Promise.all([
+        each(listMachines),
+        each(listRenewals),
+        listInsurers().catch(() => []),
+        each((id) => listLocations(id).then((list) => list.filter((l) => l.is_active !== false).map((l) => ({ ...l, company_id: id }))))
+      ])
       setMachines(m)
+      setLocations(ls)
       setRenewals(r)
       setInsurers(ins)
       setError('')
@@ -100,17 +111,20 @@ export default function MachineryRenewal() {
 
   // The choices of the Machines filter come from the machines themselves, and each one narrows
   // the next: a type lists only its brands, a type + brand only their models.
-  const listed = machines.filter(inStatus)
+  const listed = machines.filter((m) => inStatus(m) && inLoc(m))
   const choices = (k, upTo) => [...new Set(listed.filter((m) => fits(m, upTo)).map((m) => val(m, k)).filter(Boolean))].sort((a, b) => a.localeCompare(b))
   const types = choices('type', {})
   const brands = choices('brand', { type: pick.type })
   const models = choices('model', { type: pick.type, brand: pick.brand })
-  const picked = Object.values(pick).filter(Boolean).length + (statusPick !== 'active' ? 1 : 0)
+  const picked = Object.values(pick).filter(Boolean).length + (statusPick !== 'active' ? 1 : 0) + (locPick ? 1 : 0)
+  // Location choices: the locations that have a machine in the list (Status applies), with how many
+  const locCount = (id) => machines.filter((m) => inStatus(m) && (id === 'none' ? !locations.some((l) => l.id === m.location_id) : m.location_id === id)).length
+  const locChoices = locations.filter((l) => locCount(l.id) > 0)
 
   const rows = useMemo(() => {
     const t = q.trim().toLowerCase()
     // Active and insurance-only machines are tracked; inactive ones are not.
-    const list = machines.filter((m) => inStatus(m) && fits(m, pick) && (!t || [m.name, m.reg_no, machineNo(m), m.brand, m.model].some((v) => String(v || '').toLowerCase().includes(t))))
+    const list = machines.filter((m) => inStatus(m) && inLoc(m) && fits(m, pick) && (!t || [m.name, m.reg_no, machineNo(m), m.brand, m.model].some((v) => String(v || '').toLowerCase().includes(t))))
     const rank = (m) => {
       const days = RENEWAL_KINDS.map((k) => cover(m, k.key).days)
       // the first kind (insurance, road tax, Puspakom) that is expired or due soon
@@ -122,7 +136,7 @@ export default function MachineryRenewal() {
     const ranks = new Map(list.map((m) => [m.id, rank(m)]))
     return list.sort((a, b) => ranks.get(a.id)[0] - ranks.get(b.id)[0] || ranks.get(a.id)[1] - ranks.get(b.id)[1] || String(a.reg_no || a.name).localeCompare(String(b.reg_no || b.name)))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [machines, q, pick, statusPick, dueDays])
+  }, [machines, q, pick, statusPick, locPick, locations, dueDays])
   const isDue = (m) => RENEWAL_KINDS.some((k) => dueIn(m, k.key))
   const groups = [
     ['Due for renewal', rows.filter(isDue)],
@@ -174,7 +188,7 @@ export default function MachineryRenewal() {
                         ref={filterBtn}
                         onClick={() => setFilterOpen((v) => !v)}
                         aria-label="Filter machines"
-                        title="Filter by status, type, brand and model"
+                        title="Filter by status, location, type, brand and model"
                         className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold normal-case tracking-normal ${picked ? 'border-brand bg-brand-light text-brand-dark' : 'border-slate-300 bg-white text-slate-600 hover:border-brand hover:text-brand'}`}
                       >
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -244,6 +258,21 @@ export default function MachineryRenewal() {
               <option value="all">All</option>
             </select>
           </label>
+          {(locChoices.length > 0 || locPick) && (
+            <label className="block">
+              <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">Location</span>
+              <select value={locPick} onChange={(e) => (setLocPick(e.target.value), setPick({ type: '', brand: '', model: '' }))} className={cls}>
+                <option value="">All</option>
+                {locChoices.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {all ? `${companyName.get(l.company_id) || ''} · ` : ''}
+                    {l.name || l.short_name} ({locCount(l.id)})
+                  </option>
+                ))}
+                {locCount('none') > 0 && <option value="none">No location ({locCount('none')})</option>}
+              </select>
+            </label>
+          )}
           {[
             ['type', 'Type', types],
             ['brand', 'Brand', brands],
@@ -265,7 +294,7 @@ export default function MachineryRenewal() {
               </select>
             </label>
           ))}
-          <button type="button" disabled={!picked} onClick={() => (setPick({ type: '', brand: '', model: '' }), setStatusPick('active'))} className="text-sm font-semibold text-brand underline disabled:text-slate-400 disabled:no-underline">
+          <button type="button" disabled={!picked} onClick={() => (setPick({ type: '', brand: '', model: '' }), setStatusPick('active'), setLocPick(''))} className="text-sm font-semibold text-brand underline disabled:text-slate-400 disabled:no-underline">
             Clear filter
           </button>
         </Float>
