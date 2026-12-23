@@ -270,9 +270,10 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
   const photoCount = (r) => Object.values(r.photos || {}).filter(Boolean).length
 
   // something typed and not saved yet: ask before closing
+  const [asking, setAsking] = useState(false)
   const dirty = rows.some((r) => r.start || r.end || r.startLoc || r.endLoc || r.rateId || r.quantity.trim() || r.notes.trim() || photoCount(r))
   const cancel = () => {
-    if (dirty && !window.confirm('This is not saved yet. Are you sure you want to cancel?')) return
+    if (dirty) return setAsking(true) // asked in a box of the page itself (below)
     onClose(false)
   }
 
@@ -540,6 +541,23 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
         </div>
       )}
       {/* remark of a row */}
+      {/* not saved yet: are you sure? */}
+      {asking && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl" role="alertdialog" aria-label="Not saved yet">
+            <p className="text-base font-bold text-slate-800">Not saved yet</p>
+            <p className="mt-1 text-sm text-slate-600">What you filled in is not saved. Are you sure you want to cancel?</p>
+            <div className="mt-4 flex justify-end gap-2">
+              <Button type="button" variant="secondary" autoFocus onClick={() => setAsking(false)}>
+                Keep editing
+              </Button>
+              <button type="button" onClick={() => onClose(false)} className="h-11 rounded-xl bg-red-600 px-4 text-sm font-semibold text-white hover:bg-red-700">
+                Yes, cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {noteRow && noteAt && (
         // a small box right under the book icon (click outside closes it without saving)
         <div className="fixed inset-0 z-[60]" onMouseDown={(e) => e.target === e.currentTarget && setNoteRow(null)}>
