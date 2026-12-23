@@ -621,6 +621,18 @@ export async function saveMasterSetting(key, value) {
 }
 /** Master Setting → Machinery type: [{ type, brands: [{ name, models: [] }] }] ([] = not set up yet). */
 export const getMachineCatalog = () => getMasterSetting('machine_catalog').then((v) => (Array.isArray(v) ? v : []))
+/** Save the catalog; each rename ([{ level, type?, brand?, from, to }]) is carried over to the machines that use the name. */
+export async function saveMachineCatalog(value, renames) {
+  const { error } = await supabase.rpc('machinery_save_machine_catalog', { p_value: value, p_renames: renames })
+  if (error) throw missing(error) ? new Error('Run supabase/migrations/20270311120000_machine_catalog_link.sql in the Supabase SQL Editor first.') : friendly(error)
+  delete masterCache.machine_catalog
+}
+/** Add every type / brand / model the machines already carry to the catalog (nothing is removed). */
+export async function fillMachineCatalog() {
+  const { error } = await supabase.rpc('machinery_catalog_fill')
+  if (error) throw missing(error) ? new Error('Run supabase/migrations/20270311120000_machine_catalog_link.sql in the Supabase SQL Editor first.') : friendly(error)
+  delete masterCache.machine_catalog
+}
 /** The choices of a drop-down from the catalog: the brands of a type, the models of a brand (of that type, or of any type). */
 export function catalogChoices(catalog, type, brand) {
   const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase()
