@@ -76,6 +76,8 @@ const MS = {
   'Request a service': 'Mohon servis',
   'Preventive · when the machine is due': 'Pencegahan · apabila mesin sampai masa servis',
   'Your requests': 'Permohonan anda',
+  'Open requests': 'Permohonan terbuka',
+  'By {name}': 'Oleh {name}',
   'Nothing sent yet.': 'Belum ada yang dihantar.',
   Case: 'Kes',
   Machine: 'Mesin',

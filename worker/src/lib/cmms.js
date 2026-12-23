@@ -251,6 +251,14 @@ export async function listMyCases(companyId, userId, limit = 20) {
   return data || []
 }
 
+/** The requests still open at a location (whoever sent them); every location when none.
+ *  [] when the database does not have the function yet (migration 20270301120000). */
+export async function listOpenCasesHere(companyId, locationId) {
+  const { data, error } = await supabase.rpc('machinery_open_cases_here', { p_company: companyId, p_location: locationId || null })
+  if (error) return []
+  return data || []
+}
+
 /** One case the worker can see (their own request), or null. */
 export async function getMyCase(id) {
   const { data, error } = await supabase.from('machinery_cases').select('*').eq('id', id).maybeSingle()

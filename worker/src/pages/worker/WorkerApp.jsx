@@ -6,7 +6,7 @@ import { CompanyProvider, useCompany } from '../../lib/CompanyContext.jsx'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import { usePerms } from '../../lib/perms.js'
 import { caseNo, caseSummary, isRequest } from '../../lib/cases.js'
-import { listLatestUpdates, listMachines, pickableMachine, listMyCases, listMyPendingRequests } from '../../lib/cmms.js'
+import { listLatestUpdates, listMachines, pickableMachine, listMyCases, listMyPendingRequests, listOpenCasesHere } from '../../lib/cmms.js'
 import { inSystem, listLocations } from '../../lib/companies.js'
 import { SITE_LOCATION_EVENT, SITE_LOCATION_KEY, myStatus } from '../machinery/RepairMobile.jsx'
 import { WorkerPrefs, usePrefs, useT } from './prefs.jsx'
@@ -455,14 +455,17 @@ function useMyCases() {
   const w = useWorker()
   const [machines, setMachines] = useState([])
   const [mine, setMine] = useState(null)
+  const [here, setHere] = useState([]) // requests still open at the chosen location, whoever sent them
   const { current, user } = w
+  const loc = w.loc || ''
 
   const load = useCallback(async () => {
     if (!current || !user) return
-    const [m, c] = await Promise.all([listMachines(current.id).catch(() => []), listMyCases(current.id, user.id, 1000).catch(() => [])])
+    const [m, c, h] = await Promise.all([listMachines(current.id).catch(() => []), listMyCases(current.id, user.id, 1000).catch(() => []), listOpenCasesHere(current.id, loc).catch(() => [])])
     setMachines(m)
     setMine(c)
-  }, [current, user])
+    setHere(h)
+  }, [current, user, loc])
   useEffect(() => {
     load()
   }, [load])
@@ -475,8 +478,12 @@ function useMyCases() {
     const rows = list.filter((c) => !(c.request_id && ids.has(c.request_id)))
     // Newest closed first
     const closed = rows.filter((c) => c.status === 'solved').sort((a, b) => String(b.solved_at || b.opened_at).localeCompare(String(a.solved_at || a.opened_at)))
-    return { open: rows.filter((c) => c.status !== 'solved'), closed, doneFor }
-  }, [mine])
+    // Open: the person's own, then the other requests still open at this location (sent by somebody else)
+    const own = rows.filter((c) => c.status !== 'solved')
+    const others = here.filter((c) => !ids.has(c.id) && c.created_by !== user?.id).map((c) => ({ ...c, other: true }))
+    const open = [...own, ...others].sort((a, b) => String(b.opened_at).localeCompare(String(a.opened_at)))
+    return { open, closed, doneFor }
+  }, [mine, here, user])
   return { w, loaded: mine != null, open, closed, doneFor, machineById }
 }
 
@@ -504,7 +511,7 @@ export function WorkerService() {
           <Choice tone="amber" Icon={IconWrench} title={t('In house service & repair')} sub={t('Done by our own people')} onClick={() => navigate('/app/repair/inhouse')} />
 
           <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
-            <p className="mb-1 text-sm font-semibold text-slate-600">{t('Your requests')}</p>
+            <p className="mb-1 text-sm font-semibold text-slate-600">{t('Open requests')}</p>
             {!loaded ? (
               <div className="flex justify-center py-4 text-brand">
                 <Spinner className="h-6 w-6" />
@@ -588,7 +595,7 @@ function CaseRow({ c, done, machineById, closedOn }) {
     <li>
       <button
         type="button"
-        disabled={!isRequest(c)}
+        disabled={!isRequest(c) || c.other}
         onClick={() => navigate(`/app/request/${c.id}`)}
         className="flex w-full items-center justify-between gap-3 py-2.5 text-left enabled:active:bg-slate-50"
       >
@@ -599,6 +606,7 @@ function CaseRow({ c, done, machineById, closedOn }) {
           <span className="block truncate text-sm text-slate-500">
             {caseSummary(c, machineById.get(c.machine_id)) || t('Request')} · {shortDay(c.opened_at)}
           </span>
+          {c.other && c.sender_name && <span className="block truncate text-xs text-slate-500">{t('By {name}', { name: c.sender_name })}</span>}
           {done && (
             <span className="block truncate text-sm font-medium text-green-700">
               {t('Done')}: {caseSummary(done, machineById.get(done.machine_id)) || t('Recorded')} · {shortDay(done.opened_at)}
