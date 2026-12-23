@@ -128,8 +128,8 @@ export default function MachineryRenewal() {
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                   <th className="px-4 py-2.5">#</th>
-                  <th className="px-3 py-2.5">Reg no.</th>
                   {all && <th className="px-3 py-2.5">Company</th>}
+                  <th className="px-3 py-2.5">Reg no.</th>
                   {RENEWAL_KINDS.map((k) => (
                     <th key={k.key} colSpan={2} className="border-l border-slate-200 px-3 py-2.5 text-center">
                       {k.label}
@@ -158,13 +158,18 @@ export default function MachineryRenewal() {
                     // yellow: something is expired or must be renewed within DUE_DAYS
                     <tr key={m.id} className={isDue(m) ? 'bg-amber-100/70 hover:bg-amber-100' : 'hover:bg-slate-50/60'}>
                       <td className="px-4 py-2 text-slate-500">{i + 1}</td>
+                      {all && <td className="px-3 py-2 text-slate-600">{companyName.get(m.company_id) || ''}</td>}
                       <td className="px-3 py-2">
-                        <Link to={`/cmms/machines/${m.id}`} className="font-semibold text-slate-800 hover:text-brand">
-                          {m.reg_no || m.name}
-                        </Link>
+                        {/* The machine's profile opens from This company only; All companies is a list to look at */}
+                        {all ? (
+                          <span className="font-semibold text-slate-800">{m.reg_no || m.name}</span>
+                        ) : (
+                          <Link to={`/cmms/machines/${m.id}`} className="font-semibold text-slate-800 hover:text-brand">
+                            {m.reg_no || m.name}
+                          </Link>
+                        )}
                         {m.reg_no && m.reg_no !== m.name && <span className="block text-xs text-slate-500">{m.name}</span>}
                       </td>
-                      {all && <td className="px-3 py-2 text-slate-600">{companyName.get(m.company_id) || ''}</td>}
                       {RENEWAL_KINDS.map((k) => (
                         <CoverCells key={k.key} c={cover(m, k.key)} onEdit={canEdit && m.company_id === current.id ? () => setDialog({ machine: m, kind: k.key }) : null} />
                       ))}
