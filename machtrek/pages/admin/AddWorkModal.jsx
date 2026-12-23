@@ -7,6 +7,8 @@ import { fromLocalInput, toLocalInput, formatMoney, formatLatLng, parseLatLng } 
 import { minutesBetween, hoursQty } from '../../lib/duration.js'
 import { isHourUnit, isDistanceUnit } from '../../lib/dashboard.js'
 import { evalExpr, isExpression } from '../../lib/expr.js'
+import { compressImage } from '../../lib/image.js'
+import { readExif } from '../../lib/photoMeta.js'
 import { uuid } from '../../lib/uuid.js'
 import PhotoCapture from '../../components/PhotoCapture.jsx'
 import { Button } from '../../components/ui.jsx'
@@ -54,35 +56,59 @@ export function parseTime(text) {
 }
 function DateTimePick({ value, onChange, label: name }) {
   const [d, t] = partsOf(value)
-  const [text, setText] = useState(t)
-  const [bad, setBad] = useState(false)
+  // hour and minute in their own boxes, the ":" between them is fixed
+  const [hh, setHh] = useState(t.slice(0, 2))
+  const [mm, setMm] = useState(t.slice(3, 5))
+  const minRef = useRef(null)
   useEffect(() => {
-    setText(t) // a time filled in from outside (a photo)
-    setBad(false)
+    setHh(t.slice(0, 2)) // a time filled in from outside (a photo)
+    setMm(t.slice(3, 5))
   }, [t])
-  const box = 'h-10 rounded-lg border bg-white px-2 text-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20'
-  const commit = () => {
-    const v = parseTime(text)
-    if (text.trim() && !v) return setBad(true)
-    setBad(false)
-    setText(v)
+  const bad = (hh !== '' && Number(hh) > 23) || (mm !== '' && Number(mm) > 59)
+  // both boxes empty: no time; an hour alone counts as hh:00
+  const commit = (h = hh, m = mm) => {
+    if ((h !== '' && Number(h) > 23) || (m !== '' && Number(m) > 59)) return
+    const v = h === '' && m === '' ? '' : `${String(h || 0).padStart(2, '0')}:${String(m || 0).padStart(2, '0')}`
     if (v !== t) onChange(join(d, v))
+    else {
+      setHh(v.slice(0, 2))
+      setMm(v.slice(3, 5))
+    }
   }
+  const box = 'h-10 rounded-lg border border-slate-300 bg-white px-2 text-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20'
+  const part = 'h-full w-8 bg-transparent text-center tabular-nums focus:outline-none'
+  const digits = (x) => x.replace(/\D/g, '').slice(0, 2)
   return (
     <div className="flex gap-1">
-      <input type="date" value={d} onChange={(e) => onChange(join(e.target.value, t))} className={`${box} min-w-0 flex-1 border-slate-300`} aria-label={`${name} date`} />
-      <input
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), commit())}
-        placeholder="hh:mm"
-        inputMode="numeric"
-        maxLength={8}
-        title="Type the time, e.g. 0807, 8:07 or 2:30pm"
-        className={`${box} w-[84px] text-center tabular-nums ${bad ? 'border-red-400 bg-red-50' : 'border-slate-300'}`}
-        aria-label={`${name} time`}
-      />
+      <input type="date" value={d} onChange={(e) => onChange(join(e.target.value, t))} className={`${box} min-w-0 flex-1`} aria-label={`${name} date`} />
+      <div className={`flex h-10 items-center rounded-lg border bg-white px-1 text-sm focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/20 ${bad ? 'border-red-400 bg-red-50' : 'border-slate-300'}`} title="Hour (0 to 23) and minute" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && commit()}>
+        <input
+          value={hh}
+          onChange={(e) => {
+            const v = digits(e.target.value)
+            setHh(v)
+            // two digits, or a first digit that can only be a whole hour (3 to 9): on to the minutes
+            if (v.length === 2 || Number(v) > 2) minRef.current?.focus()
+          }}
+          onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), commit())}
+          placeholder="hh"
+          inputMode="numeric"
+          className={part}
+          aria-label={`${name} hour`}
+        />
+        <span className="font-bold text-slate-400">:</span>
+        <input
+          ref={minRef}
+          value={mm}
+          onChange={(e) => setMm(digits(e.target.value))}
+          onFocus={(e) => e.target.select()}
+          onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), commit())}
+          placeholder="mm"
+          inputMode="numeric"
+          className={part}
+          aria-label={`${name} minute`}
+        />
+      </div>
     </div>
   )
 }
@@ -210,6 +236,36 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
         return next
       })
     )
+  }
+  // Several photos dropped at once: read each one's time and place, then put them into the
+  // row's empty boxes in the order they were taken (Start meter, Start work, End work, End meter, Extra).
+  const [dropOver, setDropOver] = useState(false)
+  const [dropBusy, setDropBusy] = useState(false)
+  async function dropPhotos(key, files) {
+    const row = rows.find((r) => r.key === key)
+    const empty = PHOTO_SLOTS.map(([k]) => k).filter((k) => !row?.photos?.[k])
+    const list = [...(files || [])].filter((f) => f.type.startsWith('image/')).slice(0, empty.length)
+    if (!list.length) return
+    setDropBusy(true)
+    try {
+      const read = await Promise.all(
+        list.map(async (file) => {
+          const [blob, exif] = await Promise.all([compressImage(file), readExif(file).catch(() => ({}))])
+          return {
+            blob,
+            capturedAt: (exif.time || new Date(file.lastModified || Date.now())).toISOString(),
+            timeSource: exif.time ? GpsSource.EXIF : GpsSource.DEVICE,
+            gps: exif.hasGps ? { lat: exif.lat, lng: exif.lng, source: GpsSource.EXIF, accuracy: null } : { lat: null, lng: null, source: GpsSource.NONE, accuracy: null }
+          }
+        })
+      )
+      read.sort((a, b) => a.capturedAt.localeCompare(b.capturedAt))
+      read.forEach((photo, i) => onPhoto(key, empty[i], photo))
+    } catch {
+      setError('Could not read one of the photos.')
+    } finally {
+      setDropBusy(false)
+    }
   }
   const photoCount = (r) => Object.values(r.photos || {}).filter(Boolean).length
 
@@ -459,8 +515,18 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
           <div className="w-full max-w-3xl rounded-2xl bg-white p-5 shadow-2xl">
             <div className="mb-3 flex items-center justify-between">
               <p className="text-base font-bold text-slate-800">Photos · row {rows.findIndex((r) => r.key === photoRow) + 1}</p>
-              <span className="text-sm text-slate-500">{photoCount(rows.find((r) => r.key === photoRow))} of 5</span>
             </div>
+            {/* all the photos at once: they go into the empty boxes below, oldest first */}
+            <label
+              onDragOver={(e) => (e.preventDefault(), setDropOver(true))}
+              onDragLeave={() => setDropOver(false)}
+              onDrop={(e) => (e.preventDefault(), setDropOver(false), dropPhotos(photoRow, e.dataTransfer.files))}
+              className={`mb-3 flex h-20 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed text-sm ${dropOver ? 'border-brand bg-brand/5 text-brand' : 'border-slate-300 text-slate-500 hover:border-brand hover:text-brand'}`}
+            >
+              <span className="font-semibold">{dropBusy ? 'Reading the photos…' : 'Drag & drop the photos here, or click to choose'}</span>
+              <span className="text-xs text-slate-400">Up to 5. They fill the boxes below by the time each was taken, oldest first.</span>
+              <input type="file" accept="image/*" multiple hidden onChange={(e) => (dropPhotos(photoRow, e.target.files), (e.target.value = ''))} />
+            </label>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
               {PHOTO_SLOTS.map(([k, name]) => (
                 <PhotoCapture key={k} compact label={name} value={rows.find((r) => r.key === photoRow).photos[k] || null} onChange={(p) => onPhoto(photoRow, k, p)} previewHeight="h-24" />
