@@ -340,7 +340,8 @@ export async function addManualTask(input) {
 
     pieceRateId: realRateId(input.pieceRate?.id),
     pieceRateName: input.pieceRate?.name ?? null,
-    unit: input.pieceRate?.unit ?? null,
+    // the office may change the unit on the entry (meter / unit / hour); else the rate's own
+    unit: input.unit || input.pieceRate?.unit || null,
     unitPrice,
     quantity: qty,
     quantityExpr: input.quantityExpr ?? null,
@@ -500,6 +501,11 @@ export async function getMonthTasks({ operatorId, operatorIds, monthKey }) {
     rows = rows.filter((t) => set.has(t.operatorId))
   }
   return rows
+}
+
+/** A machine's records of a month, whoever the operator was (Work Done Manage → Machinery tab). */
+export function getMachineMonthTasks({ machineId, monthKey }) {
+  return db.tasks.where('[machineId+monthKey]').equals([machineId, monthKey]).toArray()
 }
 
 /**

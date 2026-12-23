@@ -1,7 +1,8 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { getMonthTasks, listOperators, listCompanies, isMonthLocked, listTracks } from '../../db/repo.js'
+import { getMonthTasks, getMachineMonthTasks, listOperators, listMachines, listCompanies, isMonthLocked, listTracks } from '../../db/repo.js'
+import AddWorkModal from './AddWorkModal.jsx'
 import { getMeta } from '../../db/database.js'
 import { monthKeyOf, monthLabel } from '../../lib/format.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
@@ -50,6 +51,11 @@ export default function AdminRecords() {
   )
   const [companyId, setCompanyId] = useState('') // '' = all companies (system admin only)
   const [activeOpId, setActiveOpId] = useState(initialOpId) // the operator tab in view
+  // HQ: records by Operator (as before) or by Machinery (choose the machine first)
+  const [by, setBy] = useState('operator')
+  const [activeMachineId, setActiveMachineId] = useState('')
+  const [adding, setAdding] = useState(false) // the Add work floating window
+  const machines = useLiveQuery(() => listMachines({ includeInactive: false }), [], [])
 
   const companies = useLiveQuery(() => listCompanies({ includeInactive: true }), [], [])
   // Default undefined so "still loading" is distinguishable from "none" — we must
@@ -97,9 +103,24 @@ export default function AdminRecords() {
     if (activeOpId) writeLastOperator(activeOpId)
   }, [activeOpId])
 
+  const byMachine = !isSite && by === 'machine'
+  const shownMachines = (machines || []).filter((m) => (effectiveCompanyId ? m.companyId === effectiveCompanyId : true))
+  useEffect(() => {
+    if (!byMachine) return
+    if (!shownMachines.some((m) => m.id === activeMachineId)) setActiveMachineId(shownMachines[0]?.id || '')
+  }, [byMachine, shownMachines, activeMachineId])
+  const activeId = byMachine ? activeMachineId : activeOpId
+
   const liveTasks = useLiveQuery(
-    () => (activeOpId ? getMonthTasks({ operatorId: activeOpId, monthKey }) : Promise.resolve([])),
-    [activeOpId, monthKey],
+    () =>
+      byMachine
+        ? activeMachineId
+          ? getMachineMonthTasks({ machineId: activeMachineId, monthKey })
+          : Promise.resolve([])
+        : activeOpId
+        ? getMonthTasks({ operatorId: activeOpId, monthKey })
+        : Promise.resolve([]),
+    [byMachine, activeMachineId, activeOpId, monthKey],
     undefined
   )
 
@@ -147,6 +168,42 @@ export default function AdminRecords() {
           </div>
         )}
 
+        {/* Operator / Machinery: add and look at the records by person, or by machine */}
+        {!isSite && (
+          <div className="mt-3 flex gap-1 px-3" role="tablist">
+            {[
+              ['operator', 'Operator'],
+              ['machine', 'Machinery']
+            ].map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                role="tab"
+                aria-selected={by === k}
+                onClick={() => setBy(k)}
+                className={`h-10 rounded-lg px-4 text-sm font-bold ${by === k ? 'bg-brand text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {byMachine ? (
+          <div className="mt-2 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-slate-200 px-2">
+            {shownMachines.map((m) => (
+              <button
+                key={m.id}
+                onClick={() => setActiveMachineId(m.id)}
+                className={`-mb-px whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium transition-colors ${m.id === activeMachineId ? 'border-brand text-brand' : 'border-transparent text-slate-500'}`}
+              >
+                {m.name}
+              </button>
+            ))}
+            {shownMachines.length === 0 && <span className="px-3 py-2.5 text-sm text-slate-500">No machines</span>}
+          </div>
+        ) : (
+        <>
         {/* Operator tabs */}
         <div className={`flex gap-1 overflow-x-auto overflow-y-hidden border-b border-slate-200 px-2 ${isSite ? 'pt-1' : 'mt-2'}`}>
           {shownOperators.map((o) => {
@@ -168,21 +225,28 @@ export default function AdminRecords() {
             <span className="px-3 py-2.5 text-sm text-slate-500">No operators</span>
           )}
         </div>
+        </>
+        )}
       </Card>
 
-      {activeOpId ? (
+      {activeId ? (
         <>
           <div className="flex items-center justify-end gap-2">
             {/* Always available — the map still shows the company boundary and
                 lets a manager check the area even with nothing recorded yet. */}
-            <Button size="sm" variant="secondary" onClick={() => setMapOpen(true)}>
-              <IconPin width={16} height={16} /> Map
-            </Button>
-            <Button size="sm" variant="secondary" onClick={() => navigate(`/machtrek/worklog/${activeOpId}?month=${monthKey}`)}>
-              <IconReport width={16} height={16} /> Daily log
-            </Button>
+            {!byMachine && (
+              <Button size="sm" variant="secondary" onClick={() => setMapOpen(true)}>
+                <IconPin width={16} height={16} /> Map
+              </Button>
+            )}
+            {!byMachine && (
+              <Button size="sm" variant="secondary" onClick={() => navigate(`/machtrek/worklog/${activeOpId}?month=${monthKey}`)}>
+                <IconReport width={16} height={16} /> Daily log
+              </Button>
+            )}
             {!locked && (
-              <Button size="sm" onClick={() => navigate(`/machtrek/add?operator=${activeOpId}&month=${monthKey}`)}>
+              // the office adds in a floating window; a site admin (phone) on the full page, as before
+              <Button size="sm" onClick={() => (isSite ? navigate(`/machtrek/add?operator=${activeOpId}&month=${monthKey}`) : setAdding(true))}>
                 <IconPlus width={18} height={18} /> Add work
               </Button>
             )}
@@ -197,13 +261,22 @@ export default function AdminRecords() {
             monthKey={monthKey}
             onMonthChange={setMonthKey}
             currency={currency}
-            showOperator={false}
+            showOperator={byMachine}
             onRecordClick={editTask}
             onOpenClick={editTask}
           />
         </>
       ) : (
-        <EmptyState title="No operator selected" />
+        <EmptyState title={byMachine ? 'No machine selected' : 'No operator selected'} />
+      )}
+
+      {adding && (
+        <AddWorkModal
+          operatorId={byMachine ? '' : activeOpId}
+          machineId={byMachine ? activeMachineId : ''}
+          companyId={effectiveCompanyId}
+          onClose={() => setAdding(false)}
+        />
       )}
 
       {/* Whole-month GPS paths for the selected operator — view + export only. */}
