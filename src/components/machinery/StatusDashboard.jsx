@@ -5,7 +5,7 @@ import { Spinner } from '../ui.jsx'
 import { IconConsolidate, IconPencil, IconRefresh, IconSend, IconX } from '../icons.jsx'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { caseNo, jobMessage } from '../../lib/cases.js'
-import { benchmarkOf, daysText, hoursText, jobHours, jobStart, listBenchmarks, WORK_TAGS, setCaseStopped, setCaseTag, addCaseNote, addCaseUpdate, caseStatusName, getMasterSetting, assignCase, listCaseActions, listFleet, listSuppliers, markCaseSent, listJobs, listLocationsOf } from '../../lib/cmms.js'
+import { benchmarkOf, daysText, hoursText, jobHours, jobStart, listBenchmarks, WORK_TAGS, setCaseStopped, setCaseTag, addCaseNote, addCaseUpdate, caseStatusName, getMasterSetting, assignCase, closeCase, useCmmsAccess, listCaseActions, listFleet, listSuppliers, markCaseSent, listJobs, listLocationsOf } from '../../lib/cmms.js'
 
 // CMMS 2 main page → status dashboard, above the module boxes.
 //   Machinery status   running / all active machines (not inactive, not insurance only, no HQ
@@ -386,6 +386,8 @@ export function Progress({ job, machine, company, onClose, onChanged, link = tru
   const [error, setError] = useState('')
   const [stopped, setStopped] = useState(Boolean(job.machine_stopped))
   const [tag, setTag] = useState(job.work_tag || '')
+  const access = useCmmsAccess(companyId) // Close case / Reopen: Maintenance Work Manage solve access
+  const [closeNote, setCloseNote] = useState('')
   const loadLog = () =>
     listCaseActions(job.id)
       .then(setLog)
@@ -644,6 +646,35 @@ export function Progress({ job, machine, company, onClose, onChanged, link = tru
                 <p className="text-sm text-slate-500">This case is completed.</p>
               )}
               {error && <p className="mt-2 rounded-lg bg-red-50 p-2 text-sm text-red-700">{error}</p>}
+            </div>
+
+            {/* Close the case here (as on the case window it replaced), or reopen a closed one */}
+            <p className="text-xs font-bold uppercase tracking-wide text-slate-400">Close case</p>
+            <div className="-mt-2 rounded-xl border border-slate-200 bg-white p-4">
+              {!access.can_solve ? (
+                <p className="text-sm text-slate-500">{access.loaded === false ? 'Loading…' : 'You do not have solve access for this case.'}</p>
+              ) : pending ? (
+                <>
+                  <textarea rows={2} value={closeNote} onChange={(e) => setCloseNote(e.target.value)} placeholder="Closing remark (what was done), optional" className={`${field} h-auto py-2`} />
+                  <div className="mt-2 flex justify-end">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => window.confirm(`Close case ${caseNo(job)}?`) && (await run(() => closeCase(job.id, true, closeNote.trim()))) && onClose()}
+                      className={`${btn} bg-emerald-600 text-white hover:bg-emerald-700`}
+                    >
+                      {busy ? 'Saving…' : 'Close case'}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm text-slate-500">This case is closed.</p>
+                  <button type="button" disabled={busy} onClick={async () => window.confirm(`Reopen case ${caseNo(job)}?`) && (await run(() => closeCase(job.id, false))) && onClose()} className={`${btn} border border-slate-300 bg-white text-slate-700 hover:bg-slate-100`}>
+                    Reopen case
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>
