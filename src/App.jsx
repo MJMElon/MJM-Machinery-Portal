@@ -13,13 +13,12 @@ import DieselLayout from './pages/diesel/DieselLayout.jsx'
 // Pages load when first opened (smaller first download; each module window
 // only fetches what it shows).
 const WorkManage = lazyPage(() => import('./pages/machinery/WorkManage.jsx'))
-const WorkConsolidated = lazyPage(() => import('./pages/machinery/WorkConsolidated.jsx'))
 const CaseDetail = lazyPage(() => import('./pages/machinery/CaseDetail.jsx'))
 const MachineryProfile = lazyPage(() => import('./pages/machinery/MachineryProfile.jsx'))
 const MachinePage = lazyPage(() => import('./pages/machinery/MachinePage.jsx'))
 const MachineImport = lazyPage(() => import('./pages/machinery/MachineImport.jsx'))
 const MachineryRenewal = lazyPage(() => import('./pages/machinery/MachineryRenewal.jsx'))
-const SupplierList = lazyPage(() => import('./pages/machinery/SupplierList.jsx'))
+const SupplierPage = lazyPage(() => import('./pages/machinery/SupplierPage.jsx'))
 const MachineryRecord = lazyPage(() => import('./pages/machinery/MachineryRecord.jsx'))
 const MasterSetting = lazyPage(() => import('./pages/machinery/MasterSetting.jsx'))
 const CmmsUsers = lazyPage(() => import('./pages/machinery/CmmsUsers.jsx'))
@@ -74,11 +73,12 @@ export default function App() {
           <Route path="/settings/users" element={<CmmsUsers />} />
           <Route path="/settings/users/:userId" element={<UserAccessEdit />} />
           <Route path="/admin/companies" element={<Navigate to="/settings" replace />} />
+          <Route path="/suppliers" element={<SupplierPage />} />
           <Route path="/cmms" element={<CmmsLayout />}>
             {/* /cmms itself: CmmsLayout opens the first page the person may view */}
             <Route index element={null} />
             <Route path="work" element={<WorkManage />} />
-            <Route path="work/all" element={<WorkConsolidated />} />
+            <Route path="work/all" element={<Navigate to="/cmms/work" replace />} />
             <Route path="work/mobile" element={<ToMantap to="/app/service" />} />
             <Route path="work/case/:id" element={<CaseDetail />} />
             <Route path="dashboard" element={<Navigate to="/cmms" replace />} />
@@ -88,7 +88,7 @@ export default function App() {
             <Route path="machines/:id" element={<MachinePage key="view" mode="view" />} />
             <Route path="machines/:id/edit" element={<MachinePage key="edit" mode="edit" />} />
             <Route path="renewal" element={<MachineryRenewal />} />
-            <Route path="suppliers" element={<SupplierList />} />
+            <Route path="suppliers" element={<Navigate to="/suppliers" replace />} />
             <Route path="records" element={<MachineryRecord />} />
             <Route path="settings" element={<MasterSetting />} />
             <Route path="users" element={<Navigate to="/settings/users" replace />} />

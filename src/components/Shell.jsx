@@ -65,6 +65,7 @@ export function Shell() {
 // Centre title of the top bar for each page ('' = main page).
 function pageTitle(path) {
   if (path === '/') return ''
+  if (path.startsWith('/suppliers')) return 'Supplier / Workshop Profile List'
   if (path.startsWith('/cmms/work')) return 'Maintenance Work Manage'
   if (path.startsWith('/cmms')) return 'Machinery Manage'
   if (path.startsWith('/diesel/claims/review')) return 'All Claims Manage'
@@ -104,7 +105,7 @@ function intranetUrl(company) {
 }
 
 // Module main pages, and the pages of Machinery Manage's side tab: their back goes to the CMMS 2 main page.
-const MODULE_ROOTS = ['/cmms', '/cmms/work', '/cmms/machines', '/cmms/renewal', '/cmms/suppliers', '/cmms/records', '/cmms/settings', '/diesel', '/settings', '/worker-cmms']
+const MODULE_ROOTS = ['/cmms', '/cmms/work', '/cmms/machines', '/cmms/renewal', '/suppliers', '/cmms/records', '/cmms/settings', '/diesel', '/settings', '/worker-cmms']
 
 function TopBar({ title, gutter }) {
   const { user, logout, isSuperAdmin } = useAuth()
@@ -120,7 +121,7 @@ function TopBar({ title, gutter }) {
   const fuelModule = /^\/diesel\/(claims|records|usage|cards|users|report)(\/review)?$/.test(path)
   const toIntranet = home || fuelHome
   // pages opened from the CMMS 2 main page go back to it
-  const homeModule = path === '/settings/users' || path === '/cmms/records'
+  const homeModule = path === '/settings/users'
   const workerModule = path === '/settings/worker'
   return (
     <header className="pt-safe sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur print:hidden">

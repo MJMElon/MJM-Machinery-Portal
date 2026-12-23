@@ -1,47 +1,25 @@
-import { Link, useNavigate } from 'react-router-dom'
-import PageHeader from '../../components/PageHeader.jsx'
-import { Badge, Button, Card, EmptyState, Spinner } from '../../components/ui.jsx'
-import { IconBuilding, IconChevron, IconRefresh } from '../../components/icons.jsx'
+import { Badge, Card, EmptyState, Spinner } from '../../components/ui.jsx'
+import { IconBuilding, IconChevron } from '../../components/icons.jsx'
 import { CaseCompactRow } from '../../components/CaseTable.jsx'
 import { UNASSIGNED, useCases } from '../../lib/useCases.js'
 import { useCompany } from '../../lib/CompanyContext.jsx'
+import { useCmmsScope } from './CmmsLayout.jsx'
 
 // All companies at a glance (like Mission Control): one section per company
-// with CMMS 2 access, each listing its pending cases.
+// with CMMS 2 access, each listing its pending cases. Shown in the Work Manage tab when
+// All companies is chosen on the side tab; a company's title opens that company's cases.
 export default function WorkConsolidated() {
-  const { enabled, pending, urls, loading, error, reload, forCompany } = useCases()
+  const { enabled, pending, urls, loading, error, forCompany } = useCases()
   const { select } = useCompany()
-  const navigate = useNavigate()
+  const { setScope } = useCmmsScope()
 
   const sections = enabled.map((c) => ({ key: c.id, name: c.name, rows: forCompany(pending, c.id) }))
   const unassigned = forCompany(pending, UNASSIGNED)
   if (unassigned.length) sections.push({ key: UNASSIGNED, name: 'Unassigned numbers', rows: unassigned })
-  const total = sections.reduce((n, s) => n + s.rows.length, 0)
 
   return (
     <div className="space-y-4">
-      <PageHeader
-        backTo="/cmms/work"
-        backLabel="Back to Work Manage"
-        title="Pending cases"
-        subtitle={
-          loading
-            ? 'Loading…'
-            : `${total} pending case${total === 1 ? '' : 's'} · ${enabled.length} compan${enabled.length === 1 ? 'y' : 'ies'}`
-        }
-        right={
-          <div className="flex items-center gap-2">
-            <Button variant="secondary" onClick={() => reload()} aria-label="Refresh">
-              <IconRefresh width={18} height={18} />
-            </Button>
-            {/* the way back from All companies to the chosen company's cases */}
-            <Button onClick={() => navigate('/cmms/work')} title="Back to the cases of the chosen company only">
-              <IconBuilding width={20} height={20} /> This company
-            </Button>
-          </div>
-        }
-      />
-
+      <h1 className="text-xl font-bold text-slate-800">Pending cases · all companies</h1>
       {error && <p className="rounded-xl bg-red-100 p-3 text-sm text-red-700">{error}</p>}
 
       {loading ? (
@@ -49,10 +27,7 @@ export default function WorkConsolidated() {
           <Spinner className="h-7 w-7" />
         </div>
       ) : sections.length === 0 ? (
-        <EmptyState
-          title="No companies with CMMS 2 yet"
-          subtitle="A super admin creates companies and turns on CMMS 2 under Companies (top right)."
-        />
+        <EmptyState title="No companies with CMMS 2 yet" />
       ) : (
         <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
           {sections.map((s) => (
@@ -61,7 +36,7 @@ export default function WorkConsolidated() {
                 disabled={s.key === UNASSIGNED}
                 onClick={() => {
                   select(s.key)
-                  navigate('/cmms/work')
+                  setScope('company')
                 }}
                 className="flex w-full items-center gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3 text-left hover:bg-slate-100 disabled:cursor-default disabled:hover:bg-slate-50"
               >

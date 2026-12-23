@@ -23,6 +23,7 @@ import {
   useCmmsAccess
 } from '../../lib/cmms.js'
 import { useCompany } from '../../lib/CompanyContext.jsx'
+import { useCmmsScope } from './CmmsLayout.jsx'
 import { day, money, today } from '../../lib/format.js'
 
 // Machinery Renewal: every machine with its insurance, road tax and Puspakom
@@ -36,7 +37,9 @@ import { day, money, today } from '../../lib/format.js'
 // machines with no record at all come last.
 const DUE_DAYS = 30
 export default function MachineryRenewal() {
-  const { current } = useCompany()
+  const { current, companies } = useCompany()
+  const { scope } = useCmmsScope()
+  const all = scope === 'all' // All companies (side tab): every company's machines, to look at; changes are made in the chosen company
   const access = useCmmsAccess(current?.id)
   const [machines, setMachines] = useState([])
   const [renewals, setRenewals] = useState([])
@@ -49,7 +52,10 @@ export default function MachineryRenewal() {
   const load = useCallback(async () => {
     if (!current) return
     try {
-      const [m, r, ins] = await Promise.all([listMachines(current.id), listRenewals(current.id), listInsurers().catch(() => [])])
+      const ids = all ? companies.filter((c) => c.cmms_enabled).map((c) => c.id) : [current.id]
+      if (!ids.includes(current.id)) ids.push(current.id)
+      const each = (fn) => Promise.all(ids.map((id) => fn(id).catch((e) => (id === current.id ? Promise.reject(e) : [])))).then((lists) => lists.flat())
+      const [m, r, ins] = await Promise.all([each(listMachines), each(listRenewals), listInsurers().catch(() => [])])
       setMachines(m)
       setRenewals(r)
       setInsurers(ins)
@@ -59,7 +65,7 @@ export default function MachineryRenewal() {
     } finally {
       setLoading(false)
     }
-  }, [current])
+  }, [current, all, companies])
 
   useEffect(() => {
     setLoading(true)
@@ -84,20 +90,22 @@ export default function MachineryRenewal() {
     const ranks = new Map(list.map((m) => [m.id, rank(m)]))
     return list.sort((a, b) => ranks.get(a.id)[0] - ranks.get(b.id)[0] || ranks.get(a.id)[1] - ranks.get(b.id)[1] || String(a.reg_no || a.name).localeCompare(String(b.reg_no || b.name)))
   }, [machines, q])
+  const isDue = (m) => RENEWAL_KINDS.some((k) => cover(m, k.key).days != null && cover(m, k.key).days <= DUE_DAYS)
+  const groups = [
+    ['Due for renewal', rows.filter(isDue)],
+    ['Machinery list', rows.filter((m) => !isDue(m))]
+  ].filter(([, list]) => list.length)
+  const companyName = useMemo(() => new Map(companies.map((c) => [c.id, c.short_name || c.name])), [companies])
+  const cols = 3 + RENEWAL_KINDS.length * 2 + (all ? 1 : 0)
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Machinery Renewal" />
+      <PageHeader title={all ? 'Machinery Renewal List · all companies' : 'Machinery Renewal List'} />
       {error && <p className="rounded-xl bg-red-100 p-3 text-sm text-red-700">{error}</p>}
 
       <Card className="overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-3">
-          <div>
-            <h3 className="font-semibold text-slate-800">Tracking</h3>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <TextInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search reg no. / code…" className="h-10 sm:w-64" />
-          </div>
+        <div className="flex justify-end border-b border-slate-200 px-5 py-3">
+          <TextInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search reg no. / code…" className="h-10 sm:w-64" />
         </div>
         {loading ? (
           <div className="flex justify-center py-12 text-brand">
@@ -112,6 +120,7 @@ export default function MachineryRenewal() {
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                   <th className="px-4 py-2.5">#</th>
                   <th className="px-3 py-2.5">Reg no.</th>
+                  {all && <th className="px-3 py-2.5">Company</th>}
                   {RENEWAL_KINDS.map((k) => (
                     <th key={k.key} colSpan={2} className="border-l border-slate-200 px-3 py-2.5 text-center">
                       {k.label}
@@ -122,37 +131,39 @@ export default function MachineryRenewal() {
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-left text-[11px] font-medium uppercase tracking-wide text-slate-400">
                   <th />
                   <th />
+                  {all && <th />}
                   {RENEWAL_KINDS.map((k) => (
                     <HeadCells key={k.key} />
                   ))}
                   <th />
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
-                {rows.map((m, i) => (
-                  // yellow: something is expired or must be renewed within DUE_DAYS
-                  <tr key={m.id} className={RENEWAL_KINDS.some((k) => cover(m, k.key).days != null && cover(m, k.key).days <= DUE_DAYS) ? 'bg-amber-100/70 hover:bg-amber-100' : 'hover:bg-slate-50/60'}>
-                    <td className="px-4 py-2 text-slate-500">{i + 1}</td>
-                    <td className="px-3 py-2">
-                      <Link to={`/cmms/machines/${m.id}`} className="font-semibold text-slate-800 hover:text-brand">
-                        {m.reg_no || m.name}
-                      </Link>
-                      {m.reg_no && m.reg_no !== m.name && <span className="block text-xs text-slate-500">{m.name}</span>}
-                    </td>
-                    {RENEWAL_KINDS.map((k) => {
-                      const c = cover(m, k.key)
-                      return (
-                        <CoverCells
-                          key={k.key}
-                          c={c}
-                          onEdit={canEdit ? () => setDialog({ machine: m, kind: k.key }) : null}
-                        />
-                      )
-                    })}
-                    <td className="px-3 py-2" />
+              {groups.map(([title, list]) => (
+                <tbody key={title} className="divide-y divide-slate-100">
+                  <tr className="border-y border-slate-200 bg-slate-100">
+                    <th colSpan={cols} className="px-4 py-2 text-left text-sm font-bold text-slate-800">
+                      {title}
+                    </th>
                   </tr>
-                ))}
-              </tbody>
+                  {list.map((m, i) => (
+                    // yellow: something is expired or must be renewed within DUE_DAYS
+                    <tr key={m.id} className={isDue(m) ? 'bg-amber-100/70 hover:bg-amber-100' : 'hover:bg-slate-50/60'}>
+                      <td className="px-4 py-2 text-slate-500">{i + 1}</td>
+                      <td className="px-3 py-2">
+                        <Link to={`/cmms/machines/${m.id}`} className="font-semibold text-slate-800 hover:text-brand">
+                          {m.reg_no || m.name}
+                        </Link>
+                        {m.reg_no && m.reg_no !== m.name && <span className="block text-xs text-slate-500">{m.name}</span>}
+                      </td>
+                      {all && <td className="px-3 py-2 text-slate-600">{companyName.get(m.company_id) || ''}</td>}
+                      {RENEWAL_KINDS.map((k) => (
+                        <CoverCells key={k.key} c={cover(m, k.key)} onEdit={canEdit && m.company_id === current.id ? () => setDialog({ machine: m, kind: k.key }) : null} />
+                      ))}
+                      <td className="px-3 py-2" />
+                    </tr>
+                  ))}
+                </tbody>
+              ))}
             </table>
           </div>
         )}

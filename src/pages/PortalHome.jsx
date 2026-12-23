@@ -22,15 +22,15 @@ export default function PortalHome() {
   // User Access itself: super admins, and module admins (for their module).
   const show = portalModules(current, perms, isSuperAdmin)
   const userAccess = Boolean(show.userAccess)
-  const operation = show.cmms || show.fuel || show.worker || show.machtrek
-  // Supplier / Workshop Profile and Master Setting (benchmarks, insurance companies): in HQ Admin
   const suppliers = Boolean(current?.cmms_enabled && perms.can('suppliers', 'view'))
+  const operation = show.cmms || show.fuel || show.worker || show.machtrek || suppliers
+  // Master Setting (benchmarks, insurance companies): in HQ Admin
   const [benchAdmin, setBenchAdmin] = useState(false)
   useEffect(() => {
     canEditBenchmarks().then(setBenchAdmin)
   }, [])
   const master = Boolean(current?.cmms_enabled && (benchAdmin || perms.adminOf('machinery')))
-  const hq = userAccess || suppliers || master || show.pieceRate
+  const hq = userAccess || master || show.pieceRate
   if (EMBEDDED) return <p className="p-6 text-center text-sm text-slate-500">This is the CMMS 2 main page. Close this window to go back to it.</p>
 
   if (!loaded || (current && !perms.loaded))
@@ -78,10 +78,11 @@ export default function PortalHome() {
         {operation && (
           <Group key="operation" title="Operation">
             <TileGrid orderKey="home-operation">
-              {show.cmms && <ModuleTile key="cmms" to="/cmms" label="Machinery Manage" Icon={MachineryIcon} />}
-              {show.fuel && <ModuleTile key="diesel" to="/diesel" label="Fuel Manage" Icon={DieselIcon} />}
+              {show.cmms && <ModuleTile key="cmms" to="/cmms" label={'Machinery\nManage'} Icon={MachineryIcon} />}
+              {show.fuel && <ModuleTile key="diesel" to="/diesel" label={'Fuel\nManage'} Icon={DieselIcon} />}
+              {suppliers && <ModuleTile key="suppliers" to="/suppliers" label={'Supplier /\nWorkshop List'} Icon={SupplierIcon} />}
               {/* Inside: the phone screens, and the System setting */}
-              {show.worker && <ModuleTile key="worker" to="/worker-cmms" label="CMMS Worker Portal" Icon={WorkerIcon} />}
+              {show.worker && <ModuleTile key="worker" to="/worker-cmms" label={'CMMS 2\nWorker Portal'} Icon={WorkerIcon} />}
               {/* The office side of MachTrek: records, payroll, claim forms, dashboard */}
               {show.machtrek && <ModuleTile key="machtrek" to="/machtrek" label="MachTrek" Icon={MachTrekIcon} />}
             </TileGrid>
@@ -90,7 +91,6 @@ export default function PortalHome() {
         {hq && (
           <Group key="hq" title="HQ Admin">
             <TileGrid orderKey="home-hq">
-              {suppliers && <ModuleTile key="suppliers" to="/cmms/suppliers" label={'Supplier / Workshop\nProfile'} Icon={SupplierIcon} />}
               {master && <ModuleTile key="master" to="/cmms/settings" label={'Master\nSetting'} Icon={SettingsIcon} />}
               {show.pieceRate && <ModuleTile key="piece-rates" to="/piece-rates" label="Piece Rate" Icon={PieceRateIcon} />}
               {userAccess && <ModuleTile key="users" to="/settings/users" label="User Access" Icon={UserAccessIcon} />}
