@@ -203,7 +203,7 @@ export function KpiRow({ urgent, downMonth, downYear, avgDays }) {
         <span className={title}>Avg. case handling time</span>
         <span className="self-end text-4xl font-extrabold leading-none tabular-nums text-amber-600">
           {avgDays == null ? '—' : avgDays.toLocaleString('en-MY', { maximumFractionDigits: 1 })}
-          <span className={small}>days</span>
+          <span className={small}>days / case</span>
         </span>
       </div>
     </div>
