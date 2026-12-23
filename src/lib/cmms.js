@@ -543,6 +543,36 @@ export async function listJobs(since) {
 
 // ---- insurance companies (Master setting; chosen on an insurance renewal) ------------------
 
+// ---- Master Setting presets (one value each; one set for all companies)
+export const CASE_STATUS_DEFAULT = [
+  { name: 'Pending handling', when: 'new' },
+  { name: 'Handling', when: 'handling' },
+  { name: 'Complete', when: 'complete' }
+]
+export const RENEWAL_DUE_DEFAULT = { insurance: 30, road_tax: 30, puspakom: 30 }
+const MASTER_DEFAULT = { case_statuses: CASE_STATUS_DEFAULT, renewal_due_days: RENEWAL_DUE_DEFAULT }
+const masterCache = {}
+/** A preset of Master Setting; its default before the migration or when it cannot be read. */
+export function getMasterSetting(key) {
+  if (!masterCache[key])
+    masterCache[key] = supabase
+      .from('machinery_master_settings')
+      .select('value')
+      .eq('key', key)
+      .maybeSingle()
+      .then(({ data, error }) => (error || data?.value == null ? MASTER_DEFAULT[key] : data.value))
+  return masterCache[key]
+}
+export async function saveMasterSetting(key, value) {
+  const { error } = await supabase.from('machinery_master_settings').upsert({ key, value, updated_at: new Date().toISOString() })
+  if (error) throw missing(error) ? new Error('Run supabase/migrations/20270305120000_master_settings.sql in the Supabase SQL Editor first.') : friendly(error)
+  delete masterCache[key]
+}
+/** The name the office gave to one of the statuses CMMS 2 works out by itself ('new' | 'handling' | 'complete'). */
+export function caseStatusName(list, when) {
+  return (list || []).find((x) => x.when === when)?.name || CASE_STATUS_DEFAULT.find((x) => x.when === when).name
+}
+
 const INSURERS = 'machinery_insurers'
 const INSURER_SQL = 'Run supabase/migrations/20270303120000_insurers.sql in the Supabase SQL Editor first.'
 
