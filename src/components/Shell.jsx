@@ -79,6 +79,7 @@ function pageTitle(path) {
   if (path.startsWith('/diesel/users')) return 'User setting'
   if (path.startsWith('/diesel/settings')) return 'System setting'
   if (path.startsWith('/diesel')) return 'Fuel Manage'
+  if (/^\/machtrek\/(listing|records)/.test(path)) return 'Machinery Work Done Record'
   if (path.startsWith('/machtrek')) return 'MachTrek'
   if (path.startsWith('/piece-rates')) return 'Piece Rate'
   if (path.startsWith('/settings/worker')) return 'CMMS Worker Portal · System setting'

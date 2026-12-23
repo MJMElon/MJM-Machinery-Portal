@@ -67,7 +67,7 @@ export default function MachTrekHome() {
       <section className="panel-3d w-full rounded-3xl border border-slate-200 bg-white px-4 pb-4 pt-3 sm:px-6 sm:pb-5">
         <h2 className="mb-3 text-xs font-bold uppercase tracking-[0.18em] text-slate-500">Modules</h2>
         <TileGrid orderKey="machtrek-home">
-          <ModuleTile key="work" to="/machtrek/listing" label={'Work Done\nManage'} Icon={MachTrekIcon} />
+          <ModuleTile key="work" to="/machtrek/listing" label={'Machinery Work\nDone Record'} Icon={MachTrekIcon} />
           <ModuleTile key="payroll" to="/machtrek/payroll" label="Payroll" Icon={PieceRateIcon} />
           <ModuleTile key="report" to="/machtrek/dashboard" label="Report" Icon={ReportIcon} />
           <ModuleTile key="users" to="/machtrek/users" label="User Setting" Icon={UserAccessIcon} />

@@ -4,7 +4,10 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { getMonthTasks, listCompanies } from '../../db/repo.js'
 import { TaskStatus } from '../../db/models.js'
 import { monthKeyOf, monthLabel, shiftMonth, formatQty } from '../../lib/format.js'
-import { Card, Select, Spinner, TextInput } from '../../components/ui.jsx'
+import { Button, Card, Select, Spinner, TextInput } from '../../components/ui.jsx'
+import { IconPlus } from '../../components/icons.jsx'
+import { useAuth } from '../../auth/AuthContext.jsx'
+import AddWorkModal from './AddWorkModal.jsx'
 
 // MachTrek (office) → Work listing: every piece of work the operators sent in from MachTrek on
 // the phone, one row each: the day, the machine, who, what work (its piece rate) and how much
@@ -14,7 +17,10 @@ const day = (k) => (k ? new Date(k + 'T00:00:00').toLocaleDateString('en-GB', { 
 export default function WorkListing() {
   const navigate = useNavigate()
   const [monthKey, setMonthKey] = useState(monthKeyOf(new Date()))
-  const [companyId, setCompanyId] = useState('')
+  const { user } = useAuth()
+  // opens on the company chosen in CMMS 2
+  const [companyId, setCompanyId] = useState(user?.companyId || '')
+  const [adding, setAdding] = useState(false)
   const [q, setQ] = useState('')
   const companies = useLiveQuery(() => listCompanies({ includeInactive: true }), [], [])
   const tasks = useLiveQuery(() => getMonthTasks({ monthKey }), [monthKey], undefined)
@@ -37,7 +43,6 @@ export default function WorkListing() {
 
   return (
     <div className="space-y-3 pb-4">
-      <h1 className="text-lg font-bold text-slate-800">Work Done Manage</h1>
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 p-3">
           <Select value={monthKey} onChange={(e) => setMonthKey(e.target.value)} className="h-10 sm:w-44" aria-label="Month">
@@ -56,6 +61,9 @@ export default function WorkListing() {
             ))}
           </Select>
           <TextInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" className="h-10 sm:ml-auto sm:w-64" />
+          <Button size="sm" onClick={() => setAdding(true)} className="h-10">
+            <IconPlus width={18} height={18} /> Add work
+          </Button>
         </div>
         {tasks === undefined ? (
           <div className="flex justify-center py-12 text-brand">
@@ -121,6 +129,7 @@ export default function WorkListing() {
           </div>
         )}
       </Card>
+      {adding && <AddWorkModal companyId={companyId || user?.companyId || ''} onClose={() => setAdding(false)} />}
     </div>
   )
 }

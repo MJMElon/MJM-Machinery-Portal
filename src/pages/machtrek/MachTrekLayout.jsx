@@ -6,7 +6,6 @@ import { useCompany } from '../../lib/CompanyContext.jsx'
 import { usePerms } from '../../lib/perms.js'
 import { supabase } from '../../lib/supabase.js'
 import { MachTrekAuth } from '../../../machtrek/auth/AuthContext.jsx'
-import { SyncChip } from '../../../machtrek/components/SyncChip.jsx'
 import { startMachTrek } from '../../../machtrek/start.js'
 import { linkOffice } from '../../../machtrek/cmmsLink.js'
 
@@ -69,10 +68,6 @@ export default function MachTrekLayout({ section = 'machtrek' }) {
   return (
     <MachTrekAuth user={me}>
       <div className="mx-auto w-full max-w-6xl">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 print:hidden">
-          <span />
-          <SyncChip />
-        </div>
         <Outlet />
       </div>
     </MachTrekAuth>

@@ -55,30 +55,47 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
   const [error, setError] = useState('')
   const saving = useRef(false)
 
-  // Operator choices: the machine's drivers (Machinery tab), else the company's operators.
-  // (a machine nobody is the driver of yet: every operator of the company)
+  // Opened with nobody / nothing filled in (the Add work button of the listing): two tabs,
+  // By operator (the person first, then one of their machines) and By machinery (the machine
+  // first, then one of its drivers).
+  const free = !operatorId && !machineId
+  const [mode, setMode] = useState(machineId ? 'machine' : 'operator')
+  const byMachine = mode === 'machine'
+  const allOps = useMemo(() => (operators || []).filter((o) => !o.isSiteAdmin && o.active && (!companyId || o.companyId === companyId)), [operators, companyId])
+  const allMachines = useMemo(() => (machines || []).filter((m) => m.active && (!companyId || m.companyId === companyId)), [machines, companyId])
+  // Operator choices. By machinery: the machine's drivers (nobody drives it yet: every operator).
   const opChoices = useMemo(() => {
-    const all = (operators || []).filter((o) => !o.isSiteAdmin && o.active && (!companyId || o.companyId === companyId))
-    const drivers = machineId ? all.filter((o) => (o.machineIds || []).includes(machineId)) : []
-    return drivers.length ? drivers : all
-  }, [operators, machineId, companyId])
+    if (!byMachine) return allOps
+    const drivers = mId ? allOps.filter((o) => (o.machineIds || []).includes(mId)) : []
+    return drivers.length ? drivers : allOps
+  }, [byMachine, allOps, mId])
   const operator = (operators || []).find((o) => o.id === opId) || null
-  // Machine choices: that machine (Machinery tab), else the ones the operator drives.
+  // Machine choices. By operator: the ones the operator drives.
   const mChoices = useMemo(() => {
     if (machineId) return (machines || []).filter((m) => m.id === machineId)
+    if (byMachine) return allMachines
     const ids = new Set(operator?.machineIds || [])
     return (machines || []).filter((m) => m.active && ids.has(m.id))
-  }, [machines, machineId, operator])
+  }, [machines, machineId, byMachine, allMachines, operator])
   const machine = (machines || []).find((m) => m.id === mId) || null
-  // One choice only: filled in by itself.
+  // The second choice fills in by itself when there is only one, and is cleared when it no longer fits.
   useEffect(() => {
-    if (!opId && opChoices.length === 1) setOpId(opChoices[0].id)
-  }, [opId, opChoices])
-  useEffect(() => {
-    if (machineId) return
-    if (mChoices.length === 1 && mId !== mChoices[0].id) setMId(mChoices[0].id)
-    else if (mId && !mChoices.some((m) => m.id === mId)) setMId('')
-  }, [machineId, mChoices, mId])
+    if (byMachine) {
+      if (operatorId) return
+      if (opChoices.length === 1 && opId !== opChoices[0].id) setOpId(opChoices[0].id)
+      else if (opId && !opChoices.some((o) => o.id === opId)) setOpId('')
+    } else {
+      if (machineId) return
+      if (mChoices.length === 1 && mId !== mChoices[0].id) setMId(mChoices[0].id)
+      else if (mId && !mChoices.some((m) => m.id === mId)) setMId('')
+    }
+  }, [byMachine, operatorId, machineId, opChoices, mChoices, opId, mId])
+  const switchMode = (m) => {
+    setMode(m)
+    setOpId('')
+    setMId('')
+    setRows((rs) => rs.map((r) => ({ ...r, rateId: '', areaId: '' })))
+  }
 
   const areaCompany = machine?.companyId || operator?.companyId || companyId
   const areas = useLiveQuery(() => (areaCompany ? listAreas({ companyId: areaCompany }) : Promise.resolve([])), [areaCompany], [])
@@ -233,12 +250,25 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
         </div>
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
-          {/* Operator · machine (· area) */}
+          {/* By operator / By machinery: as wide as the window */}
+          {free && (
+            <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1" role="tablist">
+              {[
+                ['operator', 'By operator'],
+                ['machine', 'By machinery']
+              ].map(([k, name]) => (
+                <button key={k} type="button" role="tab" aria-selected={mode === k} onClick={() => mode !== k && switchMode(k)} className={`h-10 rounded-lg text-sm font-bold ${mode === k ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>
+                  {name}
+                </button>
+              ))}
+            </div>
+          )}
+          {/* Operator · machine (· area); By machinery: the machine first */}
           <div className={`grid gap-3 ${bulk ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
-            <label className="block">
+            <label className={`block ${byMachine ? 'sm:order-2' : ''}`}>
               <span className={label}>Operator</span>
-              <select value={opId} onChange={(e) => setOpId(e.target.value)} disabled={Boolean(operatorId)} className={input}>
-                <option value="">{opChoices.length ? 'Choose operator…' : 'No operators'}</option>
+              <select value={opId} onChange={(e) => setOpId(e.target.value)} disabled={Boolean(operatorId) || (byMachine && !mId)} className={input}>
+                <option value="">{byMachine && !mId ? 'Choose a machine first' : opChoices.length ? 'Choose operator…' : 'No operators'}</option>
                 {opChoices.map((o) => (
                   <option key={o.id} value={o.id}>
                     {o.name}
@@ -247,10 +277,10 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
                 {operator && !opChoices.some((o) => o.id === operator.id) && <option value={operator.id}>{operator.name}</option>}
               </select>
             </label>
-            <label className="block">
+            <label className={`block ${byMachine ? 'sm:order-1' : ''}`}>
               <span className={label}>Machine</span>
-              <select value={mId} onChange={(e) => setMId(e.target.value)} disabled={Boolean(machineId) || mChoices.length === 1} className={input}>
-                <option value="">{!operator ? 'Choose an operator first' : mChoices.length ? 'Choose machine…' : 'No machine assigned'}</option>
+              <select value={mId} onChange={(e) => setMId(e.target.value)} disabled={Boolean(machineId) || (!byMachine && mChoices.length === 1)} className={input}>
+                <option value="">{byMachine ? (mChoices.length ? 'Choose machine…' : 'No machines') : !operator ? 'Choose an operator first' : mChoices.length ? 'Choose machine…' : 'No machine assigned'}</option>
                 {mChoices.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.name}
@@ -259,7 +289,7 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
               </select>
             </label>
             {!bulk && (
-              <label className="block">
+              <label className="block sm:order-3">
                 <span className={label}>Area</span>
                 {areaSelect(first)}
               </label>
