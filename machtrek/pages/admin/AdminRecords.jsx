@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { getMonthTasks, getMachineMonthTasks, listOperators, listMachines, listCompanies, isMonthLocked, listTracks } from '../../db/repo.js'
 import AddWorkModal from './AddWorkModal.jsx'
-import { getMeta } from '../../db/database.js'
+import { db, getMeta } from '../../db/database.js'
 import { monthKeyOf, monthLabel } from '../../lib/format.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import MonthSummary from '../../components/MonthSummary.jsx'
@@ -81,8 +81,13 @@ export default function AdminRecords() {
   const effectiveCompanyId = isSite ? user.companyId : companyId
 
   // Worker tabs: real operators (not site admins), scoped to the company.
+  // Only the drivers of a machine that has a rate in Piece Rate (a piece rate, or its hourly
+  // rate), so the list stays short. The operator the page was opened for is always kept.
+  const rates = useLiveQuery(() => db.pieceRates.toArray(), [], undefined)
+  const rated = new Set([...(rates || []).filter((r) => r.active !== false).map((r) => r.machineId), ...(machines || []).filter((m) => Number(m.hourlyRate) > 0).map((m) => m.id)])
+  const hasRate = (o) => rates === undefined || o.id === initialOpId || (o.machineIds || []).some((id) => rated.has(id))
   const shownOperators = (operators || []).filter(
-    (o) => !o.isSiteAdmin && (effectiveCompanyId ? o.companyId === effectiveCompanyId : true)
+    (o) => !o.isSiteAdmin && (effectiveCompanyId ? o.companyId === effectiveCompanyId : true) && hasRate(o)
   )
 
   // Keep the active tab valid as the list/company changes. Only act once the
@@ -223,7 +228,7 @@ export default function AdminRecords() {
             )
           })}
           {shownOperators.length === 0 && (
-            <span className="px-3 py-2.5 text-sm text-slate-500">No operators</span>
+            <span className="px-3 py-2.5 text-sm text-slate-500">No operator drives a machine with a rate in Piece Rate yet</span>
           )}
         </div>
         </>
