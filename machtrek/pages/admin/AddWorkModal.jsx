@@ -25,31 +25,64 @@ const IconBook = () => (
   </svg>
 )
 
-// Date and time as two simple boxes: the day, and a list of times (every 15 minutes).
-// The value is "YYYY-MM-DDTHH:MM"; a day with no time yet is "YYYY-MM-DD".
-// a day with no time chosen yet does not count as a date and time
+// Date and time as two boxes: the day, and the time typed by hand (any minute).
+// The value is "YYYY-MM-DDTHH:MM"; only one of the two filled in: "YYYY-MM-DD" or "THH:MM".
+// a value with both the day and the time
 const full = (v) => (v && v.length >= 16 ? v : '')
-const TIMES = Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`)
-const time12 = (t) => {
-  const [h, m] = t.split(':').map(Number)
-  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`
+const partsOf = (v) => {
+  const [d = '', t = ''] = String(v || '').split('T')
+  return [d, t.slice(0, 5)]
+}
+const join = (d, t) => (d || t ? `${d}${t ? 'T' + t : ''}` : '')
+/** "8" → 08:00, "807" → 08:07, "1430" → 14:30, "8.07pm" / "8:07 pm" → 20:07; '' when it is not a time. */
+export function parseTime(text) {
+  const raw = String(text || '').trim().toLowerCase()
+  if (!raw) return ''
+  const pm = /p/.test(raw)
+  const am = /a/.test(raw)
+  const digits = raw.replace(/[^0-9:.]/g, '')
+  let h
+  let m
+  if (/[:.]/.test(digits)) [h, m] = digits.split(/[:.]/).map((x) => Number(x || 0))
+  else if (digits.length <= 2) [h, m] = [Number(digits), 0]
+  else [h, m] = [Number(digits.slice(0, -2)), Number(digits.slice(-2))]
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return ''
+  if (pm && h < 12) h += 12
+  if (am && h === 12) h = 0
+  if (h > 23 || m > 59) return ''
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
 }
 function DateTimePick({ value, onChange, label: name }) {
-  const d = (value || '').slice(0, 10)
-  const t = (value || '').slice(11, 16)
-  const box = 'h-10 rounded-lg border border-slate-300 bg-white px-2 text-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20'
+  const [d, t] = partsOf(value)
+  const [text, setText] = useState(t)
+  const [bad, setBad] = useState(false)
+  useEffect(() => {
+    setText(t) // a time filled in from outside (a photo)
+    setBad(false)
+  }, [t])
+  const box = 'h-10 rounded-lg border bg-white px-2 text-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20'
+  const commit = () => {
+    const v = parseTime(text)
+    if (text.trim() && !v) return setBad(true)
+    setBad(false)
+    setText(v)
+    if (v !== t) onChange(join(d, v))
+  }
   return (
     <div className="flex gap-1">
-      <input type="date" value={d} onChange={(e) => onChange(e.target.value ? `${e.target.value}${t ? 'T' + t : ''}` : '')} className={`${box} min-w-0 flex-1`} aria-label={`${name} date`} />
-      <select value={t} onChange={(e) => onChange(d ? `${d}${e.target.value ? 'T' + e.target.value : ''}` : '')} disabled={!d} className={`${box} w-[92px] disabled:bg-slate-100`} aria-label={`${name} time`}>
-        <option value="">Time</option>
-        {/* a time read from a photo (e.g. 8:07) stays choosable */}
-        {[...new Set([...(t ? [t] : []), ...TIMES])].sort().map((x) => (
-          <option key={x} value={x}>
-            {time12(x)}
-          </option>
-        ))}
-      </select>
+      <input type="date" value={d} onChange={(e) => onChange(join(e.target.value, t))} className={`${box} min-w-0 flex-1 border-slate-300`} aria-label={`${name} date`} />
+      <input
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), commit())}
+        placeholder="hh:mm"
+        inputMode="numeric"
+        maxLength={8}
+        title="Type the time, e.g. 0807, 8:07 or 2:30pm"
+        className={`${box} w-[84px] text-center tabular-nums ${bad ? 'border-red-400 bg-red-50' : 'border-slate-300'}`}
+        aria-label={`${name} time`}
+      />
     </div>
   )
 }
@@ -91,6 +124,7 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
   const [photoRow, setPhotoRow] = useState(null) // key of the row whose photos are open
   const [noteRow, setNoteRow] = useState(null) // key of the row whose remark is open
   const [noteText, setNoteText] = useState('')
+  const [noteAt, setNoteAt] = useState(null) // where the remark's book icon is on the screen
   const [opId, setOpId] = useState(operatorId)
   const [mId, setMId] = useState(machineId)
   const [rows, setRows] = useState(() => [blankRow()])
@@ -179,6 +213,13 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
   }
   const photoCount = (r) => Object.values(r.photos || {}).filter(Boolean).length
 
+  // something typed and not saved yet: ask before closing
+  const dirty = rows.some((r) => r.start || r.end || r.startLoc || r.endLoc || r.rateId || r.quantity.trim() || r.notes.trim() || photoCount(r))
+  const cancel = () => {
+    if (dirty && !window.confirm('This is not saved yet. Are you sure you want to cancel?')) return
+    onClose(false)
+  }
+
   async function save(e) {
     e.preventDefault()
     if (saving.current) return
@@ -237,7 +278,7 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
 
   const unitSelect = (r) => (
     <select value={r.unit} onChange={(e) => setRow(r.key, { unit: e.target.value })} className={input} aria-label="Unit">
-      <option value="">Unit…</option>
+      <option value="" />
       {UNITS.map(([v, l]) => (
         <option key={v} value={v}>
           {l}
@@ -271,7 +312,7 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
       <form onSubmit={save} className={`flex max-h-[94dvh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl max-w-[min(98vw,84rem)]`}>
         <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-3">
           <h3 className="text-base font-bold text-slate-800">Add new machinery work done record</h3>
-          <button type="button" onClick={() => onClose(false)} className="flex h-9 w-9 items-center justify-center rounded-lg text-xl leading-none text-slate-500 hover:bg-slate-100" aria-label="Close">
+          <button type="button" onClick={cancel} className="flex h-9 w-9 items-center justify-center rounded-lg text-xl leading-none text-slate-500 hover:bg-slate-100" aria-label="Close">
             ×
           </button>
         </div>
@@ -353,7 +394,7 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
                       <tr key={r.key} className="align-top">
                         <td className="px-2 py-2 text-center font-semibold tabular-nums text-slate-500">{i + 1}</td>
                         <td className="px-2 py-2">
-                          <DateTimePick value={r.start} onChange={(v) => setRow(r.key, { start: v, ...(!r.end && v ? { end: v.slice(0, 10) } : {}) })} label={`Row ${i + 1} start`} />
+                          <DateTimePick value={r.start} onChange={(v) => setRow(r.key, { start: v, ...(partsOf(v)[0] && !partsOf(r.end)[0] ? { end: join(partsOf(v)[0], partsOf(r.end)[1]) } : {}) })} label={`Row ${i + 1} start`} />
                           <input value={r.startLoc} onChange={(e) => setRow(r.key, { startLoc: e.target.value })} placeholder="Location (lat, lng)" className={`${input} mt-1 h-8 text-xs`} aria-label={`Row ${i + 1} start location`} />
                         </td>
                         <td className="px-2 py-2">
@@ -375,7 +416,7 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
                         </td>
                         <td className="px-2 py-2 text-center">
                           {/* the remark: a book; opens a small window to write and save */}
-                          <button type="button" onClick={() => (setNoteText(r.notes), setNoteRow(r.key))} title={r.notes.trim() ? r.notes : 'Add a remark'} className={`relative mx-auto flex h-10 w-12 items-center justify-center rounded-lg border-2 ${r.notes.trim() ? 'border-brand bg-brand/5 text-brand' : 'border-dashed border-slate-300 text-slate-400 hover:border-brand hover:text-brand'}`} aria-label={`Row ${i + 1} remark`}>
+                          <button type="button" onClick={(e) => (setNoteText(r.notes), setNoteAt(e.currentTarget.getBoundingClientRect()), setNoteRow(r.key))} title={r.notes.trim() ? r.notes : 'Add a remark'} className={`relative mx-auto flex h-10 w-12 items-center justify-center rounded-lg border-2 ${r.notes.trim() ? 'border-brand bg-brand/5 text-brand' : 'border-dashed border-slate-300 text-slate-400 hover:border-brand hover:text-brand'}`} aria-label={`Row ${i + 1} remark`}>
                             <IconBook />
                             {r.notes.trim() && <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-brand ring-2 ring-white" />}
                           </button>
@@ -403,11 +444,11 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
         <div className="flex items-center justify-between gap-3 border-t border-slate-200 px-5 py-3">
           <p className="text-sm font-semibold text-slate-700">{total > 0 ? `Total: ${formatMoney(total, currency)}` : ''}</p>
           <div className="flex gap-2">
-            <Button type="button" variant="secondary" onClick={() => onClose(false)} disabled={busy}>
+            <Button type="button" variant="secondary" onClick={cancel} disabled={busy}>
               Cancel
             </Button>
             <Button type="submit" disabled={busy}>
-              {busy ? 'Saving…' : `Save ${rows.length} row${rows.length > 1 ? 's' : ''}`}
+              {busy ? 'Saving…' : 'Save'}
             </Button>
           </div>
         </div>
@@ -434,18 +475,21 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
         </div>
       )}
       {/* remark of a row */}
-      {noteRow && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/30 p-4" onMouseDown={(e) => e.target === e.currentTarget && setNoteRow(null)}>
-          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
-            <p className="mb-2 text-base font-bold text-slate-800">Remark · row {rows.findIndex((r) => r.key === noteRow) + 1}</p>
-            <textarea autoFocus rows={5} value={noteText} onChange={(e) => setNoteText(e.target.value)} placeholder="Write a remark for this work…" className={`${input} h-auto py-2`} />
-            <div className="mt-3 flex justify-end gap-2">
-              <Button type="button" variant="secondary" onClick={() => setNoteRow(null)}>
+      {noteRow && noteAt && (
+        // a small box right under the book icon (click outside closes it without saving)
+        <div className="fixed inset-0 z-[60]" onMouseDown={(e) => e.target === e.currentTarget && setNoteRow(null)}>
+          <div
+            className="absolute w-72 rounded-xl border border-slate-200 bg-white p-3 shadow-2xl"
+            style={{ left: Math.max(8, Math.min(noteAt.right - 288, window.innerWidth - 296)), top: noteAt.bottom + 180 > window.innerHeight ? Math.max(8, noteAt.top - 178) : noteAt.bottom + 6 }}
+          >
+            <textarea autoFocus rows={4} value={noteText} onChange={(e) => setNoteText(e.target.value)} placeholder="Remark…" className={`${input} h-auto py-2`} />
+            <div className="mt-2 flex justify-end gap-2">
+              <button type="button" onClick={() => setNoteRow(null)} className="h-8 rounded-lg px-3 text-sm font-semibold text-slate-600 hover:bg-slate-100">
                 Cancel
-              </Button>
-              <Button type="button" onClick={() => (setRow(noteRow, { notes: noteText.trim() }), setNoteRow(null))}>
+              </button>
+              <button type="button" onClick={() => (setRow(noteRow, { notes: noteText.trim() }), setNoteRow(null))} className="h-8 rounded-lg bg-slate-900 px-3 text-sm font-semibold text-white hover:bg-slate-700">
                 Save
-              </Button>
+              </button>
             </div>
           </div>
         </div>
