@@ -16,6 +16,7 @@ import { linkOffice } from '../../../machtrek/cmmsLink.js'
 // `section`: 'machtrek' (the pages below) or 'piece_rate' (its own module).
 const TABS = [
   { to: '/machtrek/dashboard', label: 'Dashboard' },
+  { to: '/machtrek/listing', label: 'Work listing' },
   { to: '/machtrek/records', label: 'Records' },
   { to: '/machtrek/payroll', label: 'Payroll' },
   { to: '/machtrek/users', label: 'User setting' },

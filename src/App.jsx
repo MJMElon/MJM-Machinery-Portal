@@ -28,6 +28,7 @@ const WorkerSystems = lazyPage(() => import('./pages/settings/WorkerSystems.jsx'
 const MachTrekLayout = lazyPage(() => import('./pages/machtrek/MachTrekLayout.jsx'))
 const MachTrekUsers = lazyPage(() => import('./pages/machtrek/MachTrekUsers.jsx'))
 const MtDashboard = lazyPage(() => import('../machtrek/pages/admin/Dashboard.jsx'))
+const MtListing = lazyPage(() => import('../machtrek/pages/admin/WorkListing.jsx'))
 const MtRecords = lazyPage(() => import('../machtrek/pages/admin/AdminRecords.jsx'))
 const MtEditTask = lazyPage(() => import('../machtrek/pages/admin/EditTask.jsx'))
 const MtAddTask = lazyPage(() => import('../machtrek/pages/admin/AddTask.jsx'))
@@ -119,6 +120,7 @@ export default function App() {
           <Route path="/machtrek" element={<MachTrekLayout />}>
             <Route index element={<Navigate to="/machtrek/records" replace />} />
             <Route path="dashboard" element={<MtDashboard />} />
+            <Route path="listing" element={<MtListing />} />
             <Route path="records" element={<MtRecords />} />
             <Route path="task/:id" element={<MtEditTask />} />
             <Route path="add" element={<MtAddTask />} />
