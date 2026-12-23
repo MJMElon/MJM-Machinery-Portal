@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { Spinner } from '../ui.jsx'
-import { IconX } from '../icons.jsx'
+import { IconConsolidate, IconRefresh, IconSend, IconX } from '../icons.jsx'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { caseNo, jobMessage } from '../../lib/cases.js'
 import { benchmarkOf, daysText, hoursText, jobHours, jobStart, listBenchmarks, addCaseNote, addCaseUpdate, assignCase, listCaseActions, listFleet, listSuppliers, markCaseSent, listJobs, listLocationsOf } from '../../lib/cmms.js'
@@ -31,6 +31,7 @@ export function StatusDashboard() {
   const [error, setError] = useState('')
   const [openJob, setOpenJob] = useState(null)
   const [listOf, setListOf] = useState(null) // the column whose machine list is open
+  const [tick, setTick] = useState(0) // refresh
   const [boardOf, setBoardOf] = useState(null) // the column whose own dashboard is open
 
   const scope = useMemo(() => {
@@ -56,7 +57,7 @@ export function StatusDashboard() {
     return () => {
       live = false
     }
-  }, [ids])
+  }, [ids, tick])
 
   const toggle = (v) => {
     setAll(v)
@@ -98,23 +99,21 @@ export function StatusDashboard() {
 
   return (
     <section className="panel-3d mb-6 w-full rounded-3xl border border-slate-200 bg-white p-4 print:hidden sm:p-6">
-      {/* the company switch at the top left, the title in the middle of the box under it */}
+      {/* the title; one row under it, on the right: all companies (consolidate) and refresh */}
       <div className="mb-4">
-        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 text-sm font-semibold shadow-sm">
-          {[
-            [false, 'This company'],
-            [true, 'All companies']
-          ].map(([v, label]) => (
-            <button key={String(v)} type="button" onClick={() => toggle(v)} className={`rounded-lg px-3 py-1.5 ${all === v ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>
-              {label}
-            </button>
-          ))}
+        <h2 className="text-center font-display text-lg font-extrabold uppercase tracking-[0.18em] text-slate-800 sm:text-xl">Status dashboard</h2>
+        <div className="mt-2 flex justify-end gap-2">
+          <button type="button" onClick={() => toggle(!all)} aria-pressed={all} title={all ? 'All companies shown. Click for this company only' : 'Show all companies'} aria-label="All companies" className={`flex h-9 w-9 items-center justify-center rounded-lg border shadow-sm transition ${all ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'}`}>
+            <IconConsolidate width={18} height={18} />
+          </button>
+          <button type="button" onClick={() => setTick((n) => n + 1)} disabled={fleet == null} title="Refresh" aria-label="Refresh" className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:bg-slate-100 disabled:opacity-50">
+            <IconRefresh width={18} height={18} className={fleet == null ? 'animate-spin' : ''} />
+          </button>
         </div>
-        <h2 className="mt-3 text-center font-display text-lg font-extrabold uppercase tracking-[0.18em] text-slate-800 sm:text-xl">Status dashboard</h2>
       </div>
       {/* the sum of everything on the board: this company, or all companies */}
       {fleet != null && columns.length > 0 && (
-        <div className="mb-4 grid gap-2 sm:grid-cols-3">
+        <div className="mb-5 grid gap-3 sm:grid-cols-3">
           <Sum label="Urgent case" value={mine.filter((j) => j.status === 'pending' && j.urgent).length} tone="red" />
           <Sum label="Machine down" value={down.size} tone={down.size ? 'red' : 'green'} />
           <Sum label="Average handling time" value={done.length ? (done.reduce((n, j) => n + jobHours(j), 0) / done.length / 24).toFixed(1) : '—'} unit="day/case" tone="amber" />
@@ -133,9 +132,9 @@ export function StatusDashboard() {
             {columns.map((col) => (
               <div key={col.key} className="w-0 min-w-[270px] flex-1 px-4">
                 {/* every title box the same size; click it for this company / location's own dashboard */}
-                <button type="button" onClick={() => setBoardOf(col)} className="mb-3 flex h-16 w-full flex-col items-center justify-center rounded-xl bg-slate-800 px-3 text-center transition hover:bg-slate-700" title="Open this dashboard">
-                  {col.company && col.name && <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-300">{col.company}</span>}
-                  <span className="max-w-full truncate text-lg font-extrabold tracking-tight text-white">{col.name || col.company || 'All machines'}</span>
+                <button type="button" onClick={() => setBoardOf(col)} className="mb-3 flex h-16 w-full flex-col items-center justify-center rounded-xl bg-slate-200 px-3 text-center transition hover:bg-slate-300" title="Open this dashboard">
+                  {col.company && col.name && <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">{col.company}</span>}
+                  <span className="max-w-full truncate text-lg font-extrabold tracking-tight text-slate-800">{col.name || col.company || 'All machines'}</span>
                 </button>
                 <StatBlock n={col} onOpen={() => setListOf(col)} />
                 <p className="mb-2 mt-4 text-center text-[11px] font-bold uppercase tracking-wide text-slate-400">
@@ -173,12 +172,13 @@ export function StatusDashboard() {
 // One total of the board.
 function Sum({ label, value, tone, unit }) {
   const c = { red: 'text-red-600', amber: 'text-amber-600', green: 'text-emerald-600' }[tone]
+  const glow = { red: 'from-red-100/80', amber: 'from-amber-100/80', green: 'from-emerald-100/80' }[tone]
   return (
-    <div className="flex items-baseline justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5">
-      <span className="text-xs font-bold uppercase tracking-wide text-slate-500">{label}</span>
-      <span className={`text-2xl font-extrabold tabular-nums ${c}`}>
+    <div className={`flex min-h-[5.5rem] flex-col justify-between rounded-2xl border border-white/80 bg-gradient-to-br ${glow} via-white/70 to-white/40 px-5 py-3 shadow-[0_10px_30px_-10px_rgba(15,23,42,0.35),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-slate-900/5 backdrop-blur-md`}>
+      <span className="text-xs font-bold uppercase tracking-[0.12em] text-slate-600">{label}</span>
+      <span className={`self-end text-4xl font-extrabold leading-none tabular-nums ${c}`}>
         {value}
-        {unit && <span className="ml-1.5 text-xs font-semibold text-slate-400">{unit}</span>}
+        {unit && <span className="ml-1.5 text-xs font-semibold text-slate-500">{unit}</span>}
       </span>
     </div>
   )
@@ -352,6 +352,15 @@ function RepairBlock({ job, machine, bench, down, onOpen }) {
   )
 }
 
+// The paper plane beside a contact: send the job that way.
+function Plane({ onClick, disabled, label }) {
+  return (
+    <button type="button" onClick={onClick} disabled={disabled} title={label} aria-label={label} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-brand hover:bg-brand/10 disabled:opacity-40">
+      <IconSend width={17} height={17} />
+    </button>
+  )
+}
+
 // The float window of a case. Left: the status timeline (newest on top). Right: the workshop
 // (send by WhatsApp / email) and a box to write a status update, which lands on the timeline.
 const ACTION = { sent: 'Sent to workshop', note: 'Note', update: 'Update (estate notified)', closed: 'Completed', reopened: 'Reopened' }
@@ -427,6 +436,9 @@ function Progress({ job, machine, company, onClose }) {
   const dot = { slate: 'bg-slate-400', red: 'bg-red-500', blue: 'bg-sky-500', green: 'bg-emerald-500' }
   const h = jobHours(job)
   const pending = job.status === 'pending'
+  // three statuses only: Pending handling (just requested) → Handling (a workshop is on it) → Complete
+  const handling = Boolean(supplierId || job.sent_at || (log || []).some((a) => a.kind === 'sent'))
+  const stage = !pending ? { label: 'Complete', cls: 'bg-emerald-100 text-emerald-700' } : handling ? { label: 'Handling', cls: 'bg-sky-100 text-sky-700' } : { label: 'Pending handling', cls: 'bg-amber-100 text-amber-700' }
   const field = 'h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30'
   const btn = 'inline-flex h-9 items-center justify-center rounded-lg px-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-40'
 
@@ -438,9 +450,13 @@ function Progress({ job, machine, company, onClose }) {
           <div className="flex min-h-0 flex-col border-b border-slate-200 md:border-b-0 md:border-r">
             <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
               <div className="min-w-0">
-                <p className="text-xs font-bold uppercase tracking-wide text-slate-400">Case {job.case_no != null ? caseNo(job) : ''}</p>
+                <p className="flex flex-wrap items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-400">
+                  Case {job.case_no != null ? caseNo(job) : ''}
+                  <span className={`rounded-full px-2 py-0.5 text-[11px] normal-case tracking-normal ${stage.cls}`}>{stage.label}</span>
+                  {pending && job.urgent && <span className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] text-white">Urgent</span>}
+                </p>
                 <p className="truncate text-xl font-extrabold text-slate-900">{machine?.reg_no || machine?.name || job.machine_name}</p>
-                <p className="truncate text-sm text-slate-500">{[machine?.reg_no && machine?.name !== machine?.reg_no ? machine?.name : null, machine?.machine_type, machine?.model].filter(Boolean).join(' · ') || '—'}</p>
+                {machine?.reg_no && machine?.name && machine.name !== machine.reg_no && <p className="truncate text-sm text-slate-500">{machine.name}</p>}
               </div>
               <div className="shrink-0 text-right">
                 <p className={`text-2xl font-extrabold tabular-nums ${job.machine_stopped && !job.fixed_on ? 'text-red-600' : 'text-slate-900'}`}>{(h / 24).toFixed(1)} d</p>
@@ -483,25 +499,21 @@ function Progress({ job, machine, company, onClose }) {
                 <>
                   <p className="text-base font-bold text-slate-900">{supplier.name}</p>
                   <dl className="mt-1.5 space-y-1 text-sm">
-                    <div className="flex gap-2">
+                    <div className="flex items-center gap-2">
                       <dt className="w-28 shrink-0 text-slate-400">Contact person</dt>
                       <dd className="text-slate-800">{supplier.contact_person || '—'}</dd>
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex items-center gap-2">
                       <dt className="w-28 shrink-0 text-slate-400">Contact no.</dt>
-                      <dd className="text-slate-800">{supplier.phone || '—'}</dd>
+                      <dd className="min-w-0 flex-1 truncate text-slate-800">{supplier.phone || '—'}</dd>
+                      {pending && links.whatsapp && <Plane onClick={() => sendBy('whatsapp')} disabled={busy} label="Send by WhatsApp" />}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <dt className="w-28 shrink-0 text-slate-400">Email</dt>
+                      <dd className="min-w-0 flex-1 truncate text-slate-800">{supplier.email || '—'}</dd>
+                      {pending && links.email && <Plane onClick={() => sendBy('email')} disabled={busy} label="Send by email" />}
                     </div>
                   </dl>
-                  {pending && (
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <button type="button" disabled={busy || !links.whatsapp} onClick={() => sendBy('whatsapp')} className={`${btn} bg-emerald-600 text-white hover:bg-emerald-700`} title={links.whatsapp ? '' : 'No phone number'}>
-                        Send WhatsApp
-                      </button>
-                      <button type="button" disabled={busy || !links.email} onClick={() => sendBy('email')} className={`${btn} border border-slate-300 bg-white text-slate-700 hover:bg-slate-100`} title={links.email ? '' : 'No email'}>
-                        Send email
-                      </button>
-                    </div>
-                  )}
                 </>
               ) : !pending ? (
                 <p className="text-sm text-slate-500">No workshop assigned.</p>
@@ -538,7 +550,7 @@ function Progress({ job, machine, company, onClose }) {
                       Notify estate (MANTAP)
                     </label>
                     <button type="button" disabled={busy || !text.trim()} onClick={async () => (await run(() => (notify ? addCaseUpdate : addCaseNote)(job.id, text.trim()))) && setText('')} className={`${btn} bg-slate-900 text-white hover:bg-slate-700`}>
-                      {busy ? 'Saving…' : 'Save'}
+                      {busy ? 'Saving…' : 'Update status'}
                     </button>
                   </div>
                 </>
