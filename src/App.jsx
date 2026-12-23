@@ -28,8 +28,8 @@ const WorkerSystems = lazyPage(() => import('./pages/settings/WorkerSystems.jsx'
 const MachTrekLayout = lazyPage(() => import('./pages/machtrek/MachTrekLayout.jsx'))
 const MachTrekUsers = lazyPage(() => import('./pages/machtrek/MachTrekUsers.jsx'))
 const MtDashboard = lazyPage(() => import('../machtrek/pages/admin/Dashboard.jsx'))
-const MtListing = lazyPage(() => import('../machtrek/pages/admin/WorkListing.jsx'))
-const MtRecords = lazyPage(() => import('../machtrek/pages/admin/AdminRecords.jsx'))
+const MtHome = lazyPage(() => import('./pages/machtrek/MachTrekHome.jsx'))
+const MtWorkDone = lazyPage(() => import('./pages/machtrek/WorkDone.jsx'))
 const MtEditTask = lazyPage(() => import('../machtrek/pages/admin/EditTask.jsx'))
 const MtAddTask = lazyPage(() => import('../machtrek/pages/admin/AddTask.jsx'))
 const MtWorklog = lazyPage(() => import('../machtrek/pages/admin/Worklog.jsx'))
@@ -118,10 +118,10 @@ export default function App() {
           </Route>
           {/* Old links (Machinery System / Maintenance Request / Incoming Photos) */}
           <Route path="/machtrek" element={<MachTrekLayout />}>
-            <Route index element={<Navigate to="/machtrek/records" replace />} />
+            <Route index element={<MtHome />} />
             <Route path="dashboard" element={<MtDashboard />} />
-            <Route path="listing" element={<MtListing />} />
-            <Route path="records" element={<MtRecords />} />
+            <Route path="listing" element={<MtWorkDone view="all" />} />
+            <Route path="records" element={<MtWorkDone view="operator" />} />
             <Route path="task/:id" element={<MtEditTask />} />
             <Route path="add" element={<MtAddTask />} />
             <Route path="worklog/:operatorId" element={<MtWorklog />} />

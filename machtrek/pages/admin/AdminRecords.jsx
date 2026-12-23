@@ -124,7 +124,7 @@ export default function AdminRecords() {
 
   return (
     <div className="space-y-3 pb-4">
-      <h1 className="text-lg font-bold text-slate-800">Records</h1>
+      <h1 className="text-lg font-bold text-slate-800">Work Done Manage</h1>
 
       <Card className="overflow-hidden">
         {!isSite && (

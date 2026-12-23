@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react'
-import { NavLink, Navigate, Outlet } from 'react-router-dom'
+import { Navigate, Outlet } from 'react-router-dom'
 import { Card, Spinner } from '../../components/ui.jsx'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import { useCompany } from '../../lib/CompanyContext.jsx'
@@ -14,15 +14,6 @@ import { linkOffice } from '../../../machtrek/cmmsLink.js'
 // payroll, claim forms and the dashboard. The code is MachTrek's own
 // (machtrek/, shared with Worker CMMS); only the sign-in is CMMS 2's.
 // `section`: 'machtrek' (the pages below) or 'piece_rate' (its own module).
-const TABS = [
-  { to: '/machtrek/dashboard', label: 'Dashboard' },
-  { to: '/machtrek/listing', label: 'Work listing' },
-  { to: '/machtrek/records', label: 'Records' },
-  { to: '/machtrek/payroll', label: 'Payroll' },
-  { to: '/machtrek/users', label: 'User setting' },
-  { to: '/machtrek/settings', label: 'Settings' }
-]
-
 let linkedFor = '' // companies already brought over in this page load
 
 export default function MachTrekLayout({ section = 'machtrek' }) {
@@ -79,23 +70,7 @@ export default function MachTrekLayout({ section = 'machtrek' }) {
     <MachTrekAuth user={me}>
       <div className="mx-auto w-full max-w-6xl">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 print:hidden">
-          {section === 'machtrek' ? (
-            <nav className="flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-white p-1">
-              {TABS.map((t) => (
-                <NavLink
-                  key={t.to}
-                  to={t.to}
-                  className={({ isActive }) =>
-                    `rounded-lg px-4 py-2 text-sm font-semibold ${isActive ? 'bg-brand text-white' : 'text-slate-600 hover:bg-slate-100'}`
-                  }
-                >
-                  {t.label}
-                </NavLink>
-              ))}
-            </nav>
-          ) : (
-            <span />
-          )}
+          <span />
           <SyncChip />
         </div>
         <Outlet />

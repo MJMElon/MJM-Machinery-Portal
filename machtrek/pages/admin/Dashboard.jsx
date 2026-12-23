@@ -45,7 +45,7 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-3 pb-4">
-      <h1 className="text-lg font-bold text-slate-800">Dashboard</h1>
+      <h1 className="text-lg font-bold text-slate-800">Report</h1>
 
       {/* Year navigator */}
       <Card className="p-4">

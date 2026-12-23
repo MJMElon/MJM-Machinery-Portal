@@ -107,7 +107,7 @@ function intranetUrl(company) {
 }
 
 // Module main pages, and the pages of Machinery Manage's side tab: their back goes to the CMMS 2 main page.
-const MODULE_ROOTS = ['/cmms', '/cmms/work', '/cmms/machines', '/cmms/renewal', '/suppliers', '/cmms/records', '/cmms/settings', '/diesel', '/settings', '/worker-cmms']
+const MODULE_ROOTS = ['/machtrek', '/cmms', '/cmms/work', '/cmms/machines', '/cmms/renewal', '/suppliers', '/cmms/records', '/cmms/settings', '/diesel', '/settings', '/worker-cmms']
 
 function TopBar({ title, gutter }) {
   const { user, logout, isSuperAdmin } = useAuth()
@@ -125,6 +125,8 @@ function TopBar({ title, gutter }) {
   // pages opened from the CMMS 2 main page go back to it
   const homeModule = path === '/settings/users'
   const workerModule = path === '/settings/worker'
+  // MachTrek's modules go back to the MachTrek main page
+  const trekModule = /^\/machtrek\/(listing|records|payroll|dashboard|users|settings)$/.test(path)
   return (
     <header className="pt-safe sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur print:hidden">
       <div
@@ -136,6 +138,8 @@ function TopBar({ title, gutter }) {
             <BackButton href={intranetUrl(current)} label="Back to MJM Intranet" top />
           ) : fuelModule ? (
             <BackButton to="/diesel" label="Back to Fuel Manage" />
+          ) : trekModule ? (
+            <BackButton to="/machtrek" label="Back to MachTrek" />
           ) : workerModule ? (
             <BackButton to="/worker-cmms" label="Back to CMMS Worker Portal" />
           ) : moduleRoot || homeModule ? (
