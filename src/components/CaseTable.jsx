@@ -6,6 +6,8 @@ import { Float, RequestedBy, WorkshopInfo } from './CaseActionInfo.jsx'
 import { CASE_TYPES, caseNo, casePhotos, caseStage, caseSummary, caseType, isStopped, serviceGap } from '../lib/cases.js'
 import { formatSender, formatShort, formatTime } from '../lib/whatsapp.js'
 
+import { WORK_TAGS } from '../lib/cmms.js'
+const TAG_TONE = { service: 'bg-sky-100 text-sky-700', minor: 'bg-amber-100 text-amber-800', major: 'bg-red-100 text-red-700' }
 export const caseLink = (id) => `/cmms/work/case/${id}`
 
 // Laptop: one row per case in columns. Smaller screens: the same row stacks.
@@ -93,7 +95,7 @@ const NEXT = {
 export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], company, access = {}, busy, urgent, onNext, onReopen, onCost, onWork, onEdit, onDelete, onPin, onAssign, onSent, onOpen }) {
   const navigate = useNavigate()
   // Work Manage opens the case in a floating window (onOpen); elsewhere its own page
-  const open = () => (onOpen ? onOpen(head.id) : navigate(caseLink(head.id)))
+  const open = () => (onOpen ? onOpen(c.id) : navigate(caseLink(head.id)))
   const photos = casePhotos(c)
   const files = (c.attachments || []).length
   const solved = c.status === 'solved'
@@ -152,6 +154,7 @@ export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], compa
         <Badge color={type.color} className="whitespace-normal text-center leading-tight">
           {type.label}
         </Badge>
+        {WORK_TAGS[c.work_tag] && <span className={`mt-1 block w-fit rounded-full px-2 py-0.5 text-[11px] font-bold ${TAG_TONE[c.work_tag]}`}>{WORK_TAGS[c.work_tag]}</span>}
       </span>
       <span className="mt-1 block min-w-0 font-semibold text-slate-800 xl:mt-0">
         <span className="line-clamp-2">{c.machine_name || <span className="font-normal text-slate-400">—</span>}</span>

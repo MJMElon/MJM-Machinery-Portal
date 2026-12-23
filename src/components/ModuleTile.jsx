@@ -75,6 +75,9 @@ export function TileGrid({ children, orderKey, layout = 'grid' }) {
   const gesture = useRef(null)
   const hold = useRef(null)
   const suppressClick = useRef(false)
+  const lifted = useRef(null) // the lifted tile's element: moved directly, so a move does not redraw every tile
+  const liveRef = useRef(null) // the order while dragging
+  const frame = useRef(0)
   // On a phone a finger that lands on a tile must still scroll the page: the tiles let the
   // browser pan (touch-action: pan-y) until they shake. Once they do (press and hold), the
   // finger's moves are kept from scrolling here, so the same touch can drag the tile.
@@ -154,14 +157,27 @@ export function TileGrid({ children, orderKey, layout = 'grid' }) {
       const d = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2))
       if (!best || d < best.d) best = { id: el.getAttribute('data-tile'), d }
     }
-    const live = [...(drag?.live || baseOrder)]
+    const x = e.clientX - g.dx
+    const y = e.clientY - g.dy
+    let live = liveRef.current || baseOrder
+    let changed = !liveRef.current
     if (best && best.id !== g.id) {
       // Take the target's place: moving forward it lands after it, moving back before it.
+      live = [...live]
       const to = live.indexOf(best.id)
       live.splice(live.indexOf(g.id), 1)
       live.splice(to, 0, g.id)
+      changed = true
     }
-    setDrag({ id: g.id, x: e.clientX - g.dx, y: e.clientY - g.dy, w: g.w, h: g.h, live })
+    liveRef.current = live
+    // Only a new order redraws the tiles; in between, the lifted tile alone is moved (once a frame).
+    if (changed) setDrag({ id: g.id, x, y, w: g.w, h: g.h, live })
+    else {
+      cancelAnimationFrame(frame.current)
+      frame.current = requestAnimationFrame(() => {
+        if (lifted.current) lifted.current.style.transform = `translate3d(${x}px, ${y}px, 0) scale(1.1)`
+      })
+    }
   }
   function end() {
     clearTimeout(hold.current)
@@ -169,12 +185,14 @@ export function TileGrid({ children, orderKey, layout = 'grid' }) {
     gesture.current = null
     if (g?.moved) {
       suppressClick.current = true
-      if (drag?.live) commit(drag.live)
+      if (liveRef.current) commit(liveRef.current)
     } else if (g && editing && !suppressClick.current) {
       // A plain tap on a tile while they shake: stop the shaking (and do not open it).
       suppressClick.current = true
       setEditing(false)
     }
+    cancelAnimationFrame(frame.current)
+    liveRef.current = null
     setDrag(null)
   }
 
@@ -225,7 +243,7 @@ export function TileGrid({ children, orderKey, layout = 'grid' }) {
           and the tile would jump away from the finger. */}
       {drag &&
         createPortal(
-          <div className="pointer-events-none fixed z-50 scale-110 drop-shadow-2xl" style={{ left: drag.x, top: drag.y, width: drag.w, height: drag.h }}>
+          <div ref={lifted} className="pointer-events-none fixed left-0 top-0 z-50 origin-center drop-shadow-2xl will-change-transform" style={{ transform: `translate3d(${drag.x}px, ${drag.y}px, 0) scale(1.1)`, width: drag.w, height: drag.h }}>
             {byId[drag.id]}
           </div>,
           document.body

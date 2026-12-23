@@ -8,7 +8,7 @@ import { useCompany } from '../../lib/CompanyContext.jsx'
 import { CaseEditModal } from '../../components/CaseEditModal.jsx'
 import { caseNo, caseSummary, caseType, isRequest, isUrgent, jobMessage } from '../../lib/cases.js'
 import { approveCase, assignCase, closeCase, daysText, hoursText, jobEnd, jobStart, deleteCase, listMachines, listSuppliers, markCaseSent, sendToSupplier, setCaseCost, setCasePinned, solveCase, useCmmsAccess } from '../../lib/cmms.js'
-import CaseDetail from './CaseDetail.jsx'
+import { Progress } from '../../components/machinery/StatusDashboard.jsx'
 import { useCmmsScope } from './CmmsLayout.jsx'
 import WorkConsolidated from './WorkConsolidated.jsx'
 import { CaseWorkflowModal } from '../../components/CaseWorkflowModal.jsx'
@@ -353,11 +353,12 @@ function CompanyWork() {
         types to show under the Type title.
       </p>
 
-      {viewing && (
-        <Modal open wide="xl" onClose={() => setViewing(null)}>
-          <CaseDetail key={viewing} caseId={viewing} onClose={() => setViewing(null)} onOpenCase={setViewing} onChanged={reload} />
-        </Modal>
-      )}
+      {/* A case opens in the same window as on the Machine Repair Monitor */}
+      {viewing &&
+        (() => {
+          const job = allRows.find((x) => x.id === viewing)
+          return job ? <Progress key={job.id} job={job} machine={machineById.get(job.machine_id)} company={current} link={false} onClose={() => setViewing(null)} onChanged={reload} /> : null
+        })()}
 
       {working && (
         <CaseWorkflowModal

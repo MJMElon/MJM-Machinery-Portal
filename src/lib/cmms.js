@@ -208,6 +208,19 @@ export async function setCaseUrgent(id, urgent) {
   if (error) throw ['PGRST202', '42883'].includes(error.code) ? new Error(ROUND2_SQL) : friendly(error)
 }
 
+const TAG_SQL = 'Run supabase/migrations/20270305120000_case_tag_and_stopped.sql in the Supabase SQL Editor first.'
+/** A case's tag: 'service' | 'minor' | 'major' | null. */
+export const WORK_TAGS = { service: 'Service', minor: 'Minor', major: 'Major' }
+export async function setCaseTag(id, tag) {
+  const { error } = await supabase.rpc('machinery_set_case_tag', { p_id: id, p_tag: tag || null })
+  if (error) throw ['PGRST202', '42883'].includes(error.code) ? new Error(TAG_SQL) : friendly(error)
+}
+/** Machine stopped? Yes / No. */
+export async function setCaseStopped(id, stopped) {
+  const { error } = await supabase.rpc('machinery_set_case_stopped', { p_id: id, p_stopped: Boolean(stopped) })
+  if (error) throw ['PGRST202', '42883'].includes(error.code) ? new Error(TAG_SQL) : friendly(error)
+}
+
 /** An update from HQ that the worker sees on their request (Worker CMMS). */
 export async function addCaseUpdate(caseId, body) {
   const { error } = await supabase.rpc('machinery_add_case_update', { p_case: caseId, p_body: body })
@@ -525,12 +538,12 @@ export async function listFleet(companyIds) {
 
 /** Repair / service requests still open, and those finished since `since` (YYYY-MM-DD). */
 export async function listJobs(since) {
-  const cols = 'id, case_no, case_type, status, machine_id, machine_name, problem, category, machine_stopped, stopped_from, fixed_on, opened_at, solved_at, urgent, benchmark_id, sender_name, supplier_id, sent_at'
+  const cols = 'id, case_no, case_type, status, machine_id, machine_name, problem, category, machine_stopped, stopped_from, fixed_on, opened_at, solved_at, urgent, benchmark_id, sender_name, supplier_id, sent_at, work_tag'
   const run = (c) =>
     supabase
       .from('machinery_cases')
       .select(c)
-      .in('case_type', ['repair_request', 'service_request'])
+      .eq('case_type', 'repair_request') // the monitor shows repair cases only, not service requests
       .or(`status.eq.pending,solved_at.gte.${since}`)
       .order('opened_at', { ascending: false })
       .limit(1000)
