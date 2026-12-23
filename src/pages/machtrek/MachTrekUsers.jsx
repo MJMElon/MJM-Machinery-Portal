@@ -3,6 +3,7 @@ import { Badge, Button, Card, Modal, Spinner } from '../../components/ui.jsx'
 import { IconPencil, IconPlus, IconX } from '../../components/icons.jsx'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { supabase } from '../../lib/supabase.js'
+import { listLocations } from '../../lib/companies.js'
 import { linkOffice, machineLabel } from '../../../machtrek/cmmsLink.js'
 
 // MachTrek → User setting: the people given MachTrek (Mantap: MANTAP User Setting →
@@ -15,6 +16,8 @@ export default function MachTrekUsers() {
   const { current } = useCompany()
   const [state, setState] = useState({ loading: true, users: [], machines: [], error: '' })
   const [editing, setEditing] = useState(null)
+  const [locations, setLocations] = useState([]) // the company's locations, each with its business
+  const [where, setWhere] = useState('') // '' all · 'b:<business>' · 'l:<location name>' · 'none'
 
   const load = useCallback(async () => {
     if (!current) return
@@ -33,9 +36,27 @@ export default function MachTrekUsers() {
   useEffect(() => {
     setState((s) => ({ ...s, loading: true }))
     load()
-  }, [load])
+    if (current) listLocations(current.id).then(setLocations).catch(() => setLocations([]))
+  }, [load, current])
 
   const byId = useMemo(() => new Map(state.machines.map((m) => [m.id, m])), [state.machines])
+  // A person's locations come from Mantap / Nursery (by name); the business is that of the company's location of the same name.
+  const norm = (v) => String(v || '').trim().toLowerCase()
+  const locOf = useMemo(() => {
+    const m = new Map()
+    for (const l of locations) for (const n of [l.name, l.short_name]) if (n) m.set(norm(n), l)
+    return m
+  }, [locations])
+  const businessOf = (name) => locOf.get(norm(name))?.business || ''
+  const businesses = [...new Set(locations.map((l) => l.business).filter(Boolean))].sort()
+  const locNames = [...new Set([...locations.map((l) => l.name), ...state.users.flatMap((u) => u.locations || [])].filter(Boolean))].sort((a, b) => a.localeCompare(b))
+  const shownUsers = state.users.filter((u) => {
+    const mine = u.locations || []
+    if (!where) return true
+    if (where === 'none') return mine.length === 0
+    if (where.startsWith('b:')) return mine.some((n) => businessOf(n) === where.slice(2))
+    return mine.some((n) => norm(n) === norm(where.slice(2)))
+  })
 
   if (state.loading)
     return (
@@ -46,7 +67,24 @@ export default function MachTrekUsers() {
 
   return (
     <div className="space-y-4 pb-6">
-      <h1 className="text-lg font-bold text-slate-800">User setting</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-lg font-bold text-slate-800">User setting</h1>
+        <select value={where} onChange={(e) => setWhere(e.target.value)} aria-label="Location" className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm">
+          <option value="">All locations ({state.users.length})</option>
+          {businesses.map((b) => (
+            <option key={'b' + b} value={'b:' + b}>
+              {b} (all its locations)
+            </option>
+          ))}
+          {locNames.map((n) => (
+            <option key={'l' + n} value={'l:' + n}>
+              {n}
+              {businessOf(n) ? ` · ${businessOf(n)}` : ''}
+            </option>
+          ))}
+          <option value="none">No location (office logins)</option>
+        </select>
+      </div>
       {state.error && <Card className="border-red-200 bg-red-50 p-4 text-sm text-red-700">{state.error}</Card>}
       <Card className="overflow-hidden">
         <table className="w-full text-left text-sm">
@@ -54,19 +92,32 @@ export default function MachTrekUsers() {
             <tr>
               <th className="px-4 py-2.5">Person</th>
               <th className="px-4 py-2.5">User ID</th>
+              <th className="px-4 py-2.5">Location</th>
               <th className="px-4 py-2.5">MachTrek</th>
               <th className="px-4 py-2.5">Machines</th>
               <th className="px-4 py-2.5" />
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {state.users.map((u) => {
+            {shownUsers.map((u) => {
               const role = ROLE[u.role]
               const mine = (u.machine_ids || []).map((id) => byId.get(id)).filter(Boolean)
               return (
                 <tr key={u.user_id}>
                   <td className="px-4 py-3 font-semibold text-slate-800">{u.full_name}</td>
                   <td className="px-4 py-3 text-slate-600">{u.login !== u.full_name ? u.login : ''}</td>
+                  <td className="px-4 py-3 text-slate-700">
+                    {(u.locations || []).length ? (
+                      (u.locations || []).map((n) => (
+                        <span key={n} className="block">
+                          {n}
+                          {businessOf(n) && <span className="text-xs text-slate-500"> · {businessOf(n)}</span>}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="text-xs text-slate-500">—</span>
+                    )}
+                  </td>
                   <td className="px-4 py-3">
                     {role ? <Badge color={role[1]}>{role[0]}</Badge> : <span className="text-xs text-slate-500">Not shown</span>}
                   </td>
@@ -91,10 +142,10 @@ export default function MachTrekUsers() {
                 </tr>
               )
             })}
-            {!state.users.length && !state.error && (
+            {!shownUsers.length && !state.error && (
               <tr>
-                <td colSpan={5} className="px-4 py-8 text-center text-sm text-slate-500">
-                  Nobody yet. Mantap worker logins of this company appear here after they open Mantap once.
+                <td colSpan={6} className="px-4 py-8 text-center text-sm text-slate-500">
+                  {state.users.length ? 'Nobody at this location.' : 'Nobody yet. Mantap worker logins of this company appear here after they open Mantap once.'}
                 </td>
               </tr>
             )}
