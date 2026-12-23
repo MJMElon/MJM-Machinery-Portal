@@ -67,7 +67,7 @@ function pageTitle(path) {
   if (path === '/') return ''
   if (path.startsWith('/suppliers')) return 'Supplier / Workshop Profile List'
   if (path.startsWith('/cmms/work')) return 'Maintenance Work Manage'
-  if (path.startsWith('/cmms/renewal')) return 'Machinery Renewal List'
+  if (path.startsWith('/cmms/machines')) return 'Machinery Profile'
   if (path.startsWith('/cmms')) return 'Machinery Manage'
   if (path.startsWith('/diesel/claims/review')) return 'All Claims Manage'
   if (path.startsWith('/diesel/claims')) return 'Fuel Claims'

@@ -79,10 +79,14 @@ const SERVICE_FIELDS = ['service_interval', 'last_service_smu', 'last_service_da
 const DATE_FIELDS = ['last_service_date', 'purchase_date', 'insurance_from', 'insurance_to', 'road_tax_from', 'road_tax_to', 'puspakom_from', 'puspakom_to']
 const TEXT_FIELDS = ['name', 'machine_type', 'brand', 'model', 'reg_no', 'serial_no', 'chassis_no', 'engine_no', 'service_unit', 'acc_code', 'notes', 'reg_card_path', 'resolution_path']
 
-export default function MachinePage({ mode }) {
+// As a page (/cmms/machines/:id …), or inside a floating window over the listing
+// (`float` given): then `machineId` is the machine and float(path) takes the place of a page change.
+export default function MachinePage({ mode, machineId, float }) {
   const { current, companies } = useCompany()
-  const { id } = useParams()
-  const navigate = useNavigate()
+  const params = useParams()
+  const id = float ? machineId : params.id
+  const go = useNavigate()
+  const navigate = (to, opts) => (float ? float(to) : go(to, opts))
   const access = useCmmsAccess(current?.id)
   const editing = mode === 'edit' || mode === 'new'
   const [form, setForm] = useState(EMPTY)
