@@ -1,6 +1,6 @@
 import { Fragment, Suspense, createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, Outlet, useLocation } from 'react-router-dom'
-import { MachineProfileIcon, MachineRecordIcon, RenewalIcon, WorkManageIcon } from '../../components/AppIcons.jsx'
+import { MachineProfileIcon, MachineRecordIcon, WorkManageIcon } from '../../components/AppIcons.jsx'
 import { IconChevron, IconConsolidate, IconRefresh } from '../../components/icons.jsx'
 import { EMBEDDED } from '../../components/Shell.jsx'
 import { Spinner } from '../../components/ui.jsx'
@@ -12,13 +12,12 @@ import { usePerms } from '../../lib/perms.js'
 // Renewal List follow it (WIDE); every other page always shows the chosen company.
 const Scope = createContext({ scope: 'company', setScope: () => {} })
 export const useCmmsScope = () => useContext(Scope)
-const WIDE = ['/cmms/work', '/cmms/renewal']
+const WIDE = ['/cmms/work', '/cmms/machines']
 
 // The pages of Machinery Manage. `sections`: the User Access sections whose "view" shows it
 // (Renewal goes with Machinery Profile); `master`: super admins and Machinery Manage admins only.
 const CMMS_PAGES = [
   { path: '/cmms/work', sections: ['work'] },
-  { path: '/cmms/renewal', sections: ['machines'] },
   { path: '/cmms/machines', sections: ['machines'] },
   { path: '/cmms/records', sections: ['records'] },
   { path: '/cmms/settings', master: true, home: true } // opened from the CMMS 2 main page, on its own
@@ -29,8 +28,7 @@ const CMMS_PAGES = [
 // `to` = path (+ query); `match` tells the two Monthly Record pages apart (same path).
 const NAV = [
   { to: '/cmms/work', label: 'Repair & Maintenance Work Manage', Icon: WorkManageIcon },
-  { to: '/cmms/renewal', label: 'Machinery Renewal List', Icon: RenewalIcon },
-  { to: '/cmms/machines', label: 'Machinery Profile', Icon: MachineProfileIcon, rest: true },
+  { to: '/cmms/machines', label: 'Machinery Profile', Icon: MachineProfileIcon },
   {
     key: 'monthly',
     label: 'Monthly Record',
@@ -46,7 +44,6 @@ const pathOf = (to) => to.split('?')[0]
 
 const PRELOAD = [
   () => import('./WorkManage.jsx'),
-  () => import('./MachineryProfile.jsx'),
   () => import('./MachineryRenewal.jsx'),
   () => import('./MachineryRecord.jsx')
 ]

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
+import MachinePage from './MachinePage.jsx'
+import { printMachineLabels } from '../../lib/machineMatch.js'
 import PageHeader from '../../components/PageHeader.jsx'
 import { Badge, Button, Card, Modal, Spinner, TextInput } from '../../components/ui.jsx'
-import { IconClock, IconImage, IconTrash } from '../../components/icons.jsx'
+import { IconClock, IconImage, IconPlus, IconTrash } from '../../components/icons.jsx'
 import { Float } from '../../components/CaseActionInfo.jsx'
 import { readRenewalDoc } from '../../lib/renewalDoc.js'
 import {
@@ -37,6 +39,10 @@ import { day, money, today } from '../../lib/format.js'
 // after those, the machines whose covers are all far off (soonest first);
 // machines with no record at all come last.
 const DUE_DAYS = 30
+// Machines filter: the value of a machine's type / brand / model, and whether it fits the choice
+const val = (m, k) => String((k === 'type' ? m.machine_type : m[k]) || '').trim().toUpperCase()
+const fits = (m, pick) => ['type', 'brand', 'model'].every((k) => !pick[k] || val(m, k) === pick[k])
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 export default function MachineryRenewal() {
   const { current, companies } = useCompany()
   const { scope } = useCmmsScope()
@@ -49,6 +55,12 @@ export default function MachineryRenewal() {
   const [q, setQ] = useState('')
   const [insurers, setInsurers] = useState([])
   const [dialog, setDialog] = useState(null) // { machine, kind }
+  const [profile, setProfile] = useState(null) // machine profile in the floating window: { mode: 'view' | 'edit' | 'new', id }
+  const [pick, setPick] = useState({ type: '', brand: '', model: '' }) // Machines filter: type → brand → model
+  const [filterOpen, setFilterOpen] = useState(false)
+  const filterBtn = useRef(null)
+  const [inactive, setInactive] = useState(false) // also list the inactive machines
+  const navigate = useNavigate()
 
   const load = useCallback(async () => {
     if (!current) return
@@ -76,10 +88,19 @@ export default function MachineryRenewal() {
   const canEdit = access.can('machines', 'edit') || access.can('machines', 'add')
   const cover = (m, kind) => ({ from: m[`${kind}_from`], to: m[`${kind}_to`], ref: m[`${kind}_no`], days: daysLeft(m[`${kind}_to`]) })
 
+  // The choices of the Machines filter come from the machines themselves, and each one narrows
+  // the next: a type lists only its brands, a type + brand only their models.
+  const listed = machines.filter((m) => inactive || machineStatus(m) !== 'inactive')
+  const choices = (k, upTo) => [...new Set(listed.filter((m) => fits(m, upTo)).map((m) => val(m, k)).filter(Boolean))].sort((a, b) => a.localeCompare(b))
+  const types = choices('type', {})
+  const brands = choices('brand', { type: pick.type })
+  const models = choices('model', { type: pick.type, brand: pick.brand })
+  const picked = Object.values(pick).filter(Boolean).length
+
   const rows = useMemo(() => {
     const t = q.trim().toLowerCase()
     // Active and insurance-only machines are tracked; inactive ones are not.
-    const list = machines.filter((m) => machineStatus(m) !== 'inactive' && (!t || [m.name, m.reg_no, machineNo(m), m.brand, m.model].some((v) => String(v || '').toLowerCase().includes(t))))
+    const list = machines.filter((m) => (inactive || machineStatus(m) !== 'inactive') && fits(m, pick) && (!t || [m.name, m.reg_no, machineNo(m), m.brand, m.model].some((v) => String(v || '').toLowerCase().includes(t))))
     const rank = (m) => {
       const days = RENEWAL_KINDS.map((k) => cover(m, k.key).days)
       // the first kind (insurance, road tax, Puspakom) that is expired or due soon
@@ -90,7 +111,8 @@ export default function MachineryRenewal() {
     }
     const ranks = new Map(list.map((m) => [m.id, rank(m)]))
     return list.sort((a, b) => ranks.get(a.id)[0] - ranks.get(b.id)[0] || ranks.get(a.id)[1] - ranks.get(b.id)[1] || String(a.reg_no || a.name).localeCompare(String(b.reg_no || b.name)))
-  }, [machines, q])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [machines, q, pick, inactive])
   const isDue = (m) => RENEWAL_KINDS.some((k) => cover(m, k.key).days != null && cover(m, k.key).days <= DUE_DAYS)
   const groups = [
     ['Due for renewal', rows.filter(isDue)],
@@ -105,7 +127,45 @@ export default function MachineryRenewal() {
       {error && <p className="rounded-xl bg-red-100 p-3 text-sm text-red-700">{error}</p>}
 
       <Card className="overflow-hidden">
-        <div className="flex justify-end border-b border-slate-200 px-5 py-3">
+        <div className="flex flex-wrap items-center justify-end gap-2 border-b border-slate-200 px-5 py-3">
+          {/* Inactive machines: a history button; pressed = they are listed too */}
+          <button
+            type="button"
+            aria-pressed={inactive}
+            onClick={() => setInactive((v) => !v)}
+            aria-label="Show inactive machines"
+            title={inactive ? 'Inactive machines are shown: click to hide them' : 'Show inactive machines'}
+            className={`mr-auto flex h-10 w-10 items-center justify-center rounded-lg border transition ${
+              inactive ? 'border-brand bg-brand text-white shadow' : 'border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+            }`}
+          >
+            <IconClock width={18} height={18} />
+          </button>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={!rows.length}
+            onClick={() => {
+              try {
+                printMachineLabels(rows.filter((m) => m.company_id === current.id), current.name)
+              } catch (e) {
+                setError(e.message)
+              }
+            }}
+            title="Code labels of the machines listed below, to stick next to the fuel filler of machines without a number plate"
+          >
+            Print labels
+          </Button>
+          {access.can('machines', 'add') && (
+            <Button variant="secondary" size="sm" onClick={() => navigate('/cmms/machines/import')}>
+              Import Excel
+            </Button>
+          )}
+          {access.can('machines', 'add') && (
+            <Button size="sm" onClick={() => setProfile({ mode: 'new' })}>
+              <IconPlus width={16} height={16} /> New machine
+            </Button>
+          )}
           <TextInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search reg no. / code…" className="h-10 sm:w-64" />
         </div>
         {loading ? (
@@ -113,38 +173,51 @@ export default function MachineryRenewal() {
             <Spinner className="h-7 w-7" />
           </div>
         ) : rows.length === 0 ? (
-          <p className="px-5 py-10 text-center text-sm text-slate-500">{machines.length ? 'Nothing matches the search.' : 'No machines yet. Add them under Machinery Profile.'}</p>
+          <p className="px-5 py-10 text-center text-sm text-slate-500">{machines.length ? 'Nothing matches the search or filter.' : 'No machines yet. Add one with “New machine”.'}{picked > 0 && <button type="button" onClick={() => setPick({ type: '', brand: '', model: '' })} className="ml-2 font-semibold text-brand underline">Clear filter</button>}</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[980px] table-fixed text-sm">
+            <table className="w-full min-w-[900px] table-fixed text-sm">
               {/* the three covers take the same width */}
               <colgroup>
                 <col className="w-12" />
                 <col />
                 {all && <col />}
-                {RENEWAL_KINDS.map((k) => [<col key={k.key + 'e'} className="w-[140px]" />, <col key={k.key + 'd'} className="w-[100px]" />])}
-                <col className="w-6" />
+                {RENEWAL_KINDS.map((k) => [<col key={k.key + 'e'} className="w-[128px]" />, <col key={k.key + 'd'} className="w-[88px]" />])}
+                <col className="w-2" />
               </colgroup>
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  <th className="px-4 py-2.5">#</th>
-                  {all && <th className="px-3 py-2.5">Company</th>}
-                  <th className="px-3 py-2.5">Reg no.</th>
+                  <th rowSpan={2} className="px-4 py-2.5">#</th>
+                  {all && <th rowSpan={2} className="px-3 py-2.5">Company</th>}
+                  <th rowSpan={2} className="px-3 py-2.5">
+                    <span className="flex items-center gap-2">
+                      Machines
+                      <button
+                        type="button"
+                        ref={filterBtn}
+                        onClick={() => setFilterOpen((v) => !v)}
+                        aria-label="Filter machines"
+                        title="Filter by type, brand and model"
+                        className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold normal-case tracking-normal ${picked ? 'border-brand bg-brand-light text-brand-dark' : 'border-slate-300 bg-white text-slate-600 hover:border-brand hover:text-brand'}`}
+                      >
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M3 5h18l-7 8v6l-4-2v-4z" />
+                        </svg>
+                        Filter{picked ? ` (${picked})` : ''}
+                      </button>
+                    </span>
+                  </th>
                   {RENEWAL_KINDS.map((k) => (
                     <th key={k.key} colSpan={2} className="border-l border-slate-200 px-3 py-2.5 text-center">
                       {k.label}
                     </th>
                   ))}
-                  <th className="w-12 px-3 py-2.5" />
+                  <th rowSpan={2} className="px-3 py-2.5" />
                 </tr>
-                <tr className="border-b border-slate-200 bg-slate-50/80 text-left text-[11px] font-medium uppercase tracking-wide text-slate-400">
-                  <th />
-                  <th />
-                  {all && <th />}
+                <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold uppercase tracking-wide text-slate-500">
                   {RENEWAL_KINDS.map((k) => (
                     <HeadCells key={k.key} />
                   ))}
-                  <th />
                 </tr>
               </thead>
               {groups.map(([title, list]) => (
@@ -161,12 +234,12 @@ export default function MachineryRenewal() {
                       {all && <td className="px-3 py-2 text-slate-600">{companyName.get(m.company_id) || ''}</td>}
                       <td className="px-3 py-2">
                         {/* The machine's profile opens from This company only; All companies is a list to look at */}
-                        {all ? (
-                          <span className="font-semibold text-slate-800">{m.reg_no || m.name}</span>
+                        {all || m.company_id !== current.id ? (
+                          <span className="text-sm font-semibold text-slate-800">{m.reg_no || m.name}</span>
                         ) : (
-                          <Link to={`/cmms/machines/${m.id}`} className="font-semibold text-slate-800 hover:text-brand">
+                          <button type="button" onClick={() => setProfile({ mode: 'view', id: m.id })} title="Open the machine profile" className="text-left text-sm font-semibold text-slate-800 hover:text-brand hover:underline">
                             {m.reg_no || m.name}
-                          </Link>
+                          </button>
                         )}
                         {m.reg_no && m.reg_no !== m.name && <span className="block text-xs text-slate-500">{m.name}</span>}
                       </td>
@@ -182,6 +255,54 @@ export default function MachineryRenewal() {
           </div>
         )}
       </Card>
+
+      {/* Machines filter: type, then brand, then model; each list follows the choice above it */}
+      {filterOpen && (
+        <Float anchor={filterBtn} side="bottom" onClose={() => setFilterOpen(false)} role="dialog" label="Filter machines" className="w-72 space-y-3 rounded-xl border border-slate-200 bg-white p-4 text-sm shadow-xl">
+          {[
+            ['type', 'Type', types],
+            ['brand', 'Brand', brands],
+            ['model', 'Model', models]
+          ].map(([k, label, list]) => (
+            <label key={k} className="block">
+              <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</span>
+              <select
+                value={pick[k]}
+                onChange={(e) => setPick((p) => (k === 'type' ? { type: e.target.value, brand: '', model: '' } : k === 'brand' ? { ...p, brand: e.target.value, model: '' } : { ...p, model: e.target.value }))}
+                className={cls}
+              >
+                <option value="">All</option>
+                {list.map((v) => (
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+          <button type="button" disabled={!picked} onClick={() => setPick({ type: '', brand: '', model: '' })} className="text-sm font-semibold text-brand underline disabled:text-slate-400 disabled:no-underline">
+            Clear filter
+          </button>
+        </Float>
+      )}
+
+      {/* The machine profile, in a floating window over the list */}
+      {profile && (
+        <Modal open wide="xl" onClose={() => { setProfile(null); load() }}>
+          <div className="pr-8">
+            <MachinePage
+              key={`${profile.mode}-${profile.id || ''}`}
+              mode={profile.mode}
+              machineId={profile.id}
+              float={(to) => {
+                const [, id, edit] = to.match(/^\/cmms\/machines(?:\/([^/]+))?(?:\/(edit))?$/) || []
+                setProfile(id ? { mode: edit ? 'edit' : 'view', id } : null)
+                load()
+              }}
+            />
+          </div>
+        </Modal>
+      )}
 
       {dialog && (
         <RenewalDialog
@@ -213,9 +334,10 @@ function Field({ label, children }) {
 
 // A date as day · month · year in three fixed-width parts, so every row lines up.
 function DateText({ d }) {
-  const [dd, mon, yy] = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(d + 'T00:00:00')).split(' ')
+  const [yy, mm, dd] = String(d).slice(0, 10).split('-')
+  const mon = MONTHS[Number(mm) - 1] || ''
   return (
-    <span className="inline-grid grid-cols-[1.4rem_2.2rem_2.6rem] gap-x-1 tabular-nums">
+    <span className="inline-grid grid-cols-[1.4rem_2rem_2.6rem] gap-x-1 tabular-nums">
       <span className="text-right">{dd}</span>
       <span className="text-center">{mon}</span>
       <span className="text-left">{yy}</span>
@@ -282,12 +404,12 @@ function CoverCells({ c, onEdit }) {
             type="button"
             onClick={onEdit}
             title={c.to ? 'Open the renewal' : 'Record a renewal'}
-            className="min-h-9 w-full rounded-lg px-2 font-medium tabular-nums text-slate-800 underline decoration-slate-300 decoration-dotted underline-offset-4 hover:bg-brand-light hover:text-brand-dark hover:decoration-brand"
+            className="min-h-9 w-full rounded-lg px-2 text-sm font-semibold tabular-nums text-slate-800 underline decoration-slate-300 decoration-dotted underline-offset-4 hover:bg-brand-light hover:text-brand-dark hover:decoration-brand"
           >
             {text}
           </button>
         ) : (
-          <span className="tabular-nums text-slate-700">{text}</span>
+          <span className="text-sm font-semibold tabular-nums text-slate-800">{text}</span>
         )}
       </td>
       <td className="px-3 py-2 text-center">{chip}</td>

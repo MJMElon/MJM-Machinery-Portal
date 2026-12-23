@@ -14,7 +14,6 @@ import DieselLayout from './pages/diesel/DieselLayout.jsx'
 // only fetches what it shows).
 const WorkManage = lazyPage(() => import('./pages/machinery/WorkManage.jsx'))
 const CaseDetail = lazyPage(() => import('./pages/machinery/CaseDetail.jsx'))
-const MachineryProfile = lazyPage(() => import('./pages/machinery/MachineryProfile.jsx'))
 const MachinePage = lazyPage(() => import('./pages/machinery/MachinePage.jsx'))
 const MachineImport = lazyPage(() => import('./pages/machinery/MachineImport.jsx'))
 const MachineryRenewal = lazyPage(() => import('./pages/machinery/MachineryRenewal.jsx'))
@@ -82,12 +81,12 @@ export default function App() {
             <Route path="work/mobile" element={<ToMantap to="/app/service" />} />
             <Route path="work/case/:id" element={<CaseDetail />} />
             <Route path="dashboard" element={<Navigate to="/cmms" replace />} />
-            <Route path="machines" element={<MachineryProfile />} />
+            <Route path="machines" element={<MachineryRenewal />} />
             <Route path="machines/new" element={<MachinePage key="new" mode="new" />} />
             <Route path="machines/import" element={<MachineImport />} />
             <Route path="machines/:id" element={<MachinePage key="view" mode="view" />} />
             <Route path="machines/:id/edit" element={<MachinePage key="edit" mode="edit" />} />
-            <Route path="renewal" element={<MachineryRenewal />} />
+            <Route path="renewal" element={<Navigate to="/cmms/machines" replace />} />
             <Route path="suppliers" element={<Navigate to="/suppliers" replace />} />
             <Route path="records" element={<MachineryRecord />} />
             <Route path="settings" element={<MasterSetting />} />
@@ -133,7 +132,7 @@ export default function App() {
           <Route path="/piece-rates" element={<MachTrekLayout section="piece_rate" />}>
             <Route index element={<MtPieceRates />} />
           </Route>
-          <Route path="/renewal" element={<Navigate to="/cmms/renewal" replace />} />
+          <Route path="/renewal" element={<Navigate to="/cmms/machines" replace />} />
           <Route path="/machinery" element={<Navigate to="/cmms" replace />} />
           <Route path="/machinery/*" element={<Navigate to="/cmms/work" replace />} />
         </Route>
