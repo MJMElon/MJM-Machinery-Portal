@@ -25,6 +25,23 @@ async function companyPeople(companyId) {
 }
 
 /**
+ * The blocks of Plantation Operation → Estate Info (Company Settings → Blocks), as MachTrek's
+ * areas: "UNE · A1" (location · division · phase · block). null = no answer (keep what is there).
+ */
+async function companyAreas(companyIds) {
+  const [b, l] = await Promise.all([
+    supabase.from('machinery_company_blocks').select('id, company_id, location_id, estate, division, phase, name, sort_order').in('company_id', companyIds).eq('source', 'port'),
+    supabase.from('machinery_company_locations').select('id, name, short_name').in('company_id', companyIds)
+  ])
+  if (b.error) return null // SQL not run yet, or no signal
+  const loc = new Map((l.data || []).map((x) => [x.id, x.short_name || x.name]))
+  const n = (x, y) => String(x || '').localeCompare(String(y || ''), undefined, { numeric: true })
+  return (b.data || [])
+    .sort((x, y) => n(x.estate, y.estate) || n(x.division, y.division) || n(x.phase, y.phase) || (x.sort_order || 0) - (y.sort_order || 0) || n(x.name, y.name))
+    .map((x) => ({ id: x.id, companyId: x.company_id, name: [loc.get(x.location_id) || x.estate, x.division, x.phase, x.name].filter(Boolean).join(' · ') }))
+}
+
+/**
  * Office portal: every company the person can see.
  * @param {{id:string,name:string}[]} companies
  */
@@ -33,8 +50,10 @@ export async function linkOffice(companies) {
   const ids = companies.map((c) => c.id)
   const { data, error } = await supabase.from('machinery_machines').select('*').in('company_id', ids)
   if (error) throw new Error(error.message)
+  // the newest blocks from Plantation Operation first (quietly: not set up yet is fine)
+  await supabase.functions.invoke('sync-port-blocks', { body: {} }).catch(() => {})
   const people = (await Promise.all(ids.map(companyPeople))).flat()
-  await linkFromCmms({ companies: companies.map((c) => ({ id: c.id, name: c.name })), machines: (data || []).map(toMachine), people })
+  await linkFromCmms({ companies: companies.map((c) => ({ id: c.id, name: c.name })), machines: (data || []).map(toMachine), people, areas: await companyAreas(ids) })
   requestSync()
 }
 
@@ -49,6 +68,6 @@ export async function linkWorker(company, me) {
   if (error) throw new Error(error.message)
   const people = (await companyPeople(company.id)).filter((p) => p.id !== me.id)
   people.push({ id: me.id, name: me.name, companyId: company.id, ensure: true })
-  await linkFromCmms({ companies: [{ id: company.id, name: company.name }], machines: (data || []).map(toMachine), people })
+  await linkFromCmms({ companies: [{ id: company.id, name: company.name }], machines: (data || []).map(toMachine), people, areas: await companyAreas([company.id]) })
   requestSync()
 }

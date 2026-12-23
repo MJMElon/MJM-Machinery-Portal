@@ -1094,7 +1094,7 @@ export async function countPending() {
  *   people[].ensure: make the operator record even if the person drives no machine yet
  *   people[].companyId: the company the person is working in now (Worker CMMS)
  */
-export async function linkFromCmms({ companies = [], machines = [], people = [] }) {
+export async function linkFromCmms({ companies = [], machines = [], people = [], areas = null }) {
   const now = nowISO()
   let changed = 0
   await db.transaction('rw', db.companies, db.machines, db.operators, async () => {
@@ -1169,6 +1169,30 @@ export async function linkFromCmms({ companies = [], machines = [], people = [] 
       }
     }
   })
+  // Areas = the blocks of Plantation Operation → Estate Info. A company that has blocks uses
+  // only those: its areas typed in MachTrek before are switched off (old records keep their name).
+  if (areas) {
+    await db.transaction('rw', db.areas, async () => {
+      const mine = new Set(companies.map((c) => c.id))
+      const withBlocks = new Set(areas.map((a) => a.companyId))
+      const wanted = new Map(areas.map((a) => [a.id, a]))
+      for (const a of areas) {
+        const cur = await db.areas.get(a.id)
+        if (!cur) {
+          await db.areas.put({ id: a.id, companyId: a.companyId, name: a.name, active: true, updatedAt: now, syncStatus: SyncStatus.PENDING })
+          changed++
+        } else if (cur.name !== a.name || cur.companyId !== a.companyId || !cur.active) {
+          await db.areas.update(a.id, { name: a.name, companyId: a.companyId, active: true, updatedAt: now, syncStatus: SyncStatus.PENDING })
+          changed++
+        }
+      }
+      for (const cur of await db.areas.toArray()) {
+        if (!cur.active || wanted.has(cur.id) || !mine.has(cur.companyId) || !withBlocks.has(cur.companyId)) continue
+        await db.areas.update(cur.id, { active: false, updatedAt: now, syncStatus: SyncStatus.PENDING })
+        changed++
+      }
+    })
+  }
   if (changed) emitChange()
   return changed
 }

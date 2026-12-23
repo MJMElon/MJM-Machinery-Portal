@@ -10,6 +10,7 @@ import {
   deleteLocation,
   fromIntranet,
   listBlocks,
+  syncPortBlocks,
   listLocations,
   parseNumbers,
   syncFromIntranet,
@@ -32,6 +33,8 @@ export default function CompanySettings() {
   const [blocks, setBlocks] = useState([])
   const [locations, setLocations] = useState([])
   const [machines, setMachines] = useState([])
+  const [syncing, setSyncing] = useState(false)
+  const [syncNote, setSyncNote] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -70,6 +73,24 @@ export default function CompanySettings() {
     )
 
   const blockTotal = blocks.reduce((n, b) => n + (Number(b.area_ha) || 0), 0)
+  // Blocks from Plantation Operation → Estate Info (read only here)
+  const fromPort = blocks.some((b) => b.source === 'port')
+  const hasDiv = blocks.some((b) => b.division)
+  const hasPhase = blocks.some((b) => b.phase)
+  const locName = new Map(locations.map((l) => [l.id, l.short_name || l.name]))
+  async function syncBlocks() {
+    setSyncing(true)
+    setSyncNote('')
+    try {
+      const r = await syncPortBlocks()
+      setSyncNote(`Synced: ${r.blocks} blocks of ${r.companies} compan${r.companies === 1 ? 'y' : 'ies'}${r.skipped ? ` · ${r.skipped} skipped (their company is not in CMMS 2)` : ''}.`)
+      await load()
+    } catch (e) {
+      setSyncNote(e.message || 'Could not sync.')
+    } finally {
+      setSyncing(false)
+    }
+  }
 
   return (
     <div className="space-y-5">
@@ -144,14 +165,52 @@ export default function CompanySettings() {
               <p className="font-semibold text-slate-800">Blocks</p>
               <p className="text-sm text-slate-500">
                 {blocks.length} block{blocks.length === 1 ? '' : 's'} · {fmtHa(blockTotal)}
+                {fromPort && ' · from Plantation Operation (Estate Info)'}
               </p>
             </div>
+            <Button variant="secondary" size="sm" disabled={syncing} onClick={syncBlocks} title="Bring the latest blocks from Plantation Operation → Estate Info">
+              {syncing ? 'Syncing…' : 'Sync from Plantation Operation'}
+            </Button>
           </div>
-          <AddBlock companyId={current.id} onAdded={load} onError={setError} />
+          {syncNote && <p className="border-b border-slate-200 bg-slate-50 px-5 py-2 text-sm text-slate-600">{syncNote}</p>}
+          {!fromPort && <AddBlock companyId={current.id} onAdded={load} onError={setError} />}
           {loading ? (
             <Loading />
           ) : blocks.length === 0 ? (
-            <p className="px-5 py-10 text-center text-sm text-slate-400">No blocks yet. Add the first one above.</p>
+            <p className="px-5 py-10 text-center text-sm text-slate-400">No blocks yet. Blocks come from Plantation Operation → Estate Info: press Sync.</p>
+          ) : fromPort ? (
+            // from Plantation Operation: read only here, changed there
+            <div className="max-h-[32rem] overflow-auto">
+              <table className="w-full min-w-[560px] text-sm">
+                <thead className="sticky top-0 bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <tr>
+                    <th className="px-5 py-2.5">Location</th>
+                    {hasDiv && <th className="px-3 py-2.5">Division</th>}
+                    {hasPhase && <th className="px-3 py-2.5">Phase</th>}
+                    <th className="px-3 py-2.5">Block</th>
+                    <th className="px-3 py-2.5 text-right">Area (ha)</th>
+                    <th className="px-3 py-2.5 text-right">Palms</th>
+                    <th className="px-5 py-2.5 text-right">Year planted</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {blocks.map((b) => (
+                    <tr key={b.id}>
+                      <td className="px-5 py-2 text-slate-700">{locName.get(b.location_id) || b.estate || '—'}</td>
+                      {hasDiv && <td className="px-3 py-2 text-slate-700">{b.division || '—'}</td>}
+                      {hasPhase && <td className="px-3 py-2 text-slate-700">{b.phase || '—'}</td>}
+                      <td className="px-3 py-2 font-semibold text-slate-800">
+                        {b.name}
+                        {b.source !== 'port' && <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-500">typed here</span>}
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums text-slate-700">{b.area_ha ?? '—'}</td>
+                      <td className="px-3 py-2 text-right tabular-nums text-slate-700">{b.palm_count ?? '—'}</td>
+                      <td className="px-5 py-2 text-right tabular-nums text-slate-700">{b.year_planted ?? '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           ) : (
             <div>
               <div className="hidden grid-cols-[minmax(0,1fr)_140px_minmax(0,1.4fr)_96px] gap-3 border-y border-slate-200 bg-slate-50/80 px-5 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500 md:grid">
