@@ -5,7 +5,7 @@ import { Spinner } from '../ui.jsx'
 import { IconConsolidate, IconPencil, IconRefresh, IconSend, IconX } from '../icons.jsx'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { caseNo, jobMessage } from '../../lib/cases.js'
-import { benchmarkOf, daysText, hoursText, jobHours, jobStart, listBenchmarks, WORK_TAGS, setCaseStopped, setCaseTag, addCaseNote, addCaseUpdate, caseStatusName, getMasterSetting, assignCase, listCaseActions, listFleet, listSuppliers, markCaseSent, listJobs, listLocationsOf } from '../../lib/cmms.js'
+import { benchmarkOf, downtimeHours, daysText, hoursText, jobHours, jobStart, listBenchmarks, WORK_TAGS, setCaseStopped, setCaseTag, addCaseNote, addCaseUpdate, caseStatusName, getMasterSetting, assignCase, listCaseActions, listFleet, listSuppliers, markCaseSent, listJobs, listLocationsOf } from '../../lib/cmms.js'
 
 // CMMS 2 main page → status dashboard, above the module boxes.
 //   Machinery status   running / all active machines (not inactive, not insurance only, no HQ
@@ -19,7 +19,7 @@ import { benchmarkOf, daysText, hoursText, jobHours, jobStart, listBenchmarks, W
 //                      notes, completed).
 const ymd = (d) => d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kuala_Lumpur' })
 const dmy = (d) => new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kuala_Lumpur' })
-const monthStart = () => ymd(new Date()).slice(0, 8) + '01'
+const yearStart = () => ymd(new Date()).slice(0, 5) + '01-01' // the KPI row counts this year
 
 export function StatusDashboard() {
   const { current, companies } = useCompany()
@@ -54,7 +54,7 @@ export function StatusDashboard() {
     let live = true
     setFleet(null)
     setError('')
-    Promise.all([listFleet(ids.split(',')), listJobs(monthStart()), listBenchmarks().catch(() => []), listLocationsOf(ids.split(','))])
+    Promise.all([listFleet(ids.split(',')), listJobs(yearStart()), listBenchmarks().catch(() => []), listLocationsOf(ids.split(','))])
       .then(([f, j, b, l]) => {
         if (!live) return
         setFleet(f)
@@ -82,7 +82,7 @@ export function StatusDashboard() {
   const byId = new Map(shown.map((m) => [m.id, m]))
   const mine = jobs.filter((j) => byId.has(j.machine_id))
   const open = mine.filter((j) => j.status === 'pending' && j.case_type === 'repair_request')
-  // repairs finished this month: how long a case took on average
+  // repairs finished this year: how long a case took on average
   const done = mine.filter((j) => j.status === 'solved' && j.case_type === 'repair_request')
   const isDown = (j) => j.machine_stopped && !j.fixed_on
   const down = new Set(open.filter(isDown).map((j) => j.machine_id))
@@ -136,10 +136,13 @@ export function StatusDashboard() {
       </div>
       {/* the sum of everything on the board: this company, or all companies */}
       {fleet != null && columns.length > 0 && (
-        <div className="mb-5 grid gap-3 sm:grid-cols-3">
-          <Sum label="Urgent case" value={mine.filter((j) => j.status === 'pending' && j.urgent).length} tone="red" />
-          <Sum label="Machine down" value={down.size} tone={down.size ? 'red' : 'green'} />
-          <Sum label="Average handling time" value={done.length ? (done.reduce((n, j) => n + jobHours(j), 0) / done.length / 24).toFixed(1) : '—'} unit="day/case" tone="amber" />
+        <div className="mb-5">
+          <KpiRow
+            urgent={mine.filter((j) => j.status === 'pending' && j.urgent).length}
+            downMonth={downtimeHours(mine, new Date(new Date().getFullYear(), new Date().getMonth(), 1))}
+            downYear={downtimeHours(mine, new Date(new Date().getFullYear(), 0, 1))}
+            avgDays={done.length ? done.reduce((n, j) => n + jobHours(j), 0) / done.length / 24 : null}
+          />
         </div>
       )}
       {error && <p className="mb-3 rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
@@ -192,22 +195,45 @@ export function StatusDashboard() {
   )
 }
 
-// One total of the board.
-function Sum({ label, value, tone, unit }) {
-  const c = { red: 'text-red-600', amber: 'text-amber-600', green: 'text-emerald-600' }[tone]
-  const glow = { red: 'from-red-100/80', amber: 'from-amber-100/80', green: 'from-emerald-100/80' }[tone]
+// The KPI row, the same on the CMMS 2 main page and in R&M Work Manage: urgent cases now, the
+// machine downtime of this month with this year's sum under it, and the average handling
+// time of the cases finished this year (it starts again every new year).
+const downText = (h) => (h < 24 ? hoursText(h) : daysText(h))
+export function KpiRow({ urgent, downMonth, downYear, avgDays }) {
+  const box = 'flex min-h-[5.5rem] flex-col justify-between rounded-2xl border border-white/80 bg-gradient-to-br via-white/70 to-white/40 px-5 py-3 shadow-[0_10px_30px_-10px_rgba(15,23,42,0.35),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-slate-900/5'
+  const title = 'text-xs font-bold uppercase tracking-[0.12em] text-slate-600'
+  const small = 'ml-1.5 text-xs font-semibold text-slate-500'
   return (
-    <div className={`flex min-h-[5.5rem] flex-col justify-between rounded-2xl border border-white/80 bg-gradient-to-br ${glow} via-white/70 to-white/40 px-5 py-3 shadow-[0_10px_30px_-10px_rgba(15,23,42,0.35),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-slate-900/5 backdrop-blur-md`}>
-      <span className="text-xs font-bold uppercase tracking-[0.12em] text-slate-600">{label}</span>
-      <span className={`self-end text-4xl font-extrabold leading-none tabular-nums ${c}`}>
-        {value}
-        {unit && <span className="ml-1.5 text-xs font-semibold text-slate-500">{unit}</span>}
-      </span>
+    <div className="grid gap-3 sm:grid-cols-3">
+      <div className={`${box} from-red-100/80`}>
+        <span className={title}>Urgent case</span>
+        <span className="self-end text-4xl font-extrabold leading-none tabular-nums text-red-600">{urgent}</span>
+      </div>
+      <div className={`${box} from-amber-100/80`}>
+        <span className={title}>Down time machine</span>
+        <span className="self-end text-right">
+          <span className="block text-4xl font-extrabold leading-none tabular-nums text-red-600">
+            {downText(downMonth)}
+            <span className={small}>/ this month</span>
+          </span>
+          <span className="mt-1 block text-base font-bold leading-none tabular-nums text-slate-700">
+            {downText(downYear)}
+            <span className={small}>/ this year</span>
+          </span>
+        </span>
+      </div>
+      <div className={`${box} from-emerald-100/80`}>
+        <span className={title}>Avg. case handling time</span>
+        <span className="self-end text-4xl font-extrabold leading-none tabular-nums text-amber-600">
+          {avgDays == null ? '—' : avgDays.toLocaleString('en-MY', { maximumFractionDigits: 1 })}
+          <span className={small}>days</span>
+        </span>
+      </div>
     </div>
   )
 }
 
-// A machine in repair on the board, short: case no. over the reg no., the machine's name under it,
+// A machine in repair on the board, short: case no. over the machine's name, the reg no. under it,
 // the downtime in hours on the right with days + hours under it. Click for the details.
 function RepairRow({ job, machine, down, onOpen }) {
   const h = jobHours(job)
@@ -215,9 +241,9 @@ function RepairRow({ job, machine, down, onOpen }) {
     <button type="button" onClick={onOpen} className="flex w-full items-center justify-between gap-3 rounded-xl border border-white bg-white px-3 py-2.5 text-left shadow-sm transition hover:border-brand/30 hover:shadow-md">
       <span className="min-w-0">
         {job.case_no != null && <span className="block text-[11px] font-semibold tabular-nums text-slate-400">{caseNo(job)}</span>}
-        <span className="block truncate text-sm font-bold text-slate-900">{machine?.reg_no || machine?.name || job.machine_name || 'Machine'}</span>
-        {/* the machine's own name (its nickname), when it is not the reg no. already shown */}
-        <span className="block truncate text-xs text-slate-500">{(machine?.reg_no && machine?.name !== machine.reg_no && machine?.name) || '—'}</span>
+        <span className="block truncate text-sm font-bold text-slate-900">{machine?.name || machine?.reg_no || job.machine_name || 'Machine'}</span>
+        {/* the reg no. under the machine's name, when there is one and it is not the name itself */}
+        <span className="block truncate text-xs text-slate-500">{(machine?.name && machine?.reg_no !== machine.name && machine?.reg_no) || '—'}</span>
       </span>
       <span className="shrink-0 text-right">
         <span className={`block text-lg font-extrabold tabular-nums ${down ? 'text-red-600' : 'text-slate-900'}`}>{hoursText(h)}</span>
@@ -488,8 +514,8 @@ export function Progress({ job, machine, company, onClose, onChanged, link = tru
                   {pending && job.urgent && <span className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] text-white">Urgent</span>}
                   <span className={`rounded-full px-2 py-0.5 text-[11px] normal-case tracking-normal ${stage.cls}`}>{stage.label}</span>
                 </p>
-                <p className="truncate text-xl font-extrabold text-slate-900">{machine?.reg_no || machine?.name || job.machine_name}</p>
-                {machine?.reg_no && machine?.name && machine.name !== machine.reg_no && <p className="truncate text-sm text-slate-500">{machine.name}</p>}
+                <p className="truncate text-xl font-extrabold text-slate-900">{machine?.name || machine?.reg_no || job.machine_name}</p>
+                {machine?.reg_no && machine?.name && machine.name !== machine.reg_no && <p className="truncate text-sm text-slate-500">{machine.reg_no}</p>}
               </div>
               <div className="shrink-0 text-right">
                 <p className={`text-2xl font-extrabold tabular-nums ${stopped && !job.fixed_on ? 'text-red-600' : 'text-slate-900'}`}>{(h / 24).toFixed(1)} d</p>

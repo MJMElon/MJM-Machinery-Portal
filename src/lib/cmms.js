@@ -519,6 +519,35 @@ export const jobStart = (c) => (c.machine_stopped && c.stopped_from ? dayStart(c
 export const jobEnd = (c) => (c.fixed_on ? dayStart(c.fixed_on) : c.status === 'solved' && c.solved_at ? new Date(c.solved_at) : null)
 /** Hours the job has taken so far (or took). */
 export const jobHours = (c, now = new Date()) => Math.max(0, ((jobEnd(c) || now) - jobStart(c)) / 3600000)
+/**
+ * Hours machines stood still between `from` and `to`: stopped cases, from the day the machine
+ * stopped until it ran again (or now). A machine's overlapping cases count once.
+ */
+export function downtimeHours(cases, from, to = new Date()) {
+  const byMachine = new Map()
+  for (const c of cases) {
+    if (!c.machine_stopped) continue
+    const start = Math.max(jobStart(c), from)
+    const end = Math.min(jobEnd(c) || to, to)
+    if (!(end > start)) continue
+    const key = c.machine_id || c.machine_name || c.id
+    byMachine.set(key, [...(byMachine.get(key) || []), [start, end]])
+  }
+  let ms = 0
+  for (const spans of byMachine.values()) {
+    spans.sort((a, b) => a[0] - b[0])
+    let [s, e] = spans[0]
+    for (const [s2, e2] of spans.slice(1)) {
+      if (s2 <= e) e = Math.max(e, e2)
+      else {
+        ms += e - s
+        ;[s, e] = [s2, e2]
+      }
+    }
+    ms += e - s
+  }
+  return ms / 3600000
+}
 /** "115 h" */
 export const hoursText = (h) => `${Math.round(h).toLocaleString('en-MY')} h`
 /** "4 d 19 h" (from a day up), else '' */

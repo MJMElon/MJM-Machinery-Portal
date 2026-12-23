@@ -7,10 +7,11 @@ import { useAuth } from '../../auth/AuthContext.jsx'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { CaseEditModal } from '../../components/CaseEditModal.jsx'
 import { caseNo, caseSummary, caseType, isRequest, isUrgent, jobMessage } from '../../lib/cases.js'
-import { approveCase, assignCase, closeCase, daysText, hoursText, jobEnd, jobStart, deleteCase, listMachines, listSuppliers, markCaseSent, sendToSupplier, setCaseCost, setCasePinned, solveCase, useCmmsAccess } from '../../lib/cmms.js'
+import { approveCase, assignCase, closeCase, downtimeHours, deleteCase, listMachines, listSuppliers, markCaseSent, sendToSupplier, setCaseCost, setCasePinned, solveCase, useCmmsAccess } from '../../lib/cmms.js'
 import { Progress } from '../../components/machinery/StatusDashboard.jsx'
 import { useCmmsScope } from './CmmsLayout.jsx'
 import WorkConsolidated from './WorkConsolidated.jsx'
+import { KpiRow } from '../../components/machinery/StatusDashboard.jsx'
 import { CaseWorkflowModal } from '../../components/CaseWorkflowModal.jsx'
 
 const TABS = [
@@ -150,16 +151,14 @@ function CompanyWork() {
   // ---- the three figures on top
   const urgentRows = filtered(pendingRows.filter((c) => isUrgent(c, machineById.get(c.machine_id))))
   const urgentCount = pendingRows.filter((c) => isUrgent(c, machineById.get(c.machine_id))).length
-  // Month / Year covers the three boxes. Urgent is what is urgent now, so it reads the same in both.
-  const [period, setPeriod] = useState('month') // 'month' | 'year'
   const now = new Date()
-  const periodStart = new Date(now.getFullYear(), period === 'month' ? now.getMonth() : 0, 1)
-  const downHours = downtimeHours([...pendingRows, ...solvedAll], periodStart, now)
-  // Request → case closed, for requests solved in the period (in house records are solved at once: not counted).
+  const yearStart = new Date(now.getFullYear(), 0, 1)
+  const stopped = [...pendingRows, ...solvedAll]
+  // Request → case closed, for requests solved this year (in house records are solved at once: not counted).
   const solveDays = solvedRows
     .map((c) => [c._request || c, c])
     .filter(([head, c]) => isRequest(head) && head.opened_at && (head.solved_at || c.solved_at))
-    .filter(([head, c]) => new Date(head.solved_at || c.solved_at) >= periodStart)
+    .filter(([head, c]) => new Date(head.solved_at || c.solved_at) >= yearStart)
     .map(([head, c]) => Math.max(0, (new Date(head.solved_at || c.solved_at) - new Date(head.opened_at)) / 86400000))
   const avgSolve = solveDays.length ? solveDays.reduce((a, b) => a + b, 0) / solveDays.length : null
 
@@ -192,36 +191,8 @@ function CompanyWork() {
         </p>
       )}
 
-      <div className="space-y-2 xl:max-w-[60%]">
-        <div className="flex justify-center">
-          <span className="flex rounded-lg bg-slate-200 p-0.5 text-xs font-bold" role="group" aria-label="Period of the figures">
-            {[['month', 'Month'], ['year', 'Year']].map(([k, label]) => (
-              <button
-                key={k}
-                type="button"
-                aria-pressed={period === k}
-                onClick={() => setPeriod(k)}
-                className={`h-8 rounded-md px-5 transition ${period === k ? 'bg-slate-900 text-white shadow' : 'text-slate-600 hover:text-slate-900'}`}
-              >
-                {label}
-              </button>
-            ))}
-          </span>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Tile label="Urgent" value={urgentCount} sub="Urgent now: pending cases marked urgent, or a late service request" />
-          <Tile
-            label="Cumulative machine downtime"
-            value={downHours < 24 ? hoursText(downHours) : daysText(downHours)}
-            sub={`Breakdowns this ${period}: from the day a machine stopped until it ran again`}
-          />
-          <Tile
-            label="Average case solve time"
-            value={avgSolve == null ? '—' : `${avgSolve.toLocaleString('en-MY', { maximumFractionDigits: 1 })} day${avgSolve === 1 ? '' : 's'}`}
-            sub={`From request to case closed · ${solveDays.length} request${solveDays.length === 1 ? '' : 's'} solved this ${period}`}
-          />
-        </div>
-      </div>
+      {/* the same KPI row as the Machine Repair Monitor on the CMMS 2 main page */}
+      <KpiRow urgent={urgentCount} downMonth={downtimeHours(stopped, new Date(now.getFullYear(), now.getMonth(), 1), now)} downYear={downtimeHours(stopped, yearStart, now)} avgDays={avgSolve} />
 
       {urgentRows.length > 0 && (
         <Card className="overflow-hidden ring-2 ring-red-300">
@@ -385,48 +356,6 @@ function CompanyWork() {
       {editing && <CaseEditModal c={editing} machines={machines} suppliers={suppliers} onClose={() => setEditing(null)} onSaved={reload} />}
     </div>
   )
-}
-
-// A count: a clear title and the number, in the middle of the box. `top`: a switch above the
-// title. `sub` is only the hover text. (The numbers turn red by limits set in Master Setting: later.)
-function Tile({ label, value, sub }) {
-  return (
-    <Card className="flex flex-col items-center justify-center px-3 py-3 text-center" title={sub}>
-      <p className="text-base font-bold leading-tight text-slate-800">{label}</p>
-      <p className="mt-1 font-display text-3xl font-extrabold tabular-nums text-blue-600">{value}</p>
-    </Card>
-  )
-}
-
-/**
- * Hours machines stood still between `from` and `to`: breakdown cases, from the
- * day the machine stopped until it ran again (or now). A machine's overlapping
- * cases (a request and its record) count once.
- */
-function downtimeHours(cases, from, to) {
-  const byMachine = new Map()
-  for (const c of cases) {
-    if (!c.machine_stopped) continue
-    const start = Math.max(jobStart(c), from)
-    const end = Math.min(jobEnd(c) || to, to)
-    if (!(end > start)) continue
-    const key = c.machine_id || c.machine_name || c.id
-    byMachine.set(key, [...(byMachine.get(key) || []), [start, end]])
-  }
-  let ms = 0
-  for (const spans of byMachine.values()) {
-    spans.sort((a, b) => a[0] - b[0])
-    let [s, e] = spans[0]
-    for (const [s2, e2] of spans.slice(1)) {
-      if (s2 <= e) e = Math.max(e, e2)
-      else {
-        ms += e - s
-        ;[s, e] = [s2, e2]
-      }
-    }
-    ms += e - s
-  }
-  return ms / 3600000
 }
 
 // Cost of a case that is already solved (in house records are solved at once).

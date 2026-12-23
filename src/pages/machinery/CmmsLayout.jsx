@@ -149,23 +149,24 @@ function SideTab({ pages, path, onRefresh }) {
   }, [path, search])
   const base = 'flex min-h-11 shrink-0 items-center gap-2.5 rounded-xl px-3 py-1.5 text-left text-sm font-semibold leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40'
   const tone = (on) => (on ? 'bg-brand-light text-brand-dark' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900')
-  // At the right corner of the open tab: All companies (the pages that follow it) and the refresh of that page
+  // A row of its own above the first tab, on the right: All companies (on the pages that follow it) and the refresh of the open page
+  const openPath = pages.find((p) => path === p.path || path.startsWith(p.path + '/'))?.path
   const tool = 'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40'
-  const tools = (i) => (
-    <span className="flex shrink-0 items-center gap-0.5 pr-1.5">
-      {WIDE.includes(pathOf(i.to)) && (
+  const tools = (
+    <span className="flex shrink-0 items-center justify-end gap-1 lg:pb-1">
+      {WIDE.includes(openPath) && (
         <button
           type="button"
           aria-pressed={scope === 'all'}
           onClick={() => setScope(scope === 'all' ? 'company' : 'all')}
           aria-label="All companies"
           title={scope === 'all' ? 'Showing all companies: click for this company only' : 'Show all companies'}
-          className={`${tool} ${scope === 'all' ? 'bg-brand text-white shadow' : 'text-brand-dark hover:bg-white'}`}
+          className={`${tool} ${scope === 'all' ? 'border border-brand bg-brand text-white shadow' : 'border border-slate-200 text-slate-600 hover:bg-slate-100'}`}
         >
           <IconConsolidate width={17} height={17} />
         </button>
       )}
-      <button type="button" onClick={onRefresh} aria-label="Refresh this page" title="Refresh this page" className={`${tool} text-brand-dark hover:bg-white`}>
+      <button type="button" onClick={onRefresh} aria-label="Refresh this page" title="Refresh this page" className={`${tool} border border-slate-200 text-slate-600 hover:bg-slate-100`}>
         <IconRefresh width={16} height={16} />
       </button>
     </span>
@@ -176,6 +177,7 @@ function SideTab({ pages, path, onRefresh }) {
       aria-label="Machinery Manage pages"
       className="relative mb-5 flex gap-1.5 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm print:hidden lg:sticky lg:top-[100px] lg:mb-0 lg:w-[16.5rem] lg:shrink-0 lg:flex-col lg:p-2"
     >
+      {tools}
       {nav.map((n, idx) => (
         <Fragment key={n.key || n.to}>
           {n.rest && idx > 0 && !nav[idx - 1].rest && <span className="hidden border-t border-slate-200 lg:my-1 lg:block" />}
@@ -192,7 +194,6 @@ function SideTab({ pages, path, onRefresh }) {
                       <Link to={i.to} aria-current={isActive(i) ? 'page' : undefined} className={`${base} min-w-0 flex-1`}>
                         <span className="whitespace-nowrap lg:whitespace-normal">{i.label}</span>
                       </Link>
-                      {isActive(i) && tools(i)}
                     </div>
                   ))}
                 </div>
@@ -203,7 +204,6 @@ function SideTab({ pages, path, onRefresh }) {
               <Link to={n.to} aria-current={isActive(n) ? 'page' : undefined} className={`${base} min-w-0 flex-1`}>
                 <span className="whitespace-nowrap lg:whitespace-normal">{n.label}</span>
               </Link>
-              {isActive(n) && tools(n)}
             </div>
           )}
         </Fragment>
