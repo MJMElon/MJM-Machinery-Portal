@@ -180,7 +180,7 @@ export default function AddTask() {
   )
   // "Kerja jam" (the machine's hourly rate) is offered with the machine's rates.
   const rateOptions = useMemo(
-    () => (shared.machineId ? [kerjaJamRate((machines || []).find((m) => m.id === shared.machineId)), ...(rates || [])] : []),
+    () => (shared.machineId ? [kerjaJamRate((machines || []).find((m) => m.id === shared.machineId), rates), ...(rates || [])] : []),
     [shared.machineId, machines, rates]
   )
 

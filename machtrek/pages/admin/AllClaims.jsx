@@ -1,8 +1,9 @@
 import { useMemo } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { getCompany, getMonthTasks, listOperators } from '../../db/repo.js'
+import { getCompany, getMonthTasks, listOperators, isMonthLocked, listMachines, listPieceRates } from '../../db/repo.js'
 import { TaskStatus } from '../../db/models.js'
+import { isKerjaJam, liveAmount, liveRate, rateBook } from '../../lib/claimRate.js'
 import { monthKeyOf, monthLabel, claimPdfName } from '../../lib/format.js'
 import PageHeader from '../../components/PageHeader.jsx'
 import { Button, Spinner, EmptyState } from '../../components/ui.jsx'
@@ -20,20 +21,21 @@ const todayStr = () => {
 
 // Section A rows for one operator: completed piece-rate work, split by work type
 // + area (e.g. "Compact jalan (Phase 1)"), same as the single claim form.
-function buildAutoRows(tasks) {
+function buildAutoRows(tasks, book = null) {
   const map = new Map()
   for (const t of tasks) {
-    const rateKey = t.pieceRateId || `name:${t.pieceRateName || 'Work'}`
+    // Kerja jam is the machine's own hour rate, so it is a row per machine
+    const rateKey = t.pieceRateId || `name:${t.pieceRateName || 'Work'}${isKerjaJam(t) ? `:${t.machineId || ''}` : ''}`
     const areaKey = t.areaId || `name:${(t.areaName || '').trim().toLowerCase()}`
     const k = `${rateKey}__${areaKey}`
     if (!map.has(k)) {
       const work = t.pieceRateName || 'Work'
       const loc = (t.areaName || '').trim()
-      map.set(k, { desc: loc ? `${work} (${loc})` : work, work, loc, unit: t.unit || '', rate: t.unitPrice || 0, qty: 0, amount: 0 })
+      map.set(k, { desc: loc ? `${work} (${loc})` : work, work, loc, unit: t.unit || '', rate: book ? liveRate(t, book) : t.unitPrice || 0, qty: 0, amount: 0 })
     }
     const r = map.get(k)
     r.qty += Number(t.quantity) || 0
-    r.amount += Number(t.amount) || 0
+    r.amount += book ? liveAmount(t, book) : Number(t.amount) || 0
   }
   // Hide rows that contribute nothing — e.g. work completed without a quantity
   // (0 jumlah unit and 0 amount) — so they don't clutter the claim.
@@ -142,6 +144,11 @@ export default function AllClaims() {
   const company = useLiveQuery(async () => (await getCompany(companyId)) ?? null, [companyId])
   const operators = useLiveQuery(() => listOperators({ includeInactive: true }), [], undefined)
   const tasks = useLiveQuery(() => getMonthTasks({ monthKey }), [monthKey], undefined)
+  // Each machine's own piece rates (a locked month keeps the figures it was locked with)
+  const locked = useLiveQuery(() => isMonthLocked(monthKey), [monthKey], false)
+  const allMachines = useLiveQuery(() => listMachines({ includeInactive: true }), [], [])
+  const allRates = useLiveQuery(() => listPieceRates({ includeInactive: true }), [], [])
+  const book = useMemo(() => (locked ? null : rateBook(allMachines, allRates)), [locked, allMachines, allRates])
 
   const claims = useMemo(() => {
     if (!operators || !tasks) return []
@@ -161,7 +168,7 @@ export default function AllClaims() {
       .map(([opId, opTasks]) => {
         const o = operators.find((x) => x.id === opId)
         if (!o) return null
-        const autoRows = buildAutoRows(opTasks)
+        const autoRows = buildAutoRows(opTasks, book)
         const extraA = []
         if (o.basicSalary != null) extraA.push({ desc: 'Gaji Bulanan', unit: 'Sebulan', rate: String(o.basicSalary), qty: '1' })
         if (o.phoneAllowance != null) extraA.push({ desc: 'Elaun telephone', unit: 'Sebulan', rate: String(o.phoneAllowance), qty: '1' })
@@ -173,7 +180,7 @@ export default function AllClaims() {
       })
       .filter(Boolean)
       .sort((a, b) => (a.operator.name || '').localeCompare(b.operator.name || ''))
-  }, [operators, tasks, companyId])
+  }, [operators, tasks, companyId, book])
 
   // Set the document title so "Save as PDF" defaults to a tidy filename, then
   // restore it once the print dialog closes.

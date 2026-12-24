@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { getMonthTasks, listCompanies } from '../../db/repo.js'
+import { getMonthTasks, listCompanies, listMachines, listPieceRates, isMonthLocked } from '../../db/repo.js'
+import { liveAmount, rateBook } from '../../lib/claimRate.js'
+import { formatHours } from '../../lib/duration.js'
 import { TaskStatus } from '../../db/models.js'
-import { monthKeyOf, monthLabel, shiftMonth, formatQty } from '../../lib/format.js'
+import { monthKeyOf, monthLabel, shiftMonth, formatQty, formatMoney } from '../../lib/format.js'
 import { Button, Card, Select, Spinner, TextInput } from '../../components/ui.jsx'
-import { IconPlus } from '../../components/icons.jsx'
+import { IconChevron, IconPlus } from '../../components/icons.jsx'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import AddWorkModal from './AddWorkModal.jsx'
 
@@ -22,17 +24,43 @@ export default function WorkListing() {
   const companyId = user?.companyId || '' // the company chosen in CMMS 2 (top left)
   const [adding, setAdding] = useState(false)
   const [q, setQ] = useState('')
+  const [machineF, setMachineF] = useState('') // filter: one machine ('' = all)
+  const [operatorF, setOperatorF] = useState('') // filter: one operator ('' = all)
+  // the amounts at each machine's own piece rates (a locked month keeps its figures)
+  const locked = useLiveQuery(() => isMonthLocked(monthKey), [monthKey], false)
+  const allMachines = useLiveQuery(() => listMachines({ includeInactive: true }), [], [])
+  const allRates = useLiveQuery(() => listPieceRates({ includeInactive: true }), [], [])
+  const book = useMemo(() => (locked ? null : rateBook(allMachines, allRates)), [locked, allMachines, allRates])
   const companies = useLiveQuery(() => listCompanies({ includeInactive: true }), [], [])
   const tasks = useLiveQuery(() => getMonthTasks({ monthKey }), [monthKey], undefined)
   const companyName = useMemo(() => new Map((companies || []).map((c) => [c.id, c.shortName || c.name])), [companies])
   const months = Array.from({ length: 12 }, (_, i) => shiftMonth(monthKeyOf(new Date()), -i))
 
+  // the machines and operators of this month (this company), for the two filters
+  const inCompany = useMemo(() => (tasks || []).filter((r) => !companyId || r.companyId === companyId), [tasks, companyId])
+  const pickList = (idOf, nameOf) => [...new Map(inCompany.filter((r) => idOf(r)).map((r) => [idOf(r), nameOf(r) || '—'])).entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1]), undefined, { numeric: true }))
+  const machineList = pickList((r) => r.machineId, (r) => r.machineName)
+  const operatorList = pickList((r) => r.operatorId, (r) => String(r.operatorName || '').replace(/\s*[(\[][^)\]]*[)\]]\s*$/, ''))
+
   const rows = useMemo(() => {
     const t = q.trim().toLowerCase()
-    return (tasks || [])
-      .filter((r) => (!companyId || r.companyId === companyId) && (!t || [r.machineName, r.operatorName, r.pieceRateName, r.areaName, r.notes].some((v) => String(v || '').toLowerCase().includes(t))))
+    return inCompany
+      .filter((r) => (!machineF || r.machineId === machineF) && (!operatorF || r.operatorId === operatorF) && (!t || [r.machineName, r.operatorName, r.pieceRateName, r.areaName, r.notes].some((v) => String(v || '').toLowerCase().includes(t))))
       .sort((a, b) => String(b.dayKey).localeCompare(String(a.dayKey)) || String(b.startTime || '').localeCompare(String(a.startTime || '')))
-  }, [tasks, companyId, q])
+  }, [inCompany, q, machineF, operatorF])
+
+  // the month summary of what is listed: amount, records, working days, hours
+  const summary = useMemo(() => {
+    const done = rows.filter((r) => r.status === TaskStatus.COMPLETED)
+    return {
+      amount: done.reduce((s, r) => s + (book ? liveAmount(r, book) : Number(r.amount) || 0), 0),
+      records: rows.length,
+      days: new Set(done.map((r) => r.dayKey).filter(Boolean)).size,
+      minutes: done.reduce((s, r) => s + (Number(r.durationMinutes) || 0), 0),
+      open: rows.length - done.length
+    }
+  }, [rows, book])
+  const atCurrent = monthKey >= monthKeyOf(new Date())
 
   // the total of each unit (trips with trips, metres with metres)
   const totals = useMemo(() => {
@@ -43,6 +71,34 @@ export default function WorkListing() {
 
   return (
     <div className="space-y-3 pb-4">
+      {/* The month: what the listed work comes to (each machine's own piece rates) */}
+      <Card className="p-4">
+        <div className="flex items-center justify-between">
+          <button type="button" onClick={() => setMonthKey(shiftMonth(monthKey, -1))} className="flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100" aria-label="Previous month">
+            <IconChevron width={20} height={20} className="rotate-180" />
+          </button>
+          <div className="text-center">
+            <p className="text-sm font-semibold text-slate-700">{monthLabel(monthKey)}</p>
+            <p className="text-2xl font-bold text-slate-900">{formatMoney(summary.amount, 'RM')}</p>
+          </div>
+          <button type="button" onClick={() => setMonthKey(shiftMonth(monthKey, 1))} disabled={atCurrent} className="flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 disabled:opacity-30" aria-label="Next month">
+            <IconChevron width={20} height={20} />
+          </button>
+        </div>
+        <div className="mt-3 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-slate-500">
+          <span>{summary.records} records</span>
+          <span>·</span>
+          <span>{summary.days} working days</span>
+          <span>·</span>
+          <span>{formatHours(summary.minutes)}</span>
+          {summary.open > 0 && (
+            <>
+              <span>·</span>
+              <span className="text-amber-600">{summary.open} unfinished</span>
+            </>
+          )}
+        </div>
+      </Card>
       <Card className="overflow-hidden">
         <h2 className="border-b border-slate-200 px-4 py-3 text-center font-display text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl">Machinery Work Done Record</h2>
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 p-3">
@@ -50,6 +106,22 @@ export default function WorkListing() {
             {months.map((m) => (
               <option key={m} value={m}>
                 {monthLabel(m)}
+              </option>
+            ))}
+          </Select>
+          <Select value={machineF} onChange={(e) => setMachineF(e.target.value)} className="h-10 sm:w-56" aria-label="Machine">
+            <option value="">All machines</option>
+            {machineList.map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </Select>
+          <Select value={operatorF} onChange={(e) => setOperatorF(e.target.value)} className="h-10 sm:w-48" aria-label="Operator">
+            <option value="">All operators</option>
+            {operatorList.map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
               </option>
             ))}
           </Select>
