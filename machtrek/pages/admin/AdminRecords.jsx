@@ -4,7 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { getMonthTasks, getMachineMonthTasks, listOperators, listMachines, listCompanies, isMonthLocked, listTracks } from '../../db/repo.js'
 import AddWorkModal from './AddWorkModal.jsx'
 import { db, getMeta } from '../../db/database.js'
-import { monthKeyOf, monthLabel } from '../../lib/format.js'
+import { monthKeyOf, monthLabel, personName } from '../../lib/format.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import MonthSummary from '../../components/MonthSummary.jsx'
 import { Button, Card, Select, EmptyState, Spinner } from '../../components/ui.jsx'
@@ -222,7 +222,7 @@ export default function AdminRecords() {
                   on ? 'border-brand text-brand' : 'border-transparent text-slate-500'
                 }`}
               >
-                {o.name}
+                {personName(o.name)}
                 {o.active ? '' : ' ·'}
               </button>
             )

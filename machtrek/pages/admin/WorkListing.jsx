@@ -5,7 +5,7 @@ import { getMonthTasks, listCompanies, listMachines, listPieceRates, isMonthLock
 import { liveAmount, rateBook } from '../../lib/claimRate.js'
 import { formatHours } from '../../lib/duration.js'
 import { TaskStatus } from '../../db/models.js'
-import { monthKeyOf, monthLabel, shiftMonth, formatQty, formatMoney } from '../../lib/format.js'
+import { monthKeyOf, monthLabel, shiftMonth, formatQty, formatMoney, personName } from '../../lib/format.js'
 import { Button, Card, Select, Spinner, TextInput } from '../../components/ui.jsx'
 import { IconChevron, IconPlus } from '../../components/icons.jsx'
 import { useAuth } from '../../auth/AuthContext.jsx'
@@ -40,7 +40,7 @@ export default function WorkListing() {
   const inCompany = useMemo(() => (tasks || []).filter((r) => !companyId || r.companyId === companyId), [tasks, companyId])
   const pickList = (idOf, nameOf) => [...new Map(inCompany.filter((r) => idOf(r)).map((r) => [idOf(r), nameOf(r) || '—'])).entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1]), undefined, { numeric: true }))
   const machineList = pickList((r) => r.machineId, (r) => r.machineName)
-  const operatorList = pickList((r) => r.operatorId, (r) => String(r.operatorName || '').replace(/\s*[(\[][^)\]]*[)\]]\s*$/, ''))
+  const operatorList = pickList((r) => r.operatorId, (r) => personName(r.operatorName))
 
   const rows = useMemo(() => {
     const t = q.trim().toLowerCase()
@@ -170,7 +170,7 @@ export default function WorkListing() {
                         {r.machineName || '—'}
                         {!companyId && r.companyId && <span className="block text-xs font-normal text-slate-400">{companyName.get(r.companyId) || ''}</span>}
                       </td>
-                      <td className="break-words px-3 py-2.5 text-slate-700">{r.operatorName || '—'}</td>
+                      <td className="break-words px-3 py-2.5 text-slate-700">{personName(r.operatorName) || '—'}</td>
                       <td className="break-words px-3 py-2.5 text-slate-700">{r.pieceRateName || <span className="text-amber-600">In progress</span>}</td>
                       <td className="px-3 py-2.5 text-right font-semibold tabular-nums text-slate-900">{done && r.quantity != null ? formatQty(r.quantity, r.unit || '') : '—'}</td>
                       <td className="break-words px-3 py-2.5 text-slate-700">{r.areaName || '—'}</td>

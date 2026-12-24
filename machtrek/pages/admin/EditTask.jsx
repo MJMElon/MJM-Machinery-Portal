@@ -20,7 +20,7 @@ import {
 const DistanceRecorder = lazy(() => import('../../components/DistanceRecorder.jsx'))
 import { getMeta } from '../../db/database.js'
 import { TaskStatus, GpsSource, HOURLY_RATE_NAME } from '../../db/models.js'
-import { toLocalInput, fromLocalInput, formatMoney, formatRate, dayKeyOf, monthKeyOf, formatLatLng, parseLatLng } from '../../lib/format.js'
+import { toLocalInput, fromLocalInput, formatMoney, formatRate, dayKeyOf, monthKeyOf, formatLatLng, parseLatLng, personName } from '../../lib/format.js'
 import { minutesBetween, formatHours, hoursQty } from '../../lib/duration.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import PageHeader from '../../components/PageHeader.jsx'
@@ -372,7 +372,7 @@ export default function EditTask() {
             <option value="">Choose…</option>
             {availableOperators.map((o) => (
               <option key={o.id} value={o.id}>
-                {o.name}
+                {personName(o.name)}
                 {o.active ? '' : ' (inactive)'}
               </option>
             ))}
@@ -672,7 +672,7 @@ export default function EditTask() {
             readOnly
             tracks={taskTracks || []}
             boundary={(companies || []).find((c) => c.id === task.companyId)?.boundary || null}
-            title={`${task.operatorName || 'Operator'} · ${task.pieceRateName || 'Work'}`}
+            title={`${personName(task.operatorName) || 'Operator'} · ${task.pieceRateName || 'Work'}`}
             // Site + HQ admin may draw a path; only HQ admin may delete one.
             canDraw={!locked}
             canDelete={user?.role === 'admin' && !locked}

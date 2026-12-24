@@ -177,7 +177,7 @@ function UserEditor({ user, company, machines, users, businessOf, locIdOf, onClo
   const myLocs = new Set((user.locations || []).map((n) => locIdOf?.(n)).filter(Boolean))
   const byLocation = myLocs.size > 0 && !everywhere
   const atMine = (m) => !byLocation || myLocs.has(m.location_id)
-  const nameOf = new Map(users.map((u) => [u.user_id, u.full_name]))
+  const nameOf = new Map(users.map((u) => [u.user_id, plainName(u.full_name)]))
   const mine = machines.filter((m) => picked.has(m.id)).sort(byType)
   const shown = machines.filter((m) => atMine(m) && (!q.trim() || `${machineLabel(m)} ${m.reg_no || ''} ${m.machine_type || ''}`.toLowerCase().includes(q.trim().toLowerCase()))).sort(byType)
   const toggle = (id) =>

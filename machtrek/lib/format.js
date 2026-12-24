@@ -182,3 +182,6 @@ export function formatGps(gps) {
   if (!gps || gps.lat == null || gps.lng == null) return 'No location'
   return `${gps.lat.toFixed(5)}, ${gps.lng.toFixed(5)}`
 }
+
+/** A person's name without the user ID some logins carry after it: "Ramli (RAMLI47)" → "Ramli". */
+export const personName = (n) => String(n || '').replace(/\s*[(\[][^)\]]*[)\]]\s*$/, '').trim() || String(n || '')

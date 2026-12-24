@@ -4,7 +4,7 @@ import 'leaflet/dist/leaflet.css'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { TrackRecorder, MAX_ACCURACY_M, START_ACCURACY_M, trackDistance } from '../lib/geotrack.js'
 import { addTrack, listTracks, deleteTrack, updateTrackPoints } from '../db/repo.js'
-import { monthKeyOf, monthLabel } from '../lib/format.js'
+import { monthKeyOf, monthLabel, personName } from '../lib/format.js'
 import { tracksToKML, tracksToGPX, downloadFile } from '../lib/geotrack.js'
 import { Button } from './ui.jsx'
 
@@ -707,7 +707,7 @@ export default function DistanceRecorder({
     const tracks = source.filter((t) => t.points?.length).map((t) => ({ points: t.points }))
     if (!tracks.length) return
     setExportTarget(null)
-    const who = session?.operatorName || 'Operator'
+    const who = personName(session?.operatorName) || 'Operator'
     const slug = who.replace(/\s+/g, '_')
     const docName = single ? `${who} — ${dateOnly(target.startedAt)}` : `${who} — ${monthLabel(monthKey)}`
     const stamp = single ? `${target.dayKey}_${timeOnly(target.startedAt).replace(':', '')}` : monthKey
