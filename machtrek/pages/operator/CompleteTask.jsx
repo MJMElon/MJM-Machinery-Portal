@@ -134,7 +134,7 @@ export default function CompleteTask() {
   )
   // "Kerja jam" (machine hourly rate) is offered alongside the machine's rates.
   const rateOptions = useMemo(
-    () => (machineId ? [kerjaJamRate(machine), ...(rates || [])] : []),
+    () => (machineId ? [kerjaJamRate(machine, rates), ...(rates || [])] : []),
     [machineId, machine, rates]
   )
   const rate = useMemo(() => rateOptions.find((r) => r.id === rateId) || null, [rateOptions, rateId])

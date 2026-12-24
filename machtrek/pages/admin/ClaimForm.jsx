@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { getOperator, getCompany, getMonthTasks, setCompanySigners, getClaim, saveClaimIncentives, isMonthLocked } from '../../db/repo.js'
+import { getOperator, getCompany, getMonthTasks, setCompanySigners, getClaim, saveClaimIncentives, isMonthLocked, listMachines, listPieceRates } from '../../db/repo.js'
 import { TaskStatus } from '../../db/models.js'
+import { isKerjaJam, liveAmount, liveRate, rateBook } from '../../lib/claimRate.js'
 import { monthKeyOf, monthLabel, claimPdfName } from '../../lib/format.js'
 import PageHeader from '../../components/PageHeader.jsx'
 import { Button, Spinner } from '../../components/ui.jsx'
@@ -52,6 +53,10 @@ export default function ClaimForm() {
   const tasks = useLiveQuery(() => getMonthTasks({ operatorId, monthKey }), [operatorId, monthKey], undefined)
   const savedClaim = useLiveQuery(() => getClaim(operatorId, monthKey), [operatorId, monthKey], undefined)
   const locked = useLiveQuery(() => isMonthLocked(monthKey), [monthKey], false)
+  // Each machine's own piece rates (a locked month keeps the figures it was locked with)
+  const allMachines = useLiveQuery(() => listMachines({ includeInactive: true }), [], [])
+  const allRates = useLiveQuery(() => listPieceRates({ includeInactive: true }), [], [])
+  const book = useMemo(() => (locked ? null : rateBook(allMachines, allRates)), [locked, allMachines, allRates])
 
   // Section A — completed piece-rate work, aggregated from tasks.
   const autoRows = useMemo(() => {
@@ -60,17 +65,18 @@ export default function ClaimForm() {
     for (const t of completed) {
       // Split each work type by area/location so the same work in different
       // areas shows as its own row, e.g. "Compact jalan (Phase 1)".
-      const rateKey = t.pieceRateId || `name:${t.pieceRateName || 'Work'}`
+      // Kerja jam is the machine's own hour rate, so it is a row per machine
+      const rateKey = t.pieceRateId || `name:${t.pieceRateName || 'Work'}${isKerjaJam(t) ? `:${t.machineId || ''}` : ''}`
       const areaKey = t.areaId || `name:${(t.areaName || '').trim().toLowerCase()}`
       const k = `${rateKey}__${areaKey}`
       if (!map.has(k)) {
         const work = t.pieceRateName || 'Work'
         const loc = (t.areaName || '').trim()
-        map.set(k, { desc: loc ? `${work} (${loc})` : work, work, loc, unit: t.unit || '', rate: t.unitPrice || 0, qty: 0, amount: 0 })
+        map.set(k, { desc: loc ? `${work} (${loc})` : work, work, loc, unit: t.unit || '', rate: book ? liveRate(t, book) : t.unitPrice || 0, qty: 0, amount: 0 })
       }
       const r = map.get(k)
       r.qty += Number(t.quantity) || 0
-      r.amount += Number(t.amount) || 0
+      r.amount += book ? liveAmount(t, book) : Number(t.amount) || 0
     }
     // Keep each work type's areas together (Phase 1, Phase 2, …).
     // Hide rows that contribute nothing — e.g. work completed without a quantity
@@ -78,7 +84,7 @@ export default function ClaimForm() {
     return [...map.values()]
       .filter((r) => Number(r.qty) !== 0 || Number(r.amount) !== 0)
       .sort((a, b) => a.work.localeCompare(b.work) || a.loc.localeCompare(b.loc))
-  }, [tasks])
+  }, [tasks, book])
 
   const machines = useMemo(() => {
     const set = new Set((tasks || []).map((t) => t.machineName).filter(Boolean))

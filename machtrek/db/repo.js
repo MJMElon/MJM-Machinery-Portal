@@ -2,6 +2,7 @@
 // derived fields (duration, amount, day/month keys, sync flags) stay consistent
 // and every write announces a change for the sync engine to pick up.
 
+import { hourRateOf } from '../lib/claimRate.js'
 import { db } from './database.js'
 import {
   TaskStatus,
@@ -573,8 +574,9 @@ const isHourlyRate = (r) => (r.name || '').trim().toLowerCase() === HOURLY_RATE_
 // "Kerja jam" is a virtual piece rate (priced from the machine's hourly rate)
 // that can be picked when recording a task — it is NOT stored as a piece-rate row.
 export const KERJA_JAM_ID = 'kerja-jam'
-export function kerjaJamRate(machine) {
-  return { id: KERJA_JAM_ID, name: HOURLY_RATE_NAME, unit: HOURLY_RATE_UNIT, price: Number(machine?.hourlyRate) || 0, active: true }
+// Its price: the machine's hourly rate, else its own piece rate in hours (lib/claimRate.js).
+export function kerjaJamRate(machine, machineRates = []) {
+  return { id: KERJA_JAM_ID, name: HOURLY_RATE_NAME, unit: HOURLY_RATE_UNIT, price: hourRateOf(machine, machineRates), active: true }
 }
 // The "Kerja jam" rate isn't a real row — its sentinel id must never reach the
 // task's piece_rate_id (a uuid column on the server). Store null but keep the

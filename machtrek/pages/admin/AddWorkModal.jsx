@@ -239,7 +239,7 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
   const areaCompany = machine?.companyId || operator?.companyId || companyId
   const areas = useLiveQuery(() => (areaCompany ? listAreas({ companyId: areaCompany }) : Promise.resolve([])), [areaCompany], [])
   const rates = useLiveQuery(() => (mId ? listPieceRates({ machineId: mId }) : Promise.resolve([])), [mId], [])
-  const rateChoices = useMemo(() => (machine ? [kerjaJamRate(machine), ...(rates || [])] : []), [machine, rates])
+  const rateChoices = useMemo(() => (machine ? [kerjaJamRate(machine, rates), ...(rates || [])] : []), [machine, rates])
 
   const setRow = (key, patch) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)))
   // choosing the work also sets its unit (still changeable)
