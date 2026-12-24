@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { addManualTask, listAreas, listOperators, listMachines, listCompanies, listPieceRates, kerjaJamRate } from '../../db/repo.js'
+import { addManualTask, listAreas, listOperators, listMachines, listCompanies, listPieceRates, kerjaJamRate, KERJA_JAM_ID } from '../../db/repo.js'
 import { getMeta } from '../../db/database.js'
 import { CreatedBy, GpsSource } from '../../db/models.js'
 import { fromLocalInput, toLocalInput, formatMoney, formatLatLng, parseLatLng } from '../../lib/format.js'
@@ -228,6 +228,9 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
   const pickRate = (key, rateId) => setRow(key, { rateId, unit: unitOf(rateChoices.find((r) => r.id === rateId)?.unit) })
   const shown = rows
 
+  // The quantity shown and saved: what was typed, or (hour work not typed into) the duration.
+  const hourWork = (r) => r.unit === 'jam' || r.rateId === KERJA_JAM_ID
+  const qtyText = (r, duration) => (r.qtyTyped || !hourWork(r) ? r.quantity : duration != null && duration > 0 ? String(duration) : r.quantity)
   // One date, the start and end meter; the duration is end meter less start meter.
   const meter = (v) => (String(v ?? '').trim() === '' ? null : Number(String(v).replace(/,/g, '')))
   const calc = (r) => {
@@ -235,9 +238,9 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
     const a = meter(r.startMeter)
     const b = meter(r.endMeter)
     const duration = a != null && b != null && Number.isFinite(a) && Number.isFinite(b) ? Math.round((b - a) * 100) / 100 : null
-    // hour work with no quantity typed: the duration
-    const typed = r.quantity.trim()
-    const qty = typed ? evalExpr(typed) : r.unit === 'jam' && duration != null && duration > 0 ? duration : null
+    // hour work (Kerja jam, or the unit Hour): the quantity is the duration until somebody types one
+    const typed = qtyText(r, duration).trim()
+    const qty = typed ? evalExpr(typed) : null
     return { rate, duration, qty, amount: rate && qty != null ? qty * Number(rate.price) : null }
   }
   const total = shown.reduce((sum, r) => sum + (calc(r).amount || 0), 0)
@@ -312,7 +315,7 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
       const b = meter(r.endMeter)
       if ((a != null && !Number.isFinite(a)) || (b != null && !Number.isFinite(b))) return setError(`${at}The meter must be a number.`)
       if (a != null && b != null && b < a) return setError(`${at}The end meter is less than the start meter.`)
-      if (r.quantity.trim() && !(evalExpr(r.quantity) > 0)) return setError(`${at}Quantity must be a number or sum greater than 0 (e.g. 5+5+10).`)
+      if (r.qtyTyped && r.quantity.trim() && !(evalExpr(r.quantity) > 0)) return setError(`${at}Quantity must be a number or sum greater than 0 (e.g. 5+5+10).`)
     }
     const company = (companies || []).find((c) => c.id === machine.companyId) || null
     saving.current = true
@@ -339,7 +342,7 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
           pieceRate: rate,
           unit: r.unit || undefined,
           quantity: qty,
-          quantityExpr: isExpression(r.quantity) ? r.quantity.trim() : null,
+          quantityExpr: isExpression(qtyText(r, null)) ? qtyText(r, null).trim() : null,
           area: (areas || []).find((a) => a.id === r.areaId) || null,
           notes: r.notes,
           startPhoto: ph.start || null,
@@ -499,9 +502,9 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
                         <td className="px-2 py-2">{areaSelect(r)}</td>
                         <td className="px-2 py-2">{rateSelect(r)}</td>
                         <td className="px-2 py-2">
-                          <input value={r.quantity} onChange={(e) => setRow(r.key, { quantity: e.target.value })} placeholder={r.unit === 'jam' && c.duration != null && c.duration > 0 ? String(c.duration) : ''} className={input} aria-label={`Row ${i + 1} quantity`} />
+                          <input value={qtyText(r, c.duration)} onChange={(e) => setRow(r.key, { quantity: e.target.value, qtyTyped: true })} className={input} aria-label={`Row ${i + 1} quantity`} />
                           {/* a sum (1+1) is counted as it is typed */}
-                          {isExpression(r.quantity) && (
+                          {isExpression(qtyText(r, c.duration)) && (
                             <span className={`mt-1 block text-right text-xs font-semibold tabular-nums ${c.qty != null && c.qty > 0 ? 'text-brand' : 'text-red-600'}`}>{c.qty != null && Number.isFinite(c.qty) ? `= ${Math.round(c.qty * 1000) / 1000}` : 'Not a sum'}</span>
                           )}
                         </td>
