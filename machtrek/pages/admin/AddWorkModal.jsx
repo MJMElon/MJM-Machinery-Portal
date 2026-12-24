@@ -173,6 +173,21 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
       live = false
     }
   }, [listCompany])
+  // Car plates of the machines (Machinery Profile in CMMS 2, same ids): shown beside each machine
+  const [plates, setPlates] = useState(() => new Map())
+  useEffect(() => {
+    let live = true
+    if (!supabase) return
+    supabase
+      .from('machinery_machines')
+      .select('id, name, reg_no')
+      .not('reg_no', 'is', null)
+      .then(({ data }) => live && Array.isArray(data) && setPlates(new Map(data.filter((m) => String(m.reg_no).trim() && m.reg_no !== m.name).map((m) => [m.id, String(m.reg_no).trim()]))))
+    return () => {
+      live = false
+    }
+  }, [])
+  const machineText = (m) => (plates.get(m.id) ? `${m.name} · ${plates.get(m.id)}` : m.name)
   const [mId, setMId] = useState(machineId)
   const [rows, setRows] = useState(() => [blankRow()])
   const [busy, setBusy] = useState(false)
@@ -441,7 +456,7 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
                 <option value="">{byMachine ? (mChoices.length ? 'Choose machine…' : 'No machines') : !operator ? 'Choose an operator first' : mChoices.length ? 'Choose machine…' : 'No machine assigned'}</option>
                 {mChoices.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.name}
+                    {machineText(m)}
                   </option>
                 ))}
               </select>
