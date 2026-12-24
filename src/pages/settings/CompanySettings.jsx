@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import PageHeader from '../../components/PageHeader.jsx'
+import EstateInfo from './EstateInfo.jsx'
 import { Badge, Button, Card, EmptyState, Field, SectionTitle, Spinner, TextArea, TextInput } from '../../components/ui.jsx'
 import { IconPlus, IconRefresh, IconTrash } from '../../components/icons.jsx'
 import {
@@ -92,33 +93,27 @@ export default function CompanySettings() {
     }
   }
 
+  // The estates of this company as Plantation Operation names them: the ones its synced blocks
+  // carry, else its locations, else the company itself.
+  const uniq = (list) => [...new Set(list.map((x) => String(x || '').trim()).filter(Boolean))]
+  const estates = uniq(blocks.filter((b) => b.source === 'port').map((b) => b.estate)).length
+    ? uniq(blocks.filter((b) => b.source === 'port').map((b) => b.estate))
+    : uniq([...locations.map((l) => l.name), current.name])
+
   return (
     <div className="space-y-5">
       <PageHeader
         backTo="/"
         backLabel="Back to CMMS main page"
         title={current.name}
-        subtitle={[current.code, businessesOf(current).map((b) => b.name).join(', ')].filter(Boolean).join(' · ') || 'Company profile and blocks'}
-        right={isSuperAdmin && <SyncButton onDone={reloadCompanies} />}
+        subtitle={[current.code, businessesOf(current).map((b) => b.name).join(', ')].filter(Boolean).join(' · ')}
       />
 
       {error && <p className="rounded-xl bg-red-100 p-3 text-sm text-red-700">{error}</p>}
 
-      <div className="grid gap-5 lg:grid-cols-[360px_minmax(0,1fr)]">
-        <div className="space-y-5">
-          <ProfileCard
-            key={current.id}
-            company={current}
-            blockTotal={blockTotal}
-            blockCount={blocks.length}
-            onSaved={reloadCompanies}
-          />
-          <UsersCard />
-          <ModulesCard company={current} />
-          {isSuperAdmin && <WhatsAppCard key={`wa-${current.id}`} company={current} onSaved={reloadCompanies} />}
-        </div>
-
-        <div className="space-y-5">
+      {/* Estate Info, as in Plantation Operation (read only), then the company's locations */}
+      <EstateInfo key={current.id} estates={estates} />
+      <div className="space-y-5">
         {fromIntranet(current) ? (
           <IntranetLocations locations={locations} machines={machines} loading={loading} />
         ) : (
@@ -158,76 +153,6 @@ export default function CompanySettings() {
           )}
         </Card>
         )}
-
-        <Card className="overflow-hidden">
-          <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-            <div>
-              <p className="font-semibold text-slate-800">Blocks</p>
-              <p className="text-sm text-slate-500">
-                {blocks.length} block{blocks.length === 1 ? '' : 's'} · {fmtHa(blockTotal)}
-                {fromPort && ' · from Plantation Operation (Estate Info)'}
-              </p>
-            </div>
-            <Button variant="secondary" size="sm" disabled={syncing} onClick={syncBlocks} title="Bring the latest blocks from Plantation Operation → Estate Info">
-              {syncing ? 'Syncing…' : 'Sync from Plantation Operation'}
-            </Button>
-          </div>
-          {syncNote && <p className="border-b border-slate-200 bg-slate-50 px-5 py-2 text-sm text-slate-600">{syncNote}</p>}
-          {!fromPort && <AddBlock companyId={current.id} onAdded={load} onError={setError} />}
-          {loading ? (
-            <Loading />
-          ) : blocks.length === 0 ? (
-            <p className="px-5 py-10 text-center text-sm text-slate-400">No blocks yet. Blocks come from Plantation Operation → Estate Info: press Sync.</p>
-          ) : fromPort ? (
-            // from Plantation Operation: read only here, changed there
-            <div className="max-h-[32rem] overflow-auto">
-              <table className="w-full min-w-[560px] text-sm">
-                <thead className="sticky top-0 bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  <tr>
-                    <th className="px-5 py-2.5">Location</th>
-                    {hasDiv && <th className="px-3 py-2.5">Division</th>}
-                    {hasPhase && <th className="px-3 py-2.5">Phase</th>}
-                    <th className="px-3 py-2.5">Block</th>
-                    <th className="px-3 py-2.5 text-right">Area (ha)</th>
-                    <th className="px-3 py-2.5 text-right">Palms</th>
-                    <th className="px-5 py-2.5 text-right">Year planted</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {blocks.map((b) => (
-                    <tr key={b.id}>
-                      <td className="px-5 py-2 text-slate-700">{locName.get(b.location_id) || b.estate || '—'}</td>
-                      {hasDiv && <td className="px-3 py-2 text-slate-700">{b.division || '—'}</td>}
-                      {hasPhase && <td className="px-3 py-2 text-slate-700">{b.phase || '—'}</td>}
-                      <td className="px-3 py-2 font-semibold text-slate-800">
-                        {b.name}
-                        {b.source !== 'port' && <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-500">typed here</span>}
-                      </td>
-                      <td className="px-3 py-2 text-right tabular-nums text-slate-700">{b.area_ha ?? '—'}</td>
-                      <td className="px-3 py-2 text-right tabular-nums text-slate-700">{b.palm_count ?? '—'}</td>
-                      <td className="px-5 py-2 text-right tabular-nums text-slate-700">{b.year_planted ?? '—'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div>
-              <div className="hidden grid-cols-[minmax(0,1fr)_140px_minmax(0,1.4fr)_96px] gap-3 border-y border-slate-200 bg-slate-50/80 px-5 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500 md:grid">
-                <span>Block</span>
-                <span>Area (ha)</span>
-                <span>Notes</span>
-                <span />
-              </div>
-              <div className="divide-y divide-slate-100">
-                {blocks.map((b) => (
-                  <BlockRow key={b.id} block={b} onChanged={load} onError={setError} />
-                ))}
-              </div>
-            </div>
-          )}
-        </Card>
-        </div>
       </div>
     </div>
   )
