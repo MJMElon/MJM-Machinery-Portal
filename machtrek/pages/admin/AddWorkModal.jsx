@@ -139,6 +139,9 @@ const geoOf = (loc, fallback) => {
   return { lat, lng, source: fallback && lat === fallback.lat && lng === fallback.lng ? fallback.source : GpsSource.MANUAL, accuracy: null }
 }
 
+// the name alone, without the user ID some logins carry after it in brackets
+const plainName = (n) => String(n || '').replace(/\s*[(\[][^)\]]*[)\]]\s*$/, '').trim() || String(n || '')
+
 const input = 'h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-slate-100 disabled:text-slate-600'
 const label = 'mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500'
 
@@ -426,10 +429,10 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
                 <option value="">{byMachine && !mId ? 'Choose a machine first' : opChoices.length ? 'Choose operator…' : ticked ? 'No operator ticked in MachTrek User setting' : 'No operators'}</option>
                 {opChoices.map((o) => (
                   <option key={o.id} value={o.id}>
-                    {o.name}
+                    {plainName(o.name)}
                   </option>
                 ))}
-                {operator && !opChoices.some((o) => o.id === operator.id) && <option value={operator.id}>{operator.name}</option>}
+                {operator && !opChoices.some((o) => o.id === operator.id) && <option value={operator.id}>{plainName(operator.name)}</option>}
               </select>
             </label>
             <label className={`block ${byMachine ? 'sm:order-1' : ''}`}>
