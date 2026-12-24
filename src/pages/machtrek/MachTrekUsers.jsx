@@ -204,7 +204,8 @@ function UserEditor({ user, company, machines, users, businessOf, locIdOf, onClo
     onSaved()
   }
   const close = () => (!dirty || window.confirm('You have changes that are not saved. Discard the changes?')) && onClose()
-  const line = 'grid grid-cols-[110px_1fr] items-start gap-3 border-b border-slate-100 py-2.5 text-sm'
+  // minmax(0, 1fr): a long machine row wraps inside the window instead of widening it
+  const line = 'grid grid-cols-[110px_minmax(0,1fr)] items-start gap-3 border-b border-slate-100 py-2.5 text-sm'
   return (
     <Modal open wide onClose={close} title="Edit user">
       <div>
@@ -231,9 +232,9 @@ function UserEditor({ user, company, machines, users, businessOf, locIdOf, onClo
         </div>
         <div className={line}>
           <span className="pt-1.5 font-semibold text-slate-500">Machine list</span>
-          <div>
+          <div className="min-w-0">
             <div className="flex items-start gap-2">
-              <div className="flex min-h-9 flex-1 flex-wrap items-center gap-1.5">
+              <div className="flex min-h-9 min-w-0 flex-1 flex-wrap items-center gap-1.5">
                 {mine.map((m) => (
                   <span key={m.id} className="inline-flex items-center gap-1 rounded-full bg-brand-light py-1 pl-2.5 pr-1 text-xs font-semibold text-brand-dark">
                     {machineLabel(m)}
@@ -264,7 +265,7 @@ function UserEditor({ user, company, machines, users, businessOf, locIdOf, onClo
                     Show machines of every location (not only this person's)
                   </label>
                 )}
-                <div className="max-h-[40vh] overflow-auto rounded-xl border border-slate-200 p-1.5">
+                <div className="max-h-[40vh] overflow-y-auto overflow-x-hidden rounded-xl border border-slate-200 p-1.5">
                   {shown.map((m, i) => {
                     const others = (m.driver_ids || []).filter((id) => id !== user.user_id).map((id) => nameOf.get(id) || 'someone else')
                     const head = i === 0 || typeName(shown[i - 1]) !== typeName(m)
@@ -278,7 +279,7 @@ function UserEditor({ user, company, machines, users, businessOf, locIdOf, onClo
                             {/* the car plate, when there is one, small and lighter */}
                             {m.reg_no && m.reg_no !== m.name && <span className="ml-2 text-xs font-normal text-slate-400">{m.reg_no}</span>}
                           </span>
-                          {others.length > 0 && <span className="shrink-0 truncate text-xs text-slate-500" title="Also driven by">{others.join(', ')}</span>}
+                          {others.length > 0 && <span className="min-w-0 max-w-[40%] truncate text-right text-xs text-slate-500" title={`Also driven by ${others.join(', ')}`}>{others.join(', ')}</span>}
                         </label>
                       </div>
                     )
