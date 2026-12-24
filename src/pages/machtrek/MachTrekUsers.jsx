@@ -179,7 +179,7 @@ function UserEditor({ user, company, machines, users, businessOf, locIdOf, onClo
   const atMine = (m) => !byLocation || myLocs.has(m.location_id)
   const nameOf = new Map(users.map((u) => [u.user_id, u.full_name]))
   const mine = machines.filter((m) => picked.has(m.id)).sort(byType)
-  const shown = machines.filter((m) => atMine(m) && (!q.trim() || `${machineLabel(m)} ${m.machine_type || ''}`.toLowerCase().includes(q.trim().toLowerCase()))).sort(byType)
+  const shown = machines.filter((m) => atMine(m) && (!q.trim() || `${machineLabel(m)} ${m.reg_no || ''} ${m.machine_type || ''}`.toLowerCase().includes(q.trim().toLowerCase()))).sort(byType)
   const toggle = (id) =>
     setPicked((p) => {
       const n = new Set(p)
@@ -273,7 +273,11 @@ function UserEditor({ user, company, machines, users, businessOf, locIdOf, onClo
                         {head && <p className="px-2 pb-0.5 pt-2 text-[11px] font-bold uppercase tracking-wide text-slate-500">{typeName(m) || 'No type'}</p>}
                         <label className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-slate-50">
                           <input type="checkbox" className="h-5 w-5" checked={picked.has(m.id)} onChange={() => toggle(m.id)} />
-                          <span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-800">{machineLabel(m)}</span>
+                          <span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-800">
+                            {machineLabel(m)}
+                            {/* the car plate, when there is one, small and lighter */}
+                            {m.reg_no && m.reg_no !== m.name && <span className="ml-2 text-xs font-normal text-slate-400">{m.reg_no}</span>}
+                          </span>
                           {others.length > 0 && <span className="shrink-0 truncate text-xs text-slate-500" title="Also driven by">{others.join(', ')}</span>}
                         </label>
                       </div>
