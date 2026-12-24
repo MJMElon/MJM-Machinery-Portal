@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { getMonthTasks, listOperators, listCompanies, listClaims, isMonthLocked, setMonthLock, getLatestClaimMonth } from '../../db/repo.js'
+import { getMonthTasks, listOperators, listCompanies, listClaims, isMonthLocked, setMonthLock, getLatestClaimMonth, listMachines, listPieceRates } from '../../db/repo.js'
+import { liveAmount, rateBook } from '../../lib/claimRate.js'
 import { getMeta } from '../../db/database.js'
 import { TaskStatus } from '../../db/models.js'
 import { monthKeyOf, monthLabel, shiftMonth, minRetainedMonthKey, formatMoney } from '../../lib/format.js'
@@ -13,7 +14,7 @@ import { IconChevron, IconLock, IconUnlock, IconReport } from '../../components/
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100
 const thisMonth = () => monthKeyOf(new Date())
 
-function buildPayroll(tasks, { opById = new Map(), claimByOp = new Map(), companyById = new Map(), companyFilter = null, companyIds = null } = {}) {
+function buildPayroll(tasks, { opById = new Map(), claimByOp = new Map(), companyById = new Map(), companyFilter = null, companyIds = null, book = null } = {}) {
   const completed = tasks.filter(
     (t) =>
       t.status === TaskStatus.COMPLETED &&
@@ -37,7 +38,7 @@ function buildPayroll(tasks, { opById = new Map(), claimByOp = new Map(), compan
       })
     }
     const o = opMap.get(key)
-    o.workAmount += Number(t.amount) || 0
+    o.workAmount += book ? liveAmount(t, book) : Number(t.amount) || 0 // each machine's own piece rates
     o.minutes += Number(t.durationMinutes) || 0
     o.count += 1
   }
@@ -110,6 +111,9 @@ export default function PayrollReport() {
   const latestClaimMonth = useLiveQuery(() => getLatestClaimMonth(user?.companyId || null), [user?.companyId], undefined)
 
   const locked = useLiveQuery(() => isMonthLocked(monthKey), [monthKey], false)
+  const allMachines = useLiveQuery(() => listMachines({ includeInactive: true }), [], [])
+  const allRates = useLiveQuery(() => listPieceRates({ includeInactive: true }), [], [])
+  const book = locked ? null : rateBook(allMachines, allRates) // a locked month keeps its figures
 
   // On first load, if the current month has no claim yet, land on the latest
   // month that does — so a new month starts on last month's payroll until it has
@@ -126,7 +130,7 @@ export default function PayrollReport() {
   // Existing companies only — once loaded, work from deleted companies is dropped.
   const companyIds = companies ? new Set(companies.map((c) => c.id)) : null
   const companyById = new Map((companies || []).map((c) => [c.id, c]))
-  const report = buildPayroll(tasks || [], { opById, claimByOp, companyById, companyIds, companyFilter: user?.companyId || null })
+  const report = buildPayroll(tasks || [], { opById, claimByOp, companyById, companyIds, companyFilter: user?.companyId || null, book })
   // Don't let "next" reach an empty new month — cap at the latest month with a
   // claim (or the current month when there are no claims at all yet).
   const forwardCap = latestClaimMonth && latestClaimMonth < thisMonth() ? latestClaimMonth : thisMonth()
