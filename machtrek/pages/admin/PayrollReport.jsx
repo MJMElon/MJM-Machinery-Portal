@@ -5,7 +5,7 @@ import { getMonthTasks, listOperators, listCompanies, listClaims, isMonthLocked,
 import { liveAmount, rateBook } from '../../lib/claimRate.js'
 import { getMeta } from '../../db/database.js'
 import { TaskStatus } from '../../db/models.js'
-import { monthKeyOf, monthLabel, shiftMonth, minRetainedMonthKey, formatMoney } from '../../lib/format.js'
+import { monthKeyOf, monthLabel, shiftMonth, minRetainedMonthKey, formatMoney, personName } from '../../lib/format.js'
 import { formatHours } from '../../lib/duration.js'
 import { Button, Card, EmptyState } from '../../components/ui.jsx'
 import { useAuth } from '../../auth/AuthContext.jsx'
@@ -29,7 +29,7 @@ function buildPayroll(tasks, { opById = new Map(), claimByOp = new Map(), compan
       opMap.set(key, {
         key,
         operatorId: t.operatorId || null,
-        name: t.operatorName || 'Unknown',
+        name: personName(t.operatorName) || 'Unknown',
         companyName: t.companyName || 'No company',
         companyId: t.companyId || null,
         workAmount: 0, // Bahagian A piece-rate work only
@@ -53,7 +53,7 @@ function buildPayroll(tasks, { opById = new Map(), claimByOp = new Map(), compan
     opMap.set(op.id, {
       key: op.id,
       operatorId: op.id,
-      name: op.name || 'Unknown',
+      name: personName(op.name) || 'Unknown',
       companyName: companyById.get(op.companyId)?.name || 'No company',
       companyId: op.companyId || null,
       workAmount: 0,

@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { addManualTask, listAreas, listOperators, listMachines, listCompanies, listPieceRates, kerjaJamRate, KERJA_JAM_ID } from '../../db/repo.js'
 import { getMeta } from '../../db/database.js'
 import { CreatedBy, GpsSource } from '../../db/models.js'
-import { fromLocalInput, toLocalInput, formatMoney, formatLatLng, parseLatLng } from '../../lib/format.js'
+import { fromLocalInput, toLocalInput, formatMoney, formatLatLng, parseLatLng, personName } from '../../lib/format.js'
 import { minutesBetween, hoursQty } from '../../lib/duration.js'
 import { isHourUnit, isDistanceUnit } from '../../lib/dashboard.js'
 import { evalExpr, isExpression } from '../../lib/expr.js'
@@ -140,7 +140,7 @@ const geoOf = (loc, fallback) => {
 }
 
 // the name alone, without the user ID some logins carry after it in brackets
-const plainName = (n) => String(n || '').replace(/\s*[(\[][^)\]]*[)\]]\s*$/, '').trim() || String(n || '')
+const plainName = personName
 
 const input = 'h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-slate-100 disabled:text-slate-600'
 const label = 'mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500'

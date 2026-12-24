@@ -4,7 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { getCompany, getMonthTasks, listOperators, isMonthLocked, listMachines, listPieceRates } from '../../db/repo.js'
 import { TaskStatus } from '../../db/models.js'
 import { isKerjaJam, liveAmount, liveRate, rateBook } from '../../lib/claimRate.js'
-import { monthKeyOf, monthLabel, claimPdfName } from '../../lib/format.js'
+import { monthKeyOf, monthLabel, claimPdfName, personName } from '../../lib/format.js'
 import PageHeader from '../../components/PageHeader.jsx'
 import { Button, Spinner, EmptyState } from '../../components/ui.jsx'
 
@@ -58,7 +58,7 @@ function ClaimSheet({ companyName, operator, monthKey, autoRows, extraA, totalA,
         <tbody>
           {[
             ['Nama Syarikat', companyName],
-            ['Nama Pengendali', operator.name],
+            ['Nama Pengendali', personName(operator.name)],
             ['Bulan Kerja', monthLabel(monthKey)],
             ['Peralatan', machines]
           ].map(([label, value]) => (

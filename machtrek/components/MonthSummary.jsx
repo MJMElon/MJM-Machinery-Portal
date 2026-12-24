@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { buildMonthlySummary } from '../lib/summary.js'
-import { monthLabel, shiftMonth, monthKeyOf, minRetainedMonthKey, formatMoney, formatRate, formatQty, timeOf } from '../lib/format.js'
+import { monthLabel, shiftMonth, monthKeyOf, minRetainedMonthKey, formatMoney, formatRate, formatQty, timeOf, personName } from '../lib/format.js'
 import { formatHours } from '../lib/duration.js'
 import { Card, Badge, EmptyState } from './ui.jsx'
 import { IconChevron, IconWarning } from './icons.jsx'
@@ -179,7 +179,7 @@ export default function MonthSummary({
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium text-slate-700">
                     {ms ? 'Mula' : 'Started'} {timeOf(t.startTime)}
-                    {showOperator ? ` · ${t.operatorName}` : ''}
+                    {showOperator ? ` · ${personName(t.operatorName)}` : ''}
                   </p>
                   <p className="text-xs text-amber-600">{ms ? 'Tekan untuk siap' : 'Tap to finish'}</p>
                 </div>
@@ -306,7 +306,7 @@ function RecordRow({ task, currency, showOperator, onClick, language }) {
           <span className="truncate text-[11px] text-slate-500">
             {task.areaName || (ms ? 'Tiada kawasan' : 'No area')}
             {task.machineName ? ` · ${task.machineName}` : ''}
-            {showOperator ? ` · ${task.operatorName}` : ''}
+            {showOperator ? ` · ${personName(task.operatorName)}` : ''}
           </span>
         </div>
       </div>

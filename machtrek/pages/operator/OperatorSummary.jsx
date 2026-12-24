@@ -4,7 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import { getCompany, getMonthTasks, listTracks, listOperatorMachines, listPieceRates, kerjaJamRate } from '../../db/repo.js'
 import { getMeta } from '../../db/database.js'
-import { monthKeyOf, monthLabel } from '../../lib/format.js'
+import { monthKeyOf, monthLabel, personName } from '../../lib/format.js'
 import MonthSummary from '../../components/MonthSummary.jsx'
 import { Button, Spinner } from '../../components/ui.jsx'
 import { IconPin } from '../../components/icons.jsx'
@@ -73,7 +73,7 @@ export default function OperatorSummary() {
       <div className="mb-3 flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-lg font-bold text-slate-800">Tuntutan gaji</h1>
-          <p className="truncate text-xs text-slate-500">{user.operatorName}</p>
+          <p className="truncate text-xs text-slate-500">{personName(user.operatorName)}</p>
         </div>
         <Button
           type="button"

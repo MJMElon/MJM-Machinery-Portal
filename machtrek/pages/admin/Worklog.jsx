@@ -2,7 +2,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { getOperator, getCompany, getMonthTasks } from '../../db/repo.js'
 import { TaskStatus } from '../../db/models.js'
-import { monthKeyOf, monthLabel, daysInMonth } from '../../lib/format.js'
+import { monthKeyOf, monthLabel, daysInMonth, personName } from '../../lib/format.js'
 import { formatHours } from '../../lib/duration.js'
 import PageHeader from '../../components/PageHeader.jsx'
 import { Button, Spinner } from '../../components/ui.jsx'
@@ -75,7 +75,7 @@ export default function Worklog() {
           <tbody>
             {[
               ['Nama Syarikat', company?.name || ''],
-              ['Nama Pengendali', operator.name],
+              ['Nama Pengendali', personName(operator.name)],
               ['Bulan', monthLabel(monthKey)]
             ].map(([label, value]) => (
               <tr key={label}>

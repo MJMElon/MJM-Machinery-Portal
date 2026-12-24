@@ -4,7 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { addManualTask, listAreas, listOperators, listMachines, listCompanies, listPieceRates, kerjaJamRate } from '../../db/repo.js'
 import { getMeta } from '../../db/database.js'
 import { CreatedBy, GpsSource } from '../../db/models.js'
-import { fromLocalInput, toLocalInput, formatMoney, formatRate, formatLatLng, parseLatLng } from '../../lib/format.js'
+import { fromLocalInput, toLocalInput, formatMoney, formatRate, formatLatLng, parseLatLng, personName } from '../../lib/format.js'
 
 const geoFor = (loc, fallback) => {
   const { lat, lng } = parseLatLng(loc)
@@ -348,7 +348,7 @@ export default function AddTask() {
               <option value="">Choose…</option>
               {availableOperators.map((o) => (
                 <option key={o.id} value={o.id}>
-                  {o.name}
+                  {personName(o.name)}
                 </option>
               ))}
             </Select>
