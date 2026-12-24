@@ -131,7 +131,7 @@ export const PHOTO_SLOTS = [
   ['end', 'End meter'],
   ['extra', 'Extra']
 ]
-const blankRow = (carry = {}) => ({ key: uuid(), start: '', end: '', startLoc: '', endLoc: '', areaId: carry.areaId || '', rateId: carry.rateId || '', quantity: '', unit: carry.unit || '', notes: '', photos: {} })
+const blankRow = (carry = {}) => ({ key: uuid(), date: carry.date || '', startMeter: '', endMeter: '', areaId: carry.areaId || '', rateId: carry.rateId || '', quantity: '', unit: carry.unit || '', notes: '', photos: {} })
 
 const geoOf = (loc, fallback) => {
   const { lat, lng } = parseLatLng(loc)
@@ -228,13 +228,17 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
   const pickRate = (key, rateId) => setRow(key, { rateId, unit: unitOf(rateChoices.find((r) => r.id === rateId)?.unit) })
   const shown = rows
 
+  // One date, the start and end meter; the duration is end meter less start meter.
+  const meter = (v) => (String(v ?? '').trim() === '' ? null : Number(String(v).replace(/,/g, '')))
   const calc = (r) => {
     const rate = rateChoices.find((x) => x.id === r.rateId) || null
-    const mins = minutesBetween(fromLocalInput(full(r.start)), fromLocalInput(full(r.end)))
-    // hour work with no quantity typed: the hours between start and end
+    const a = meter(r.startMeter)
+    const b = meter(r.endMeter)
+    const duration = a != null && b != null && Number.isFinite(a) && Number.isFinite(b) ? Math.round((b - a) * 100) / 100 : null
+    // hour work with no quantity typed: the duration
     const typed = r.quantity.trim()
-    const qty = typed ? evalExpr(typed) : r.unit === 'jam' && mins != null ? Number(hoursQty(mins)) : null
-    return { rate, mins, qty, amount: rate && qty != null ? qty * Number(rate.price) : null }
+    const qty = typed ? evalExpr(typed) : r.unit === 'jam' && duration != null && duration > 0 ? duration : null
+    return { rate, duration, qty, amount: rate && qty != null ? qty * Number(rate.price) : null }
   }
   const total = shown.reduce((sum, r) => sum + (calc(r).amount || 0), 0)
 
@@ -246,11 +250,8 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
         if (r.key !== key) return r
         const next = { ...r, photos: { ...r.photos, [which]: photo } }
         if (!photo || which === 'extra') return next
-        const isEnd = which === 'end' || which === 'endwork'
-        const t = isEnd ? 'end' : 'start'
-        const loc = isEnd ? 'endLoc' : 'startLoc'
-        if (!r[t] && photo.capturedAt) next[t] = toLocalInput(photo.capturedAt).slice(0, 16)
-        if (!r[loc] && photo.gps?.lat != null) next[loc] = formatLatLng(photo.gps.lat, photo.gps.lng)
+        // the first photo with a time fills in the date when it is still empty
+        if (!r.date && photo.capturedAt) next.date = toLocalInput(photo.capturedAt).slice(0, 10)
         return next
       })
     )
@@ -289,7 +290,7 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
 
   // something typed and not saved yet: ask before closing
   const [asking, setAsking] = useState(false)
-  const dirty = rows.some((r) => r.start || r.end || r.startLoc || r.endLoc || r.rateId || r.quantity.trim() || r.notes.trim() || photoCount(r))
+  const dirty = rows.some((r) => r.date || r.startMeter || r.endMeter || r.rateId || r.quantity.trim() || r.notes.trim() || photoCount(r))
   const cancel = () => {
     if (dirty) return setAsking(true) // asked in a box of the page itself (below)
     onClose(false)
@@ -301,13 +302,16 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
     setError('')
     if (!operator) return setError('Choose an operator.')
     if (!machine) return setError('Choose a machine.')
-    const list = rows.filter((r) => r.start || full(r.end) || r.rateId || r.quantity.trim() || r.notes.trim() || photoCount(r))
+    const list = rows.filter((r) => r.date || String(r.startMeter).trim() || String(r.endMeter).trim() || r.rateId || r.quantity.trim() || r.notes.trim() || photoCount(r))
     if (!list.length) return setError('Fill in at least one row.')
     for (let i = 0; i < list.length; i++) {
       const r = list[i]
       const at = bulk ? `Row ${rows.indexOf(r) + 1}: ` : ''
-      if (!full(r.start)) return setError(`${at}Choose the start date and time.`)
-      if (full(r.end) && new Date(r.end) < new Date(r.start)) return setError(`${at}The end is before the start.`)
+      if (!r.date) return setError(`${at}Choose the date.`)
+      const a = meter(r.startMeter)
+      const b = meter(r.endMeter)
+      if ((a != null && !Number.isFinite(a)) || (b != null && !Number.isFinite(b))) return setError(`${at}The meter must be a number.`)
+      if (a != null && b != null && b < a) return setError(`${at}The end meter is less than the start meter.`)
       if (r.quantity.trim() && !(evalExpr(r.quantity) > 0)) return setError(`${at}Quantity must be a number or sum greater than 0 (e.g. 5+5+10).`)
     }
     const company = (companies || []).find((c) => c.id === machine.companyId) || null
@@ -316,17 +320,22 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
     const done = []
     try {
       for (const r of list) {
-        const { rate, qty } = calc(r)
+        const { rate, qty, duration } = calc(r)
         const ph = r.photos || {}
         await addManualTask({
           operator,
           machine,
           company,
           createdBy,
-          startTime: fromLocalInput(r.start),
-          endTime: fromLocalInput(full(r.end)),
-          startGps: geoOf(r.startLoc, ph.start?.gps || ph.work?.gps),
-          endGps: geoOf(r.endLoc, ph.end?.gps || ph.endwork?.gps),
+          // one date: the day of the work (no times)
+          startTime: fromLocalInput(`${r.date}T00:00`),
+          endTime: null,
+          startMileage: meter(r.startMeter),
+          endMileage: meter(r.endMeter),
+          // the duration is the meter difference (hour meter: hours)
+          durationMinutes: duration != null && duration >= 0 ? Math.round(duration * 60) : null,
+          startGps: geoOf('', ph.start?.gps || ph.work?.gps),
+          endGps: geoOf('', ph.end?.gps || ph.endwork?.gps),
           pieceRate: rate,
           unit: r.unit || undefined,
           quantity: qty,
@@ -435,11 +444,13 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
 
           {(
             <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <table className="w-full min-w-[1160px] table-fixed text-sm">
+              <table className="w-full min-w-[1220px] table-fixed text-sm">
                 <colgroup>
                   <col className="w-10" />
-                  <col className="w-[240px]" />
-                  <col className="w-[240px]" />
+                  <col className="w-[160px]" />
+                  <col className="w-[110px]" />
+                  <col className="w-[110px]" />
+                  <col className="w-[90px]" />
                   <col className="w-[150px]" />
                   <col />
                   <col className="w-[100px]" />
@@ -451,8 +462,10 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                     <th className="px-2 py-2 text-center">#</th>
-                    <th className="px-2 py-2">Start</th>
-                    <th className="px-2 py-2">End</th>
+                    <th className="px-2 py-2">Date</th>
+                    <th className="px-2 py-2">Start meter</th>
+                    <th className="px-2 py-2">End meter</th>
+                    <th className="px-2 py-2">Duration</th>
                     <th className="px-2 py-2">Area</th>
                     <th className="px-2 py-2">Work description</th>
                     <th className="px-2 py-2">Quantity</th>
@@ -469,17 +482,28 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
                       <tr key={r.key} className="align-top">
                         <td className="px-2 py-2 text-center font-semibold tabular-nums text-slate-500">{i + 1}</td>
                         <td className="px-2 py-2">
-                          <DateTimePick value={r.start} onChange={(v) => setRow(r.key, { start: v, ...(partsOf(v)[0] && !partsOf(r.end)[0] ? { end: join(partsOf(v)[0], partsOf(r.end)[1]) } : {}) })} label={`Row ${i + 1} start`} />
-                          <input value={r.startLoc} onChange={(e) => setRow(r.key, { startLoc: e.target.value })} placeholder="Location (lat, lng)" className={`${input} mt-1 h-8 text-xs`} aria-label={`Row ${i + 1} start location`} />
+                          <input type="date" value={r.date} onChange={(e) => setRow(r.key, { date: e.target.value })} className={input} aria-label={`Row ${i + 1} date`} />
                         </td>
                         <td className="px-2 py-2">
-                          <DateTimePick value={r.end} onChange={(v) => setRow(r.key, { end: v })} label={`Row ${i + 1} end`} />
-                          <input value={r.endLoc} onChange={(e) => setRow(r.key, { endLoc: e.target.value })} placeholder="Location (lat, lng)" className={`${input} mt-1 h-8 text-xs`} aria-label={`Row ${i + 1} end location`} />
+                          <input value={r.startMeter} onChange={(e) => setRow(r.key, { startMeter: e.target.value })} inputMode="decimal" className={`${input} tabular-nums`} aria-label={`Row ${i + 1} start meter`} />
+                        </td>
+                        <td className="px-2 py-2">
+                          <input value={r.endMeter} onChange={(e) => setRow(r.key, { endMeter: e.target.value })} inputMode="decimal" className={`${input} tabular-nums ${c.duration != null && c.duration < 0 ? 'border-red-400 bg-red-50' : ''}`} aria-label={`Row ${i + 1} end meter`} />
+                        </td>
+                        <td className="px-2 py-2">
+                          {/* end meter less start meter */}
+                          <div className={`flex h-10 items-center justify-end rounded-lg bg-slate-50 px-2.5 text-sm font-semibold tabular-nums ${c.duration != null && c.duration < 0 ? 'text-red-600' : 'text-slate-800'}`} aria-label={`Row ${i + 1} duration`}>
+                            {c.duration != null ? c.duration : '—'}
+                          </div>
                         </td>
                         <td className="px-2 py-2">{areaSelect(r)}</td>
                         <td className="px-2 py-2">{rateSelect(r)}</td>
                         <td className="px-2 py-2">
-                          <input value={r.quantity} onChange={(e) => setRow(r.key, { quantity: e.target.value })} inputMode="decimal" placeholder={r.unit === 'jam' && c.mins != null ? hoursQty(c.mins) : ''} className={input} aria-label={`Row ${i + 1} quantity`} />
+                          <input value={r.quantity} onChange={(e) => setRow(r.key, { quantity: e.target.value })} placeholder={r.unit === 'jam' && c.duration != null && c.duration > 0 ? String(c.duration) : ''} className={input} aria-label={`Row ${i + 1} quantity`} />
+                          {/* a sum (1+1) is counted as it is typed */}
+                          {isExpression(r.quantity) && (
+                            <span className={`mt-1 block text-right text-xs font-semibold tabular-nums ${c.qty != null && c.qty > 0 ? 'text-brand' : 'text-red-600'}`}>{c.qty != null && Number.isFinite(c.qty) ? `= ${Math.round(c.qty * 1000) / 1000}` : 'Not a sum'}</span>
+                          )}
                         </td>
                         <td className="px-2 py-2">{unitSelect(r)}</td>
                         <td className="px-2 py-2 text-center">
