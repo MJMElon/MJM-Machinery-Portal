@@ -10,6 +10,8 @@ import { evalExpr, isExpression } from '../../lib/expr.js'
 import { compressImage } from '../../lib/image.js'
 import { readExif } from '../../lib/photoMeta.js'
 import { uuid } from '../../lib/uuid.js'
+import { supabase } from '../../sync/supabase.js'
+import { useAuth } from '../../auth/AuthContext.jsx'
 import PhotoCapture from '../../components/PhotoCapture.jsx'
 import { Button } from '../../components/ui.jsx'
 import { IconPlus, IconTrash, IconCamera as IconImage } from '../../components/icons.jsx'
@@ -152,6 +154,22 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
   const [noteText, setNoteText] = useState('')
   const [noteAt, setNoteAt] = useState(null) // where the remark's book icon is on the screen
   const [opId, setOpId] = useState(operatorId)
+  // The people ticked as operators in MachTrek → User setting of this company: only they are
+  // offered as the operator (null = not known: no signal, or the list could not be read).
+  const { user } = useAuth()
+  const listCompany = companyId || user?.companyId || ''
+  const [ticked, setTicked] = useState(null)
+  useEffect(() => {
+    let live = true
+    setTicked(null)
+    if (!supabase || !listCompany) return
+    supabase.rpc('machinery_machtrek_users', { p_company: listCompany }).then(({ data, error }) => {
+      if (live && !error && Array.isArray(data)) setTicked(new Set(data.filter((u) => u.role === 'operator').map((u) => u.user_id)))
+    })
+    return () => {
+      live = false
+    }
+  }, [listCompany])
   const [mId, setMId] = useState(machineId)
   const [rows, setRows] = useState(() => [blankRow()])
   const [busy, setBusy] = useState(false)
@@ -164,7 +182,7 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
   const free = !operatorId && !machineId
   const [mode, setMode] = useState(machineId ? 'machine' : 'operator')
   const byMachine = mode === 'machine'
-  const allOps = useMemo(() => (operators || []).filter((o) => !o.isSiteAdmin && o.active && (!companyId || o.companyId === companyId)), [operators, companyId])
+  const allOps = useMemo(() => (operators || []).filter((o) => !o.isSiteAdmin && o.active && (!companyId || o.companyId === companyId) && (!ticked || ticked.has(o.id))), [operators, companyId, ticked])
   const allMachines = useMemo(() => (machines || []).filter((m) => m.active && (!companyId || m.companyId === companyId)), [machines, companyId])
   // Operator choices. By machinery: the machine's drivers (nobody drives it yet: every operator).
   const opChoices = useMemo(() => {
@@ -393,7 +411,7 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
             <label className={`block ${byMachine ? 'sm:order-2' : ''}`}>
               <span className={label}>Operator</span>
               <select value={opId} onChange={(e) => setOpId(e.target.value)} disabled={Boolean(operatorId) || (byMachine && !mId)} className={input}>
-                <option value="">{byMachine && !mId ? 'Choose a machine first' : opChoices.length ? 'Choose operator…' : 'No operators'}</option>
+                <option value="">{byMachine && !mId ? 'Choose a machine first' : opChoices.length ? 'Choose operator…' : ticked ? 'No operator ticked in MachTrek User setting' : 'No operators'}</option>
                 {opChoices.map((o) => (
                   <option key={o.id} value={o.id}>
                     {o.name}
