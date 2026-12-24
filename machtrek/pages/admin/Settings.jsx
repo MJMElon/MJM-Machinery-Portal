@@ -118,7 +118,8 @@ function CompanyRates({ companyId, onOpenMachine }) {
       if (!live) return
       const loc = new Map((l.data || []).map((x) => [x.id, x.short_name || x.name]))
       setInfo(new Map((m.data || []).map((x) => [x.id, { name: x.name, reg: x.reg_no, loc: loc.get(x.location_id) || '', locId: loc.has(x.location_id) ? x.location_id : '', type: x.machine_type || '' }])))
-      setLocs((l.data || []).map((x) => ({ id: x.id, name: x.short_name || x.name })).sort((a, b) => a.name.localeCompare(b.name)))
+      // one choice per location name: the same location can be in the table twice (an old copy and the one from MJM Intranet)
+      setLocs([...new Set((l.data || []).map((x) => x.short_name || x.name).filter(Boolean))].sort((a, b) => a.localeCompare(b)))
       if (Array.isArray(u.data?.value) && u.data.value.length) setUnits(u.data.value.map(String))
     })
     return () => {
@@ -141,7 +142,7 @@ function CompanyRates({ companyId, onOpenMachine }) {
   }
   const label = (m) => info.get(m.id)?.name || stripCode(m.name)
   const t = q.trim().toLowerCase()
-  const inLoc = (m) => !pickLoc.length || pickLoc.includes(info.get(m.id)?.locId || '')
+  const inLoc = (m) => !pickLoc.length || pickLoc.includes(info.get(m.id)?.loc || '')
   const hit = (m) => inLoc(m) && (!t || [label(m), info.get(m.id)?.reg, info.get(m.id)?.loc, ...(by.get(m.id) || []).flatMap((r) => [r.name, r.nameMs])].some((v) => String(v || '').toLowerCase().includes(t)))
   const list = machines
     // looking: only machines that have work; editing: every machine, to add work to it
@@ -193,7 +194,7 @@ function CompanyRates({ companyId, onOpenMachine }) {
           <MultiPick
             label="Location"
             allLabel="All locations"
-            options={[...locs.map((l) => ({ value: l.id, label: l.name })), { value: '', label: 'No location' }]}
+            options={[...locs.map((n) => ({ value: n, label: n })), { value: '', label: 'No location' }]}
             value={pickLoc}
             onChange={setPickLoc}
           />
