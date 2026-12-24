@@ -215,6 +215,57 @@ function Line({ label, value }) {
   )
 }
 
+// Order of the machine types: heavy machine, lorry, tractor, light vehicle, genset, water pump,
+// motor, other; the record entries (diesel / fuel / field record) last. Brands: A to Z.
+const TYPE_ORDER = [/^HEAVY MACHINE/, /^LORRY|^VAN\b/, /^TRACTOR/, /^LIGHT VEHICLE/, /^GENERATOR|^GENSET/, /^WATER PUMP/, /^MOTOR/, /^OTHER/]
+const typeRank = (t) => {
+  const n = String(t || '').trim().toUpperCase()
+  if (/RECORD/.test(n)) return TYPE_ORDER.length + 1
+  const i = TYPE_ORDER.findIndex((r) => r.test(n))
+  return i >= 0 ? i : TYPE_ORDER.length
+}
+const sortBy = (k, list) => [...list].sort((a, b) => (k === 'machine_types' ? typeRank(a) - typeRank(b) : 0) || String(a).localeCompare(String(b)))
+
+// A small window over the form: tick several, then Save (Cancel leaves the ticks as they were).
+function TickWindow({ title, options, value, onSave, onClose }) {
+  const [picked, setPicked] = useState(() => new Set(value))
+  const [q, setQ] = useState('')
+  const shown = options.filter((o) => !q.trim() || o.toLowerCase().includes(q.trim().toLowerCase()))
+  const toggle = (name) =>
+    setPicked((p) => {
+      const n = new Set(p)
+      n.has(name) ? n.delete(name) : n.add(name)
+      return n
+    })
+  return (
+    <Modal open onClose={onClose} title={title}>
+      <div className="space-y-3">
+        {options.length > 10 && <TextInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search" />}
+        <div className="max-h-[50vh] overflow-y-auto rounded-xl border border-slate-200 p-1.5">
+          {shown.map((name) => (
+            <label key={name} className="flex min-h-10 cursor-pointer items-center gap-3 rounded-lg px-2 hover:bg-slate-50">
+              <input type="checkbox" className="h-5 w-5" checked={picked.has(name)} onChange={() => toggle(name)} />
+              <span className="text-sm font-medium text-slate-800">{name}</span>
+            </label>
+          ))}
+          {!shown.length && <p className="p-3 text-sm text-slate-500">Nothing found.</p>}
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm text-slate-500">{picked.size} ticked</span>
+          <span className="flex gap-2">
+            <Button size="sm" variant="secondary" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button size="sm" onClick={() => onSave(options.filter((o) => picked.has(o)).concat([...picked].filter((x) => !options.includes(x))))}>
+              Save
+            </Button>
+          </span>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
 function SupplierForm({ supplier, onClose, onSave }) {
   const [v, setV] = useState({
     name: supplier.name || '',
@@ -236,11 +287,10 @@ function SupplierForm({ supplier, onClose, onSave }) {
     getMachineCatalog().then(setCatalog)
   }, [])
   const uniq = (list) => [...new Map(list.map((x) => String(x || '').trim()).filter(Boolean).map((x) => [x.toLowerCase(), x])).values()].sort((a, b) => a.localeCompare(b))
-  const types = uniq([...catalogChoices(catalog).types, ...v.machine_types])
+  const types = sortBy('machine_types', uniq([...catalogChoices(catalog).types, ...v.machine_types]))
   // the brands of the ticked types (of every type when none is ticked)
   const brands = uniq([...(v.machine_types.length ? v.machine_types.flatMap((t) => catalogChoices(catalog, t).brands) : catalogChoices(catalog).brands), ...v.brands])
   const set = (k) => (e) => setV((x) => ({ ...x, [k]: e.target.value }))
-  const toggle = (k, name) => setV((x) => ({ ...x, [k]: x[k].includes(name) ? x[k].filter((n) => n !== name) : [...x[k], name] }))
 
   async function save() {
     setBusy(true)
@@ -268,27 +318,30 @@ function SupplierForm({ supplier, onClose, onSave }) {
     }
   }
 
-  const chips = (k, list, empty) =>
-    list.length === 0 ? (
-      <p className="text-sm text-slate-500">{empty}</p>
-    ) : (
-      <div className="flex flex-wrap gap-1.5">
-        {list.map((name) => {
-          const on = v[k].includes(name)
-          return (
-            <button
-              key={name}
-              type="button"
-              aria-pressed={on}
-              onClick={() => toggle(k, name)}
-              className={`min-h-9 rounded-full border px-3 text-sm font-semibold ${on ? 'border-brand bg-brand text-white' : 'border-slate-300 bg-white text-slate-700 hover:border-brand'}`}
-            >
-              {name}
-            </button>
-          )
-        })}
+  // Type and Brand: the ticked names, and a + that opens a small window to tick several and Save
+  const [picking, setPicking] = useState(null) // 'machine_types' | 'brands'
+  const chosen = (k, list, empty) => (
+    <div className="flex items-start gap-2">
+      <div className="flex min-h-9 flex-1 flex-wrap items-center gap-1.5">
+        {sortBy(k, v[k]).map((name) => (
+          <span key={name} className="rounded-full bg-brand-light px-2.5 py-1 text-xs font-semibold text-brand-dark">
+            {name}
+          </span>
+        ))}
+        {!v[k].length && <span className="text-sm text-slate-500">{list.length ? 'None chosen' : empty}</span>}
       </div>
-    )
+      <button
+        type="button"
+        disabled={!list.length}
+        onClick={() => setPicking(k)}
+        title={k === 'brands' ? 'Choose brands' : 'Choose types of machine'}
+        aria-label={k === 'brands' ? 'Choose brands' : 'Choose types of machine'}
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-300 text-slate-700 hover:border-brand hover:text-brand disabled:opacity-40"
+      >
+        <IconPlus width={16} height={16} />
+      </button>
+    </div>
+  )
 
   return (
     <Modal open wide onClose={onClose} title={supplier.id ? `Edit ${supplier.name}` : 'Add supplier / workshop'}>
@@ -322,16 +375,29 @@ function SupplierForm({ supplier, onClose, onSave }) {
           <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Service</p>
           <div>
             <p className="mb-1.5 text-sm font-medium text-slate-700">Type of machine</p>
-            {chips('machine_types', types, 'No machine types yet. Add them in Master Setting → Machinery Type Master Setting.')}
+            {chosen('machine_types', types, 'No machine types yet. Add them in Master Setting → Machinery Type Master Setting.')}
           </div>
           <div>
             <p className="mb-1.5 text-sm font-medium text-slate-700">Brand</p>
-            {chips('brands', brands, v.machine_types.length ? 'No brands under the chosen types in Master Setting.' : 'No brands yet. Add them in Master Setting → Machinery Type Master Setting.')}
+            {chosen('brands', brands, v.machine_types.length ? 'No brands under the chosen types in Master Setting.' : 'No brands yet. Add them in Master Setting → Machinery Type Master Setting.')}
           </div>
           <Field label="Other services">
             <TextInput value={v.services} onChange={set('services')} placeholder="Hydraulics, engine, tyres…" />
           </Field>
         </div>
+        {picking && (
+          <TickWindow
+            title={picking === 'brands' ? 'Brand' : 'Type of machine'}
+            options={picking === 'brands' ? brands : types}
+            value={v[picking]}
+            onClose={() => setPicking(null)}
+            onSave={(list) => {
+              // a type taken off: nothing else changes; brands stay as ticked
+              setV((x) => ({ ...x, [picking]: list }))
+              setPicking(null)
+            }}
+          />
+        )}
         {error && <p className="rounded-lg bg-red-100 p-2.5 text-sm text-red-700">{error}</p>}
         <div className="flex justify-end gap-2">
           <Button size="sm" variant="secondary" onClick={onClose}>
