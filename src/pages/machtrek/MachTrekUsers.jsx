@@ -137,6 +137,7 @@ export default function MachTrekUsers() {
         machines={state.machines}
         users={state.users}
         businessOf={businessOf}
+        locIdOf={(n) => locOf.get(norm(n))?.id || null}
         onClose={() => setEditing(null)}
         onSaved={async () => {
           setEditing(null)
@@ -161,7 +162,7 @@ const byType = (a, b) => typeRank(a) - typeRank(b) || typeName(a).localeCompare(
 
 // One person: name, e-mail / user ID, the machines they drive ("+" opens the company's machines
 // to add more) and whether MachTrek shows for them in Mantap. Saved together.
-function UserEditor({ user, company, machines, users, businessOf, onClose, onSaved }) {
+function UserEditor({ user, company, machines, users, businessOf, locIdOf, onClose, onSaved }) {
   const [picked, setPicked] = useState(() => new Set(user?.machine_ids || []))
   const [show, setShow] = useState(Boolean(user?.show_mantap)) // Show on: Mantap app
   const [showN, setShowN] = useState(Boolean(user?.show_nursery)) // Show on: Nursery app
@@ -169,10 +170,16 @@ function UserEditor({ user, company, machines, users, businessOf, onClose, onSav
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [q, setQ] = useState('')
+  const [everywhere, setEverywhere] = useState(false) // the machines of every location, not only the person's
   if (!user) return null
+  // The machines to choose from: those at the person's own locations (Mantap / Nursery), when
+  // they have locations that are locations of this company; else every machine of the company.
+  const myLocs = new Set((user.locations || []).map((n) => locIdOf?.(n)).filter(Boolean))
+  const byLocation = myLocs.size > 0 && !everywhere
+  const atMine = (m) => !byLocation || myLocs.has(m.location_id)
   const nameOf = new Map(users.map((u) => [u.user_id, u.full_name]))
   const mine = machines.filter((m) => picked.has(m.id)).sort(byType)
-  const shown = machines.filter((m) => !q.trim() || `${machineLabel(m)} ${m.machine_type || ''}`.toLowerCase().includes(q.trim().toLowerCase())).sort(byType)
+  const shown = machines.filter((m) => atMine(m) && (!q.trim() || `${machineLabel(m)} ${m.machine_type || ''}`.toLowerCase().includes(q.trim().toLowerCase()))).sort(byType)
   const toggle = (id) =>
     setPicked((p) => {
       const n = new Set(p)
@@ -251,6 +258,12 @@ function UserEditor({ user, company, machines, users, businessOf, onClose, onSav
             {adding && (
               <div className="mt-2 space-y-2">
                 <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search machine" className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" />
+                {myLocs.size > 0 && (
+                  <label className="flex cursor-pointer items-center gap-2 px-1 text-xs font-medium text-slate-600">
+                    <input type="checkbox" className="h-4 w-4" checked={everywhere} onChange={(e) => setEverywhere(e.target.checked)} />
+                    Show machines of every location (not only this person's)
+                  </label>
+                )}
                 <div className="max-h-[40vh] overflow-auto rounded-xl border border-slate-200 p-1.5">
                   {shown.map((m, i) => {
                     const others = (m.driver_ids || []).filter((id) => id !== user.user_id).map((id) => nameOf.get(id) || 'someone else')
@@ -266,7 +279,11 @@ function UserEditor({ user, company, machines, users, businessOf, onClose, onSav
                       </div>
                     )
                   })}
-                  {!shown.length && <p className="p-3 text-sm text-slate-500">No machine found. Machines are added in Machinery Profile.</p>}
+                  {!shown.length && (
+                    <p className="p-3 text-sm text-slate-500">
+                      {byLocation && !q.trim() ? 'No machine at this person’s location. Give the machines a location in Machinery Profile, or tick “Show machines of every location”.' : 'No machine found. Machines are added in Machinery Profile.'}
+                    </p>
+                  )}
                 </div>
               </div>
             )}
