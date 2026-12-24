@@ -112,7 +112,7 @@ export default function CompanySettings() {
       {error && <p className="rounded-xl bg-red-100 p-3 text-sm text-red-700">{error}</p>}
 
       {/* Estate Info, as in Plantation Operation (read only), then the company's locations */}
-      <EstateInfo key={current.id} estates={estates} />
+      <EstateInfo key={current.id} estates={estates} blocks={blocks} onSync={syncBlocks} syncing={syncing} syncNote={syncNote} />
       <div className="space-y-5">
         {fromIntranet(current) ? (
           <IntranetLocations locations={locations} machines={machines} loading={loading} />

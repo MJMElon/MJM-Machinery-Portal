@@ -1,20 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Card, Modal, Spinner } from '../../components/ui.jsx'
+import { Card, Spinner } from '../../components/ui.jsx'
 
 // Company Setting → Estate Info: the same table as Plantation Operation (PORT) → Estate Info,
 // to look at only. Division | Phase | Block | Year planted | Area (before, after) |
 // Palm count (before, after, ±) | Density (before, after, ±), with a subtotal per phase and
-// a total, the map dates as "before" and "after", and History (the earlier estate infos).
-// The figures are read straight from Plantation Operation; they are changed there only.
-const PORT_URL = 'https://pxzvayptwpvuvlenmdwp.supabase.co'
-// Plantation Operation's own public (publishable) key, the one its Estate Info page uses
-const PORT_KEY = 'sb_publishable_tKap42sXnzGzmVUoLAw4xQ__bkXq8l_'
-
-async function port(path) {
-  const res = await fetch(`${PORT_URL}/rest/v1/${path}`, { headers: { apikey: PORT_KEY, Authorization: `Bearer ${PORT_KEY}` } })
-  if (!res.ok) throw new Error((await res.json().catch(() => null))?.message || `Plantation Operation answered ${res.status}`)
-  return res.json()
-}
+// a total. The figures are the blocks CMMS 2 copies from Plantation Operation (Edge Function
+// sync-port-blocks); they are changed there only.
+// Plantation Operation sends only the CURRENT figures: the "before" columns, the map dates and
+// History stay empty until its feed (port-estate-blocks) also sends them. Its database cannot
+// be read from a browser with its public key.
 
 const num = (v, d) => (v == null || v === '' || isNaN(+v) ? '—' : (+v).toLocaleString('en-MY', { minimumFractionDigits: d, maximumFractionDigits: d }))
 const sum = (list, k) => list.reduce((a, r) => a + (r[k] == null || r[k] === '' ? 0 : +r[k]), 0)
@@ -49,55 +43,27 @@ const bkey = (r) => [r.division || '', r.phase || '', r.block || ''].map((s) => 
 const hasData = (list, k) => list.some((r) => r[k] != null && String(r[k]).trim() !== '')
 
 /**
- * estates: the names this company's estates have in Plantation Operation (its locations, or the company itself).
+ * estates: the names this company's estates have in Plantation Operation; blocks: the company's blocks (machinery_company_blocks).
  */
-export default function EstateInfo({ estates }) {
+export default function EstateInfo({ estates, blocks, onSync, syncing, syncNote }) {
   const [estate, setEstate] = useState('')
-  const [state, setState] = useState({ loading: true, error: '', projects: [], project: null, rows: [], linked: false, prevDate: '' })
-  const [viewId, setViewId] = useState(null) // an archived estate info from History
-  const [history, setHistory] = useState(false)
   const [lvl, setLvl] = useState(null) // Division / Phase shown: null = when they have data
 
   useEffect(() => {
-    if (!estates.includes(estate)) {
-      setEstate(estates[0] || '')
-      setViewId(null)
-    }
+    if (!estates.includes(estate)) setEstate(estates[0] || '')
   }, [estates, estate])
 
-  useEffect(() => {
-    if (!estate) return
-    let live = true
-    setState((s) => ({ ...s, loading: true, error: '' }))
-    ;(async () => {
-      const E = encodeURIComponent(estate)
-      const projects = await port(`port_estate_projects?select=*&estate=eq.${E}&order=created_at.desc,id.desc`)
-      const project = (viewId && projects.find((p) => p.id === viewId)) || projects.find((p) => p.status === 'current') || null
-      const rows = await port(`port_estate_blocks?select=*&estate=eq.${E}${project ? `&project_id=eq.${project.id}` : '&project_id=is.null'}&order=sort_order.asc,id.asc`)
-      // "before" figures come from the earlier estate info this one is linked to
-      let linked = false
-      let prevDate = ''
-      if (project?.prev_project_id) {
-        const prev = await port(`port_estate_blocks?select=division,phase,block,area_ha,palm_count&project_id=eq.${project.prev_project_id}`).catch(() => null)
-        if (prev) {
-          const map = new Map(prev.map((r) => [bkey(r), r]))
-          for (const r of rows) {
-            const p = map.get(bkey(r))
-            r.area_ha_prev = p ? p.area_ha : null
-            r.palm_count_prev = p ? p.palm_count : null
-          }
-          linked = true
-          prevDate = projects.find((p) => p.id === project.prev_project_id)?.map_date || ''
-        }
-      }
-      if (live) setState({ loading: false, error: '', projects, project, rows, linked, prevDate })
-    })().catch((e) => live && setState({ loading: false, error: e.message || 'Could not load the estate info.', projects: [], project: null, rows: [], linked: false, prevDate: '' }))
-    return () => {
-      live = false
-    }
-  }, [estate, viewId])
-
-  const { rows, project, projects } = state
+  // this estate's blocks, in Plantation Operation's own order
+  const rows = useMemo(
+    () =>
+      blocks
+        .filter((b) => b.source === 'port' && String(b.estate || '').trim() === estate)
+        .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || (a.port_id ?? 0) - (b.port_id ?? 0))
+        .map((b) => ({ id: b.id, division: b.division, phase: b.phase, block: b.name, year_planted: b.year_planted, area_ha: b.area_ha, palm_count: b.palm_count, area_ha_prev: null, palm_count_prev: null })),
+    [blocks, estate]
+  )
+  const state = { loading: false, error: '', linked: false, prevDate: '' }
+  const project = null
   const meta = project || {}
   const archived = project?.status === 'archived'
   const showLvl = lvl != null ? lvl : hasData(rows, 'division') || hasData(rows, 'phase')
@@ -165,10 +131,7 @@ export default function EstateInfo({ estates }) {
         {estates.length > 1 && (
           <select
             value={estate}
-            onChange={(e) => {
-              setEstate(e.target.value)
-              setViewId(null)
-            }}
+            onChange={(e) => setEstate(e.target.value)}
             aria-label="Location"
             className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-sm font-semibold text-slate-800"
           >
@@ -177,21 +140,20 @@ export default function EstateInfo({ estates }) {
             ))}
           </select>
         )}
-        <button type="button" onClick={() => setHistory(true)} title="History" aria-label="History" className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 text-slate-600 hover:border-brand hover:text-brand">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M3 12a9 9 0 1 0 3-6.7" />
-            <polyline points="3 3 3 9 9 9" />
-            <polyline points="12 7 12 12 15.5 14" />
-          </svg>
-        </button>
+        {onSync && (
+          <button type="button" onClick={onSync} disabled={syncing} title="Bring the latest figures from Plantation Operation → Estate Info" className="h-9 rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-700 hover:border-brand hover:text-brand disabled:opacity-50">
+            {syncing ? 'Syncing…' : 'Sync'}
+          </button>
+        )}
       </div>
+      {syncNote && <p className="border-b border-slate-100 bg-slate-50 px-5 py-2 text-sm text-slate-600">{syncNote}</p>}
       {archived && (
         <p className="flex flex-wrap items-center gap-3 border-b border-sky-100 bg-sky-50 px-5 py-2.5 text-sm text-sky-900">
           <span>
             Viewing the estate info of <b>{monthLabel(project.map_date) || 'an earlier date'}</b> (archived {dayLabel(project.archived_at)}).
           </span>
           <span className="flex-1" />
-          <button type="button" onClick={() => setViewId(null)} className="h-8 rounded-lg border border-sky-300 bg-white px-3 text-sm font-semibold text-sky-900 hover:border-sky-500">
+          <button type="button" className="h-8 rounded-lg border border-sky-300 bg-white px-3 text-sm font-semibold text-sky-900 hover:border-sky-500">
             Back to current
           </button>
         </p>
@@ -203,7 +165,7 @@ export default function EstateInfo({ estates }) {
       ) : state.error ? (
         <p className="m-5 rounded-lg bg-red-50 p-3 text-sm text-red-700">Could not read Estate Info from Plantation Operation: {state.error}</p>
       ) : rows.length === 0 ? (
-        <p className="px-5 py-10 text-center text-sm text-slate-500">No blocks recorded for {estate} yet. They are keyed in at Plantation Operation → Estate Info.</p>
+        <p className="px-5 py-10 text-center text-sm text-slate-500">No blocks for {estate} yet. They are keyed in at Plantation Operation → Estate Info; press Sync to bring them here.</p>
       ) : (
         <div className="overflow-x-auto p-3">
           <table className="mx-auto table-fixed border-collapse text-[13px] text-slate-900 [&_td]:border [&_td]:border-slate-200 [&_th]:border [&_th]:border-emerald-100" style={{ width: total }}>
@@ -303,31 +265,6 @@ export default function EstateInfo({ estates }) {
           </table>
         </div>
       )}
-
-      <Modal open={history} onClose={() => setHistory(false)} title="History Estate Info Record">
-        <p className="mb-3 text-sm text-slate-500">{estate}</p>
-        {projects.length === 0 ? (
-          <p className="text-sm text-slate-500">No estate info yet.</p>
-        ) : (
-          <div className="space-y-2">
-            {projects.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => {
-                  setViewId(p.status === 'current' ? null : p.id)
-                  setHistory(false)
-                }}
-                className={`flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left text-sm hover:border-brand ${project && p.id === project.id ? 'border-brand bg-brand-light/50' : 'border-slate-200'}`}
-              >
-                <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${p.status === 'current' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}>{p.status === 'current' ? 'Latest' : 'History'}</span>
-                <span className="flex-1 font-semibold text-slate-800">Map date {monthLabel(p.map_date) || '—'}</span>
-                <span className="text-slate-400">→</span>
-              </button>
-            ))}
-          </div>
-        )}
-      </Modal>
     </Card>
   )
 }
