@@ -43,7 +43,7 @@ serveWithOrigins(async (req) => {
     async loadCase(id) {
       const { data } = await db
         .from('machinery_cases')
-        .select('id, case_no, machine_name, supplier_id, sent_at, wa_from')
+        .select('id, case_no, case_ref, machine_name, supplier_id, sent_at, wa_from')
         .eq('id', id)
         .maybeSingle()
       return (data as CaseInfo) ?? null

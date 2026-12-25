@@ -88,7 +88,7 @@ export function CaseWorkflowModal({ c, machines, suppliers, access, onClose, onC
     const message = text.trim()
     const ok = await run(() => sendToSupplier({ caseId: c.id, supplierId, message }))
     if (ok) setText('')
-    else if (supplier?.phone) setFailed({ phone: digits(supplier.phone), text: `[Case #${c.case_no}] ${message}` })
+    else if (supplier?.phone) setFailed({ phone: digits(supplier.phone), text: `[Case ${caseNo(c)}] ${message}` })
   }
 
   return (

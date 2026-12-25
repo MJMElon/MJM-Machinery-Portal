@@ -5,6 +5,7 @@
 export interface CaseInfo {
   id: string
   case_no: number
+  case_ref?: string | null
   machine_name: string | null
   supplier_id: string | null
   sent_at: string | null
@@ -117,6 +118,6 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
 
 /** Message text with the case reference, as the supplier sees it. */
 export function officialText(text: string, c: CaseInfo, company: string | null): string {
-  const head = `[${company ? company + ' · ' : ''}Case #${c.case_no}${c.machine_name ? ' · ' + c.machine_name : ''}]`
+  const head = `[${company ? company + ' · ' : ''}Case #${c.case_ref || c.case_no}${c.machine_name ? ' · ' + c.machine_name : ''}]`
   return `${head}\n${text}`
 }
