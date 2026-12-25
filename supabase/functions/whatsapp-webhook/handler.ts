@@ -36,7 +36,7 @@ export interface MessageRow {
 export interface CaseRef {
   id: string
   case_no: number
-  /** "MJ-2": the company's short name and its running number */
+  /** "UNE-2": the location's (or company's) code and its running number */
   case_ref?: string | null
 }
 
@@ -58,7 +58,7 @@ export interface Store {
   /** Case by its number (#12) within the sender's company, or null. */
   findCaseByNo(caseNo: number, waFrom?: string): Promise<CaseRef | null>
   /** Case by its reference (#MJ-2), or null. */
-  findCaseByRef?(ref: string): Promise<CaseRef | null>
+  findCaseByRef?(ref: string, waFrom?: string): Promise<CaseRef | null>
   /** Case of the WhatsApp message being replied to (our case reply, our ack, or an earlier message), or null. */
   findCaseByReply(waMessageId: string): Promise<CaseRef | null>
   /** Case this sender last added to since `sinceIso` (pending cases only), or null. */
@@ -346,7 +346,7 @@ export async function placeInCase(row: MessageRow, store: Store): Promise<Placed
   }
   const caseRef = findCaseRef(text)
   if (caseRef && store.findCaseByRef) {
-    const ref = await store.findCaseByRef(caseRef)
+    const ref = await store.findCaseByRef(caseRef, row.wa_from)
     if (ref) return { ref, created: false, ...none }
   }
   const no = findCaseNumber(text)
@@ -370,7 +370,7 @@ export async function placeInCase(row: MessageRow, store: Store): Promise<Placed
   return { ref, created: true, machine, problem }
 }
 
-/** "#MJ-2", "case MJ-2" → "MJ-2" (a company's short name, a dash, its number); MR- is not a company */
+/** "#UNE-2", "case mj-2" → "UNE-2" (a location or company code, a dash, its number); MR- is not one */
 export function findCaseRef(text: string | null | undefined): string | null {
   const m = /(?:#\s*|\bcase\s*(?:no\.?|number|#)?\s*:?\s*)([A-Za-z][A-Za-z0-9]{0,9})-(\d{1,7})\b/i.exec(String(text ?? ''))
   if (!m || /^MR$/i.test(m[1])) return null

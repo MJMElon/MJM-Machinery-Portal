@@ -1,39 +1,68 @@
--- Case numbers run per COMPANY, with the company's short name in front: MJ-1, MJ-2, MPSB-1 …
+-- Case numbers run per COMPANY, or per LOCATION when the company has more than one:
+--   Mega Jutamas (Suai, UNE, BNN, UNN 1, UNN 2): UNE-1, UNE-2, SUAI-1, BNN-1 …
+--   Meridian Palma (one location or none):       MPSB-1, MPSB-2 …
+-- A machine with no location, in a company with several: the company's own series (MJ-1).
 -- They ran as one series across every company, so a company saw #1, #4, #7.
 --   company_id   the company of the case (app:<company> or the WhatsApp number's company)
---   case_no      the running number within that company (records of done work keep none)
---   case_ref     what is shown and what WhatsApp finds: "MJ-2"
--- Existing cases are renumbered within their company, in the order they were opened.
+--   case_series  the series it counts in: the location (several locations) or the company
+--   case_no      the running number within that series (records of done work keep none)
+--   case_ref     what is shown and what WhatsApp finds: "UNE-2"
+-- Existing cases are renumbered within their series, in the order they were opened.
 
 alter table public.machinery_cases add column if not exists company_id uuid;
+alter table public.machinery_cases add column if not exists case_series uuid;
 alter table public.machinery_cases add column if not exists case_ref text;
 
--- The prefix of a company: its short name, else its code.
-create or replace function public.machinery_case_prefix(p_company uuid)
-returns text language sql stable security definer set search_path to 'public' as $function$
-  select coalesce(nullif(btrim(c.short_name), ''), nullif(btrim(c.code), ''), 'C')
-    from public.machinery_companies c where c.id = p_company;
+-- A short code for a reference: upper case, no spaces ("UNN 1" -> "UNN1").
+create or replace function public.machinery_ref_code(p text)
+returns text language sql immutable as $function$
+  select nullif(upper(replace(btrim(coalesce(p, '')), ' ', '')), '');
 $function$;
 
--- One series per company: the unique number is (company, number), not the number alone.
+-- The series of a case: the machine's location when its company has more than one active
+-- location, else the company.
+create or replace function public.machinery_case_series(p_company uuid, p_machine uuid)
+returns uuid language sql stable security definer set search_path to 'public' as $function$
+  select coalesce(
+    (select m.location_id from public.machinery_machines m
+      join public.machinery_company_locations l on l.id = m.location_id and l.is_active is not false
+     where m.id = p_machine
+       and (select count(*) from public.machinery_company_locations x
+             where x.company_id = p_company and x.is_active is not false) > 1),
+    p_company);
+$function$;
+
+-- The prefix of a series: the location's short name, else the company's short name / code.
+create or replace function public.machinery_case_prefix(p_series uuid)
+returns text language sql stable security definer set search_path to 'public' as $function$
+  select coalesce(
+    (select public.machinery_ref_code(coalesce(nullif(btrim(l.short_name), ''), l.name)) from public.machinery_company_locations l where l.id = p_series),
+    (select coalesce(public.machinery_ref_code(c.short_name), public.machinery_ref_code(c.code)) from public.machinery_companies c where c.id = p_series),
+    'C');
+$function$;
+
+-- One series each: the unique number is (series, number), not the number alone.
 alter table public.machinery_cases drop constraint if exists machinery_cases_case_no_key;
 drop index if exists public.machinery_cases_case_no_key;
+drop index if exists public.machinery_cases_company_no;
 
 update public.machinery_cases set company_id = public.machinery_company_of_number(wa_from) where company_id is null;
+update public.machinery_cases set case_series = public.machinery_case_series(company_id, machine_id);
 
--- Renumber what is there, per company, in the order the cases were opened.
+-- Renumber what is there, per series, in the order the cases were opened.
 with n as (
-  select id, row_number() over (partition by company_id order by opened_at, created_at, id) as no
+  select id, row_number() over (partition by case_series order by opened_at, created_at, id) as no
     from public.machinery_cases where request_id is null
 )
 update public.machinery_cases k set case_no = n.no from n where n.id = k.id;
 update public.machinery_cases k
-   set case_ref = case when k.case_no is null then null else public.machinery_case_prefix(k.company_id) || '-' || k.case_no end;
+   set case_ref = case when k.case_no is null then null else public.machinery_case_prefix(k.case_series) || '-' || k.case_no end;
 
-create unique index if not exists machinery_cases_company_no on public.machinery_cases (company_id, case_no) where case_no is not null;
+create unique index if not exists machinery_cases_series_no on public.machinery_cases (case_series, case_no) where case_no is not null;
 create index if not exists machinery_cases_ref_idx on public.machinery_cases (upper(case_ref));
 
--- New cases: the company, the next number of that company, and the reference.
+-- New cases: the company, the series, the next number of that series, and the reference.
+-- (A case keeps its number when its machine moves location later.)
 create or replace function public.machinery_cases_next_no()
 returns trigger language plpgsql security definer set search_path to 'public' as $function$
 begin
@@ -44,12 +73,13 @@ begin
     new.case_no := null;
     new.case_ref := null;
   elsif tg_op = 'INSERT' or new.case_no is null then
-    perform pg_advisory_xact_lock(hashtext('machinery_cases_case_no:' || coalesce(new.company_id::text, '')));
+    new.case_series := public.machinery_case_series(new.company_id, new.machine_id);
+    perform pg_advisory_xact_lock(hashtext('machinery_cases_case_no:' || coalesce(new.case_series::text, '')));
     select coalesce(max(case_no), 0) + 1 into new.case_no
-      from public.machinery_cases where company_id is not distinct from new.company_id;
+      from public.machinery_cases where case_series is not distinct from new.case_series;
   end if;
   if new.case_no is not null and (tg_op = 'INSERT' or new.case_ref is null) then
-    new.case_ref := public.machinery_case_prefix(new.company_id) || '-' || new.case_no;
+    new.case_ref := public.machinery_case_prefix(new.case_series) || '-' || new.case_no;
   end if;
   return new;
 end $function$;
@@ -173,7 +203,7 @@ begin
   return c;
 end $function$;
 
-select 'case numbers per company' as check,
+select 'case numbers per company / location' as check,
        (select count(*) from public.machinery_cases where case_no is not null and case_ref is null) = 0
-       and to_regclass('public.machinery_cases_company_no') is not null as ok,
-       (select string_agg(case_ref, ', ' order by company_id, case_no) from public.machinery_cases where case_ref is not null) as cases;
+       and to_regclass('public.machinery_cases_series_no') is not null as ok,
+       (select string_agg(case_ref, ', ' order by case_ref) from public.machinery_cases where case_ref is not null) as cases;

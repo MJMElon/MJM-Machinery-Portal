@@ -86,11 +86,14 @@ function makeStore(): Store {
       if (error) throw new Error(`find case: ${error.message}`)
       return data?.length === 1 ? (data[0] as CaseRef) : null
     },
-    // "#MJ-2": the reference itself, whichever company
-    async findCaseByRef(ref: string) {
-      const { data, error } = await db.from(CASES).select('id, case_no, case_ref').ilike('case_ref', ref).limit(1)
+    // "#UNE-2": the reference within the sender's company; no company known, only when it is one case
+    async findCaseByRef(ref: string, waFrom?: string) {
+      const co = waFrom ? (await db.rpc('machinery_company_of_number', { p_wa_from: waFrom })).data : null
+      let q = db.from(CASES).select('id, case_no, case_ref').ilike('case_ref', ref)
+      if (co) q = q.eq('company_id', co)
+      const { data, error } = await q.limit(2)
       if (error) throw new Error(`find case: ${error.message}`)
-      return (data?.[0] as CaseRef) ?? null
+      return data?.length === 1 ? (data[0] as CaseRef) : null
     },
     async findCaseByReply(waMessageId: string) {
       // Our "Case #n created" reply…

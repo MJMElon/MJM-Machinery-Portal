@@ -9,7 +9,7 @@ const MESSAGE_COLUMNS =
 const CASE_COLUMNS = `*, messages:machinery_whatsapp_messages(${MESSAGE_COLUMNS})`
 
 // A request's record has no number of its own (it shows its request's).
-// "#MJ-2": the company's short name and its own running number (case_ref); older rows: the number
+// "#UNE-2": the location's code (company's when it has one location) and its running number; older rows: the number
 export const caseNo = (c) => (c?.case_ref ? `#${c.case_ref}` : c?.case_no == null ? "#–" : `#${c.case_no}`)
 
 // ---- case types (worker app + WhatsApp) -----------------------------------------
