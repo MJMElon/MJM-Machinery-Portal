@@ -259,6 +259,14 @@ export async function listOpenCasesHere(companyId, locationId) {
   return data || []
 }
 
+/** The cases closed at a location (whoever sent or recorded them); every location when none.
+ *  [] when the database does not have the function yet (migration 20270313120000). */
+export async function listClosedCasesHere(companyId, locationId) {
+  const { data, error } = await supabase.rpc('machinery_closed_cases_here', { p_company: companyId, p_location: locationId || null })
+  if (error) return []
+  return data || []
+}
+
 /** One case the worker can see (their own request, or one at their own location), or null. */
 export async function getMyCase(id) {
   // A request somebody else sent at the worker's location is read through the database rule
