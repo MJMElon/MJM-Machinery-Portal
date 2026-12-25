@@ -12,9 +12,9 @@ export const caseLink = (id) => `/cmms/work/case/${id}`
 
 // Laptop: one row per case in columns. Smaller screens: the same row stacks.
 const COLS =
-  'xl:grid xl:grid-cols-[40px_52px_104px_112px_minmax(80px,1fr)_minmax(120px,2.4fr)_124px_168px] xl:items-center'
+  'xl:grid xl:grid-cols-[40px_84px_88px_112px_minmax(80px,1fr)_minmax(120px,2.4fr)_124px_168px] xl:items-center'
 // the Solved list: no Pin column (nothing to pin there)
-const COLS_NO_PIN = 'xl:grid xl:grid-cols-[52px_104px_112px_minmax(80px,1fr)_minmax(120px,2.4fr)_140px_168px] xl:items-center'
+const COLS_NO_PIN = 'xl:grid xl:grid-cols-[84px_88px_112px_minmax(80px,1fr)_minmax(120px,2.4fr)_140px_168px] xl:items-center'
 
 /** "Done in 3 days": request (or record) to case solved. */
 function doneIn(c, head) {
@@ -152,7 +152,7 @@ export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], compa
       </span>
       )}
       <span className="flex flex-wrap items-center gap-2">
-        <span className="inline-flex items-center gap-1 font-bold tabular-nums text-brand">
+        <span className="inline-flex items-center gap-1 whitespace-nowrap font-bold tabular-nums text-brand">
           {caseNo(head)}
         </span>
         <span className="contents xl:hidden">
@@ -258,7 +258,6 @@ export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], compa
           onAssign={onAssign}
           onSent={onSent}
         />
-        <span className="flex-1" />
         {solved && onReopen && (
           <IconButton title={access.can_solve ? 'Reopen case' : 'No solve access'} disabled={!access.can_solve || busy} onClick={stop(onReopen)} tone="green">
             <IconUndo width={17} height={17} />

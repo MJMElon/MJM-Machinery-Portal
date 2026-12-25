@@ -327,10 +327,6 @@ function CompanyWork() {
         )}
       </Card>
 
-      <p className="text-xs text-slate-500">
-        Cases come from Worker CMMS (Machine Service & Maintenance) or WhatsApp (#number in the caption adds to a case). Tick the
-        types to show under the Type title.
-      </p>
 
       {/* A case opens in the same window as on the Machine Repair Monitor */}
       {viewing &&
