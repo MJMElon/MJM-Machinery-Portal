@@ -6,7 +6,7 @@ import { CompanyProvider, useCompany } from '../../lib/CompanyContext.jsx'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import { usePerms } from '../../lib/perms.js'
 import { caseNo, caseSummary, isRequest } from '../../lib/cases.js'
-import { listLatestUpdates, listMachines, pickableMachine, listMyCases, listMyPendingRequests, listOpenCasesHere } from '../../lib/cmms.js'
+import { listLatestUpdates, listMachines, pickableMachine, listMyCases, listMyPendingRequests, listOpenCasesHere, listClosedCasesHere } from '../../lib/cmms.js'
 import { inSystem, listLocations } from '../../lib/companies.js'
 import { SITE_LOCATION_EVENT, SITE_LOCATION_KEY, myStatus } from '../machinery/RepairMobile.jsx'
 import { WorkerPrefs, usePrefs, useT } from './prefs.jsx'
@@ -448,7 +448,7 @@ export function WorkerBreakdown() {
   )
 }
 
-// The worker's own cases, a request and the service / repair recorded for it
+// The worker's own cases and the others at the chosen location, a request and the service / repair recorded for it
 // shown as one (the record's details under the request). Each row knows
 // whether its case is closed: closed ones go to History.
 function useMyCases() {
@@ -456,22 +456,26 @@ function useMyCases() {
   const [machines, setMachines] = useState([])
   const [mine, setMine] = useState(null)
   const [here, setHere] = useState([]) // requests still open at the chosen location, whoever sent them
+  const [closedHere, setClosedHere] = useState([]) // cases closed at the chosen location, whoever sent them
   const { current, user } = w
   const loc = w.loc || ''
 
   const load = useCallback(async () => {
     if (!current || !user) return
-    const [m, c, h] = await Promise.all([listMachines(current.id).catch(() => []), listMyCases(current.id, user.id, 1000).catch(() => []), listOpenCasesHere(current.id, loc).catch(() => [])])
+    const [m, c, h, d] = await Promise.all([listMachines(current.id).catch(() => []), listMyCases(current.id, user.id, 1000).catch(() => []), listOpenCasesHere(current.id, loc).catch(() => []), listClosedCasesHere(current.id, loc).catch(() => [])])
     setMachines(m)
     setMine(c)
     setHere(h)
+    setClosedHere(d)
   }, [current, user, loc])
   useEffect(() => {
     load()
   }, [load])
   const machineById = useMemo(() => new Map(machines.map((m) => [m.id, m])), [machines])
   const { open, closed, doneFor } = useMemo(() => {
-    const list = mine || []
+    const own0 = mine || []
+    const ownIds = new Set(own0.map((c) => c.id))
+    const list = [...own0, ...closedHere.filter((c) => !ownIds.has(c.id)).map((c) => ({ ...c, other: c.created_by !== user?.id }))]
     const ids = new Set(list.map((c) => c.id))
     const doneFor = new Map()
     for (const c of list) if (c.request_id && ids.has(c.request_id)) doneFor.set(c.request_id, c)
@@ -483,7 +487,7 @@ function useMyCases() {
     const others = here.filter((c) => !ids.has(c.id) && c.created_by !== user?.id).map((c) => ({ ...c, other: true }))
     const open = [...own, ...others].sort((a, b) => String(b.opened_at).localeCompare(String(a.opened_at)))
     return { open, closed, doneFor }
-  }, [mine, here, user])
+  }, [mine, here, closedHere, user])
   return { w, loaded: mine != null, open, closed, doneFor, machineById }
 }
 
@@ -535,7 +539,8 @@ export function WorkerService() {
 
 const HISTORY_PAGE = 30
 
-// History: the person's closed cases (service and repair, requested or done in house), newest closed first.
+// History: the closed cases (service and repair, requested or done in house) of the person and of the
+// chosen location, whoever sent them, newest closed first.
 export function WorkerServiceHistory() {
   const t = useT()
   const { w, loaded, closed, doneFor, machineById } = useMyCases()
