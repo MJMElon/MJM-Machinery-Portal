@@ -36,6 +36,8 @@ export interface MessageRow {
 export interface CaseRef {
   id: string
   case_no: number
+  /** "UNE-2": the location's (or company's) code and its running number */
+  case_ref?: string | null
 }
 
 export interface NewCase {
@@ -53,8 +55,10 @@ export interface Store {
   claim(waMessageId: string): Promise<MessageRow | null>
   update(waMessageId: string, patch: Record<string, unknown>): Promise<void>
   upload(path: string, bytes: Uint8Array, contentType: string): Promise<void>
-  /** Case by its number (#12), or null. */
-  findCaseByNo(caseNo: number): Promise<CaseRef | null>
+  /** Case by its number (#12) within the sender's company, or null. */
+  findCaseByNo(caseNo: number, waFrom?: string): Promise<CaseRef | null>
+  /** Case by its reference (#MJ-2), or null. */
+  findCaseByRef?(ref: string, waFrom?: string): Promise<CaseRef | null>
   /** Case of the WhatsApp message being replied to (our case reply, our ack, or an earlier message), or null. */
   findCaseByReply(waMessageId: string): Promise<CaseRef | null>
   /** Case this sender last added to since `sinceIso` (pending cases only), or null. */
@@ -340,9 +344,14 @@ export async function placeInCase(row: MessageRow, store: Store): Promise<Placed
     const ref = await store.findCaseByReply(String(replyTo))
     if (ref) return { ref, created: false, ...none }
   }
+  const caseRef = findCaseRef(text)
+  if (caseRef && store.findCaseByRef) {
+    const ref = await store.findCaseByRef(caseRef, row.wa_from)
+    if (ref) return { ref, created: false, ...none }
+  }
   const no = findCaseNumber(text)
   if (no) {
-    const ref = await store.findCaseByNo(no)
+    const ref = await store.findCaseByNo(no, row.wa_from)
     if (ref) return { ref, created: false, ...none }
   }
   if (row.message_type === 'image' && !text.trim()) {
@@ -359,6 +368,13 @@ export async function placeInCase(row: MessageRow, store: Store): Promise<Placed
     opened_at: row.received_at,
   })
   return { ref, created: true, machine, problem }
+}
+
+/** "#UNE-2", "case mj-2" → "UNE-2" (a location or company code, a dash, its number); MR- is not one */
+export function findCaseRef(text: string | null | undefined): string | null {
+  const m = /(?:#\s*|\bcase\s*(?:no\.?|number|#)?\s*:?\s*)([A-Za-z][A-Za-z0-9]{0,9})-(\d{1,7})\b/i.exec(String(text ?? ''))
+  if (!m || /^MR$/i.test(m[1])) return null
+  return `${m[1].toUpperCase()}-${Number(m[2])}`
 }
 
 /** "#12", "case 12", "case no: 12", "MR-12" → 12 */
@@ -396,7 +412,7 @@ export function parseReport(text: string | null | undefined): { machine: string 
 
 export function ackFor(placed: Placed | null, type: string): string {
   if (!placed) return 'Received ✅'
-  const n = placed.ref.case_no
+  const n = placed.ref.case_ref || placed.ref.case_no
   if (!placed.created) return `${type === 'image' ? '📷 Photo' : '📝 Update'} added to case #${n}`
   return [
     `✅ Case #${n} created`,

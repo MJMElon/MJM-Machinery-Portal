@@ -6,8 +6,8 @@ import { UNASSIGNED, useCases } from '../../lib/useCases.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { CaseEditModal } from '../../components/CaseEditModal.jsx'
-import { caseNo, caseSummary, caseType, isRequest, isUrgent, jobMessage } from '../../lib/cases.js'
-import { approveCase, assignCase, closeCase, downtimeHours, deleteCase, listMachines, listSuppliers, markCaseSent, sendToSupplier, setCaseCost, setCasePinned, solveCase, useCmmsAccess } from '../../lib/cmms.js'
+import { PROBLEMS, caseNo, caseSummary, caseType, isRequest, isUrgent, jobMessage, smuUnit } from '../../lib/cases.js'
+import { approveCase, assignCase, closeCase, downtimeHours, deleteCase, listMachines, listSuppliers, markCaseSent, sendToSupplier, setCaseCost, setCasePinned, solveCase, submitCase, useCmmsAccess } from '../../lib/cmms.js'
 import { Progress } from '../../components/machinery/StatusDashboard.jsx'
 import { useCmmsScope } from './CmmsLayout.jsx'
 import WorkConsolidated from './WorkConsolidated.jsx'
@@ -92,6 +92,7 @@ function CompanyWork() {
   const supplierOf = (c) => supplierById.get(c.supplier_id || c._request?.supplier_id)
 
   const [editing, setEditing] = useState(null)
+  const [adding, setAdding] = useState(false) // Add case: a service or repair request keyed in the office
   const [viewing, setViewing] = useState(null) // id of the case open in the floating window
   const [working, setWorking] = useState(null) // case open in the workflow window (send out, notes)
   const [solving, setSolving] = useState(null) // case open in the cost & solve dialog
@@ -261,6 +262,12 @@ function CompanyWork() {
               </option>
             ))}
           </select>
+          {/* Add case: a service or repair request keyed here, as if sent from Worker CMMS */}
+          {(access.can_add || access.can_edit) && (
+            <Button size="sm" onClick={() => setAdding(true)} className="ml-auto h-10 xl:order-last">
+              + Add case
+            </Button>
+          )}
           {/* Phones have no column titles: the type filter sits here */}
           <TypeFilter types={types} onTypes={setTypes} className="ml-2 text-xs text-slate-500 xl:hidden" />
           {types.size > 0 && (
@@ -329,7 +336,7 @@ function CompanyWork() {
       {viewing &&
         (() => {
           const job = allRows.find((x) => x.id === viewing)
-          return job ? <Progress key={job.id} job={job} machine={machineById.get(job.machine_id)} company={current} link={false} onClose={() => setViewing(null)} onChanged={reload} /> : null
+          return job ? <Progress key={job.id} job={job} machine={machineById.get(job.machine_id)} company={current} link={false} onClose={() => setViewing(null)} onChanged={reload} onEdit={() => (setViewing(null), setEditing(job))} /> : null
         })()}
 
       {working && (
@@ -351,6 +358,8 @@ function CompanyWork() {
           onSolved={reload}
         />
       )}
+
+      {adding && <AddCaseModal companyId={current?.id} machines={machines} onClose={() => setAdding(false)} onSaved={reload} />}
 
       {costing && <CostModal c={costing} onClose={() => setCosting(null)} onSaved={reload} />}
 
@@ -444,6 +453,121 @@ function SolveModal({ c, supplierName, onClose, onSolved }) {
           </Button>
         </div>
       </form>
+    </Modal>
+  )
+}
+
+// Add case (Work Manage): a repair or service request keyed in the office. It is saved the way
+// Worker CMMS saves one (machinery_submit_case), so it gets the company's next case number.
+function AddCaseModal({ companyId, machines, onClose, onSaved }) {
+  const [type, setType] = useState('repair_request')
+  const [machineId, setMachineId] = useState('')
+  const [category, setCategory] = useState('')
+  const [problem, setProblem] = useState('')
+  const [stopped, setStopped] = useState(false)
+  const [urgent, setUrgent] = useState(false)
+  const [smu, setSmu] = useState('')
+  const [preferred, setPreferred] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const repair = type === 'repair_request'
+  const machine = machines.find((m) => m.id === machineId)
+  const list = machines.filter((m) => m.is_active !== false && (m.status || 'active') !== 'inactive')
+  async function save() {
+    setError('')
+    if (!machineId) return setError('Choose the machine.')
+    if (repair && !category && !problem.trim()) return setError('Choose the problem or describe it.')
+    if (!repair && smu.trim() === '') return setError('Enter the meter reading.')
+    setBusy(true)
+    try {
+      await submitCase(companyId, type, {
+        machine_id: machineId,
+        category: repair ? category || null : null,
+        problem: problem.trim() || null,
+        machine_stopped: repair ? stopped : false,
+        urgent: repair ? urgent : false,
+        smu: smu.trim() === '' ? null : Number(smu),
+        preferred_date: !repair && preferred ? preferred : null
+      })
+      await onSaved()
+      onClose()
+    } catch (e) {
+      setError(e.message || 'Could not add the case.')
+      setBusy(false)
+    }
+  }
+  const sel = 'h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm'
+  return (
+    <Modal open onClose={onClose} title="Add case">
+      <div className="space-y-3">
+        <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1" role="tablist">
+          {[
+            ['repair_request', 'Repair request'],
+            ['service_request', 'Service request']
+          ].map(([k, label]) => (
+            <button key={k} type="button" role="tab" aria-selected={type === k} onClick={() => setType(k)} className={`h-10 rounded-lg text-sm font-semibold ${type === k ? 'bg-white text-slate-900 shadow' : 'text-slate-500 hover:text-slate-800'}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <Field label="Machine">
+          <select value={machineId} onChange={(e) => setMachineId(e.target.value)} className={sel}>
+            <option value="">Choose machine…</option>
+            {list.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+                {m.reg_no && m.reg_no !== m.name ? ` · ${m.reg_no}` : ''}
+              </option>
+            ))}
+          </select>
+        </Field>
+        {repair ? (
+          <>
+            <Field label="Problem">
+              <select value={category} onChange={(e) => setCategory(e.target.value)} className={sel}>
+                <option value="">Choose…</option>
+                {PROBLEMS.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Details (optional)">
+              <TextArea rows={2} value={problem} onChange={(e) => setProblem(e.target.value)} placeholder="What is wrong" />
+            </Field>
+            <div className="flex flex-wrap gap-x-6 gap-y-2">
+              <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+                <input type="checkbox" className="h-4 w-4" checked={stopped} onChange={(e) => setStopped(e.target.checked)} /> Machine stopped
+              </label>
+              <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+                <input type="checkbox" className="h-4 w-4" checked={urgent} onChange={(e) => setUrgent(e.target.checked)} /> Urgent
+              </label>
+            </div>
+          </>
+        ) : (
+          <>
+            <Field label={`Meter reading${machine ? ` (${smuUnit(machine)})` : ''}`}>
+              <TextInput value={smu} onChange={(e) => setSmu(e.target.value.replace(/[^0-9.]/g, ''))} inputMode="decimal" />
+            </Field>
+            <Field label="Preferred date (optional)">
+              <TextInput type="date" value={preferred} onChange={(e) => setPreferred(e.target.value)} />
+            </Field>
+            <Field label="Notes (optional)">
+              <TextArea rows={2} value={problem} onChange={(e) => setProblem(e.target.value)} />
+            </Field>
+          </>
+        )}
+        {error && <p className="rounded-lg bg-red-50 p-2.5 text-sm text-red-700">{error}</p>}
+        <div className="flex justify-end gap-2 pt-1">
+          <Button variant="secondary" onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+          <Button onClick={save} disabled={busy}>
+            {busy ? 'Adding…' : 'Add case'}
+          </Button>
+        </div>
+      </div>
     </Modal>
   )
 }

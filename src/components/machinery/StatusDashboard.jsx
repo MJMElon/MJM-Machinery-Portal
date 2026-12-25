@@ -393,7 +393,7 @@ function Plane({ onClick, disabled, label }) {
 const ACTION = { sent: 'Sent to workshop', note: 'Note', update: 'Update (estate notified)', closed: 'Completed', reopened: 'Reopened' }
 const TAG_ON = { service: 'border-sky-600 bg-sky-600 text-white', minor: 'border-amber-500 bg-amber-500 text-white', major: 'border-red-600 bg-red-600 text-white' }
 const waNumber = (phone) => String(phone || '').replace(/\D/g, '').replace(/^0/, '60')
-export function Progress({ job, machine, company, onClose, onChanged, link = true }) {
+export function Progress({ job, machine, company, onClose, onChanged, onEdit, link = true }) {
   const { select } = useCompany()
   const companyId = machine?.company_id || company?.id
   const navigate = useNavigate()
@@ -494,6 +494,12 @@ export function Progress({ job, machine, company, onClose, onChanged, link = tru
                   <span className={`rounded-full px-2 py-0.5 text-[11px] normal-case tracking-normal ${stage.cls}`}>{stage.label}</span>
                 </p>
                 <p className="truncate text-xl font-extrabold text-slate-900">{machine?.name || machine?.reg_no || job.machine_name}</p>
+                {/* Work Manage: edit the case (machine, problem, dates, files) from here */}
+                {onEdit && access.can_edit && (
+                  <button type="button" onClick={onEdit} className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline">
+                    <IconPencil width={13} height={13} /> Edit case
+                  </button>
+                )}
                 {machine?.reg_no && machine?.name && machine.name !== machine.reg_no && <p className="truncate text-sm text-slate-500">{machine.reg_no}</p>}
               </div>
               <div className="shrink-0 text-right">

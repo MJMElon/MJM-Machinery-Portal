@@ -42,7 +42,7 @@ function makeStore(): Store {
   const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } })
 
   async function caseById(id: string) {
-    const { data, error } = await db.from(CASES).select('id, case_no').eq('id', id).maybeSingle()
+    const { data, error } = await db.from(CASES).select('id, case_no, case_ref').eq('id', id).maybeSingle()
     if (error) throw new Error(`find case: ${error.message}`)
     return (data as CaseRef) ?? null
   }
@@ -77,14 +77,27 @@ function makeStore(): Store {
       const { error } = await db.storage.from(BUCKET).upload(path, bytes, { contentType, upsert: true })
       if (error) throw new Error(`storage upload: ${error.message}`)
     },
-    async findCaseByNo(caseNo: number) {
-      const { data, error } = await db.from(CASES).select('id, case_no').eq('case_no', caseNo).maybeSingle()
+    // Case numbers run per company: "#2" is the sender's company's case 2
+    async findCaseByNo(caseNo: number, waFrom?: string) {
+      const co = waFrom ? (await db.rpc('machinery_company_of_number', { p_wa_from: waFrom })).data : null
+      let q = db.from(CASES).select('id, case_no, case_ref').eq('case_no', caseNo)
+      if (co) q = q.eq('company_id', co)
+      const { data, error } = await q.limit(2)
       if (error) throw new Error(`find case: ${error.message}`)
-      return (data as CaseRef) ?? null
+      return data?.length === 1 ? (data[0] as CaseRef) : null
+    },
+    // "#UNE-2": the reference within the sender's company; no company known, only when it is one case
+    async findCaseByRef(ref: string, waFrom?: string) {
+      const co = waFrom ? (await db.rpc('machinery_company_of_number', { p_wa_from: waFrom })).data : null
+      let q = db.from(CASES).select('id, case_no, case_ref').ilike('case_ref', ref)
+      if (co) q = q.eq('company_id', co)
+      const { data, error } = await q.limit(2)
+      if (error) throw new Error(`find case: ${error.message}`)
+      return data?.length === 1 ? (data[0] as CaseRef) : null
     },
     async findCaseByReply(waMessageId: string) {
       // Our "Case #n created" reply…
-      const c = await db.from(CASES).select('id, case_no').eq('ack_message_id', waMessageId).maybeSingle()
+      const c = await db.from(CASES).select('id, case_no, case_ref').eq('ack_message_id', waMessageId).maybeSingle()
       if (c.error) throw new Error(`find case: ${c.error.message}`)
       if (c.data) return c.data as CaseRef
       // …or any message already in a case (incoming, or our "added to case" reply).
@@ -99,7 +112,7 @@ function makeStore(): Store {
     async recentCaseForSender(waFrom: string, sinceIso: string) {
       const { data, error } = await db
         .from(TABLE)
-        .select('case_id, machinery_cases!inner(id, case_no, status)')
+        .select('case_id, machinery_cases!inner(id, case_no, case_ref, status)')
         .eq('wa_from', waFrom)
         .eq('machinery_cases.status', 'pending')
         .gte('received_at', sinceIso)
@@ -107,10 +120,10 @@ function makeStore(): Store {
         .limit(1)
       if (error) throw new Error(`recent case: ${error.message}`)
       const c = (data?.[0] as any)?.machinery_cases
-      return c ? { id: c.id, case_no: c.case_no } : null
+      return c ? { id: c.id, case_no: c.case_no, case_ref: c.case_ref ?? null } : null
     },
     async createCase(c) {
-      const { data, error } = await db.from(CASES).insert(c).select('id, case_no').single()
+      const { data, error } = await db.from(CASES).insert(c).select('id, case_no, case_ref').single()
       if (error) throw new Error(`create case: ${error.message}`)
       return data as CaseRef
     },

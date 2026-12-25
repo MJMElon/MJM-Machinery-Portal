@@ -20,9 +20,9 @@ const COLS_NO_PIN = 'xl:grid xl:grid-cols-[52px_104px_112px_minmax(80px,1fr)_min
 function doneIn(c, head) {
   const from = new Date(head?.opened_at || c.opened_at)
   const to = new Date(c.solved_at)
-  if (!c.solved_at || isNaN(from) || isNaN(to)) return 'Done'
+  if (!c.solved_at || isNaN(from) || isNaN(to)) return ''
   const days = Math.round((to - from) / 86400000)
-  return days < 1 ? 'Done in under 1 day' : `Done in ${days} day${days === 1 ? '' : 's'}`
+  return days < 1 ? 'in under 1 day' : `in ${days} day${days === 1 ? '' : 's'}`
 }
 
 /** `types` (a Set of case types, empty = all) and `onTypes` make the Type title a filter. */
@@ -157,14 +157,15 @@ export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], compa
         </span>
         <span className="contents xl:hidden">
           {urgentTag}
-          <Badge color={type.color}>{type.label}</Badge>
+          <Badge color={solved ? 'slate' : type.color}>{type.label}</Badge>
         </span>
       </span>
       {/* Request date */}
       <span className="mt-1 block text-xs font-semibold tabular-nums text-slate-800 xl:mt-0">{formatShort(head.opened_at, false)}</span>
       <span className="hidden xl:block">
         {urgentTag && <span className="mb-1 block leading-none">{urgentTag}</span>}
-        <Badge color={type.color} className="whitespace-normal text-center leading-tight">
+        {/* a closed case's type is grey: red only while the request is still open */}
+        <Badge color={solved ? 'slate' : type.color} className="whitespace-normal text-center leading-tight">
           {type.label}
         </Badge>
         {WORK_TAGS[c.work_tag] && <span className={`mt-1 block w-fit rounded-full px-2 py-0.5 text-[11px] font-bold ${TAG_TONE[c.work_tag]}`}>{WORK_TAGS[c.work_tag]}</span>}
@@ -204,9 +205,18 @@ export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], compa
         )}
       </span>
       <span className="mt-2 block xl:mt-0">
-        <Badge color={stage.color} className="whitespace-normal leading-tight">
-          {solved ? doneIn(c, head) : stage.label}
-        </Badge>
+        {solved ? (
+          <>
+            <Badge color="green" className="whitespace-normal leading-tight">
+              ✓ Completed
+            </Badge>
+            {doneIn(c, head) && <span className="mt-0.5 block text-xs text-slate-500">{doneIn(c, head)}</span>}
+          </>
+        ) : (
+          <Badge color={stage.color} className="whitespace-normal leading-tight">
+            {stage.label}
+          </Badge>
+        )}
         {solved && c.cost != null && <span className="mt-0.5 block text-xs text-slate-500">RM {Number(c.cost).toLocaleString('en-MY', { minimumFractionDigits: 2 })}</span>}
           {solved
             ? onCost && (
@@ -259,9 +269,12 @@ export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], compa
             <IconChat width={16} height={16} />
           </IconButton>
         )}
-        <IconButton title={access.can_edit ? 'Edit case' : 'No edit access'} disabled={!access.can_edit || busy} onClick={stop(onEdit)}>
-          <IconPencil width={16} height={16} />
-        </IconButton>
+        {/* Work Manage: the case opens in its window (update status, edit, close); no pencil here */}
+        {!onOpen && (
+          <IconButton title={access.can_edit ? 'Edit case' : 'No edit access'} disabled={!access.can_edit || busy} onClick={stop(onEdit)}>
+            <IconPencil width={16} height={16} />
+          </IconButton>
+        )}
         <IconButton title={access.can_delete ? 'Delete case' : 'No delete access'} disabled={!access.can_delete || busy} onClick={stop(onDelete)} tone="red">
           <IconTrash width={16} height={16} />
         </IconButton>
