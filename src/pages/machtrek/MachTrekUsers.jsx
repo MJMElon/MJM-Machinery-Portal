@@ -5,6 +5,8 @@ import { useCompany } from '../../lib/CompanyContext.jsx'
 import { supabase } from '../../lib/supabase.js'
 import { listLocations } from '../../lib/companies.js'
 import { linkOffice, machineLabel } from '../../../machtrek/cmmsLink.js'
+import { db } from '../../../machtrek/db/database.js'
+import { setPersonPay } from '../../../machtrek/db/repo.js'
 
 // MachTrek → User setting: office logins with MachTrek in CMMS 2 User Access (Intranet user) and the
 // worker logins of the Mantap / Nursery app; nobody else. (Mantap: MANTAP User Setting →
@@ -171,6 +173,18 @@ function UserEditor({ user, company, machines, users, businessOf, locIdOf, onClo
   const [error, setError] = useState('')
   const [q, setQ] = useState('')
   const [everywhere, setEverywhere] = useState(false) // the machines of every location, not only the person's
+  // Pay (payroll + claim form): the MachTrek operator record of this person
+  const [pay, setPay] = useState({ basicSalary: '', phoneAllowance: '', dieselSubsidy: '' })
+  const [payBefore, setPayBefore] = useState({ basicSalary: '', phoneAllowance: '', dieselSubsidy: '' })
+  useEffect(() => {
+    if (!user) return
+    db.operators.get(user.user_id).then((o) => {
+      const v = (x) => (x == null ? '' : String(x))
+      const p = { basicSalary: v(o?.basicSalary), phoneAllowance: v(o?.phoneAllowance), dieselSubsidy: v(o?.dieselSubsidy) }
+      setPay(p)
+      setPayBefore(p)
+    })
+  }, [user])
   if (!user) return null
   // The machines to choose from: those at the person's own locations (Mantap / Nursery), when
   // they have locations that are locations of this company; else every machine of the company.
@@ -187,7 +201,8 @@ function UserEditor({ user, company, machines, users, businessOf, locIdOf, onClo
       return n
     })
   const before = new Set(user.machine_ids || [])
-  const dirty = show !== Boolean(user.show_mantap) || showN !== Boolean(user.show_nursery) || picked.size !== before.size || [...picked].some((id) => !before.has(id))
+  const payDirty = Object.keys(pay).some((k) => pay[k] !== payBefore[k])
+  const dirty = payDirty || show !== Boolean(user.show_mantap) || showN !== Boolean(user.show_nursery) || picked.size !== before.size || [...picked].some((id) => !before.has(id))
   async function save() {
     setBusy(true)
     setError('')
@@ -201,6 +216,7 @@ function UserEditor({ user, company, machines, users, businessOf, locIdOf, onClo
       setBusy(false)
       return
     }
+    if (payDirty) await setPersonPay(user.user_id, { name: plainName(user.full_name), companyId: company.id, ...pay })
     onSaved()
   }
   const close = () => (!dirty || window.confirm('You have changes that are not saved. Discard the changes?')) && onClose()
@@ -307,6 +323,26 @@ function UserEditor({ user, company, machines, users, businessOf, locIdOf, onClo
               Nursery app
             </label>
           </div>
+        </div>
+        {/* Pay: shows in this person's payroll and claim form when filled */}
+        <div className="grid grid-cols-1 gap-3 border-t border-slate-100 py-3 sm:grid-cols-3">
+          {[
+            ['basicSalary', 'Basic salary', 'Gaji Bulanan in claim form'],
+            ['phoneAllowance', 'Phone allowance', 'Elaun telefon in claim form'],
+            ['dieselSubsidy', 'Diesel subsidy', 'Subsidi diesel in claim form']
+          ].map(([k, label, hint]) => (
+            <label key={k} className="block">
+              <span className="text-sm font-semibold text-slate-700">{label}</span>
+              <input
+                value={pay[k]}
+                onChange={(e) => setPay((p) => ({ ...p, [k]: e.target.value.replace(/[^0-9.]/g, '') }))}
+                inputMode="decimal"
+                placeholder="0.00"
+                className="mt-1 h-11 w-full rounded-lg border border-slate-300 px-3 text-sm"
+              />
+              <span className="mt-0.5 block text-xs text-slate-500">{hint}</span>
+            </label>
+          ))}
         </div>
         {error && <p className="mb-2 text-sm text-red-600">{error}</p>}
         <div className="mt-2 flex justify-end gap-2">
