@@ -1011,6 +1011,24 @@ export async function setOperatorPay(id, { active, basicSalary, phoneAllowance, 
   emitChange()
 }
 
+/**
+ * CMMS 2 → MachTrek → User setting: the pay of a person (basic salary, phone allowance, diesel
+ * subsidy) for payroll and the claim form. Adds the operator when MachTrek has none for them yet.
+ */
+export async function setPersonPay(id, { name, companyId, basicSalary, phoneAllowance, dieselSubsidy }) {
+  const now = nowISO()
+  const pay = { basicSalary: numOrNull(basicSalary), phoneAllowance: numOrNull(phoneAllowance), dieselSubsidy: numOrNull(dieselSubsidy) }
+  const cur = await db.operators.get(id)
+  if (cur) await db.operators.update(id, { ...pay, companyId: cur.companyId || companyId || null, updatedAt: now, syncStatus: SyncStatus.PENDING })
+  else
+    await db.operators.put({
+      id, name: String(name || '').trim() || 'Operator', companyId: companyId || null,
+      pin: null, pinHash: null, active: true, isSiteAdmin: false, ...pay, hourlyRate: null,
+      machineIds: [], forceLogoutAt: null, updatedAt: now, syncStatus: SyncStatus.PENDING
+    })
+  emitChange()
+}
+
 /** Set an operator's PIN (stores it plain for admin viewing + a hash for login). */
 export async function setOperatorPin(id, pin) {
   const pinHash = await hashPin(pin) // case-insensitive: hash of the lowercased PIN
