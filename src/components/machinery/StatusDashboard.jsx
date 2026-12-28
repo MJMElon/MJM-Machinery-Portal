@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { Spinner } from '../ui.jsx'
 import { IconConsolidate, IconPencil, IconRefresh, IconSend, IconX } from '../icons.jsx'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { caseNo, jobMessage } from '../../lib/cases.js'
-import { benchmarkOf, downtimeHours, daysText, hoursText, jobHours, jobStart, listBenchmarks, WORK_TAGS, supplierHandles, setCaseStopped, setCaseTag, addCaseNote, addCaseUpdate, caseStatusName, getMasterSetting, assignCase, closeCase, useCmmsAccess, listCaseActions, listFleet, listSuppliers, markCaseSent, listJobs, listLocationsOf } from '../../lib/cmms.js'
+import { CASES_CHANGED, benchmarkOf, downtimeHours, daysText, hoursText, jobHours, jobStart, listBenchmarks, WORK_TAGS, supplierHandles, setCaseStopped, setCaseTag, addCaseNote, addCaseUpdate, caseStatusName, getMasterSetting, assignCase, closeCase, useCmmsAccess, listCaseActions, listFleet, listSuppliers, markCaseSent, listJobs, listLocationsOf } from '../../lib/cmms.js'
 
 // CMMS 2 main page → status dashboard, above the module boxes.
 //   Machinery status   running / all active machines (not inactive, not insurance only, no HQ
@@ -32,6 +32,7 @@ export function StatusDashboard() {
   const [openJob, setOpenJob] = useState(null)
   const [listOf, setListOf] = useState(null) // the column whose machine list is open
   const [tick, setTick] = useState(0) // refresh
+  const loadedFor = useRef('')
   const [boardOf, setBoardOf] = useState(null) // the column whose own dashboard is open
 
   const scope = useMemo(() => {
@@ -43,7 +44,9 @@ export function StatusDashboard() {
   useEffect(() => {
     if (!ids) return
     let live = true
-    setFleet(null)
+    // another company: the spinner; a refresh keeps what is shown until the new figures are in
+    if (loadedFor.current !== ids) setFleet(null)
+    loadedFor.current = ids
     setError('')
     Promise.all([listFleet(ids.split(',')), listJobs(yearStart()), listBenchmarks().catch(() => []), listLocationsOf(ids.split(','))])
       .then(([f, j, b, l]) => {
@@ -58,6 +61,19 @@ export function StatusDashboard() {
       live = false
     }
   }, [ids, tick])
+  // Keeps itself up to date: at once when a case is changed on this page (closed, sent, urgent …),
+  // when the tab is looked at again, and every minute for what other people change.
+  useEffect(() => {
+    const again = () => document.visibilityState === 'visible' && setTick((n) => n + 1)
+    window.addEventListener(CASES_CHANGED, again)
+    document.addEventListener('visibilitychange', again)
+    const t = setInterval(again, 60000)
+    return () => {
+      window.removeEventListener(CASES_CHANGED, again)
+      document.removeEventListener('visibilitychange', again)
+      clearInterval(t)
+    }
+  }, [])
 
   const toggle = (v) => {
     setAll(v)

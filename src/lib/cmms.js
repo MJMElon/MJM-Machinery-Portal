@@ -158,7 +158,15 @@ async function remove(table, id) {
 
 // ---- cases (all changes go through access-checked RPCs) ----------------------
 
-export async function updateCaseDetails(id, { machine_id, machine_name, problem, supplier_id, sent_at }) {
+/** Tells the open pages (the Machine Repair Monitor) that a case changed, so they read it again. */
+export const CASES_CHANGED = 'cmms:cases-changed'
+const casesChanged = () => typeof window !== 'undefined' && window.dispatchEvent(new Event(CASES_CHANGED))
+export async function updateCaseDetails(...args) {
+  const r = await updateCaseDetails_(...args)
+  casesChanged()
+  return r
+}
+async function updateCaseDetails_(id, { machine_id, machine_name, problem, supplier_id, sent_at }) {
   const { error } = await supabase.rpc('machinery_update_case', {
     p_id: id,
     p_machine_id: machine_id || null,
@@ -173,18 +181,33 @@ export async function updateCaseDetails(id, { machine_id, machine_name, problem,
 const ASSIGN_SQL = 'Run supabase/migrations/20270302120000_case_assign_and_send.sql in the Supabase SQL Editor first.'
 
 /** Choose (or change) the workshop of a pending case. */
-export async function assignCase(id, supplierId) {
+export async function assignCase(...args) {
+  const r = await assignCase_(...args)
+  casesChanged()
+  return r
+}
+async function assignCase_(id, supplierId) {
   const { error } = await supabase.rpc('machinery_assign_case', { p_id: id, p_supplier: supplierId })
   if (error) throw ['PGRST202', '42883'].includes(error.code) ? new Error(ASSIGN_SQL) : friendly(error)
 }
 
 /** The user sent the job from their own WhatsApp / e-mail. via: 'whatsapp' | 'email' */
-export async function markCaseSent(id, via, message) {
+export async function markCaseSent(...args) {
+  const r = await markCaseSent_(...args)
+  casesChanged()
+  return r
+}
+async function markCaseSent_(id, via, message) {
   const { error } = await supabase.rpc('machinery_mark_case_sent', { p_id: id, p_via: via, p_body: message })
   if (error) throw ['PGRST202', '42883'].includes(error.code) ? new Error(ASSIGN_SQL) : friendly(error)
 }
 
-export async function deleteCase(id) {
+export async function deleteCase(...args) {
+  const r = await deleteCase_(...args)
+  casesChanged()
+  return r
+}
+async function deleteCase_(id) {
   const { error } = await supabase.rpc('machinery_delete_case', { p_id: id })
   if (error) throw friendly(error)
 }
@@ -213,7 +236,12 @@ export async function setCaseCost(id, cost) {
 }
 
 /** The office marks a case urgent or not. */
-export async function setCaseUrgent(id, urgent) {
+export async function setCaseUrgent(...args) {
+  const r = await setCaseUrgent_(...args)
+  casesChanged()
+  return r
+}
+async function setCaseUrgent_(id, urgent) {
   const { error } = await supabase.rpc('machinery_set_case_urgent', { p_id: id, p_urgent: urgent })
   if (error) throw ['PGRST202', '42883'].includes(error.code) ? new Error(ROUND2_SQL) : friendly(error)
 }
@@ -221,25 +249,45 @@ export async function setCaseUrgent(id, urgent) {
 const TAG_SQL = 'Run supabase/migrations/20270305120000_case_tag_and_stopped.sql in the Supabase SQL Editor first.'
 /** A case's tag: 'service' | 'minor' | 'major' | null. */
 export const WORK_TAGS = { service: 'Service', minor: 'Minor', major: 'Major' }
-export async function setCaseTag(id, tag) {
+export async function setCaseTag(...args) {
+  const r = await setCaseTag_(...args)
+  casesChanged()
+  return r
+}
+async function setCaseTag_(id, tag) {
   const { error } = await supabase.rpc('machinery_set_case_tag', { p_id: id, p_tag: tag || null })
   if (error) throw ['PGRST202', '42883'].includes(error.code) ? new Error(TAG_SQL) : friendly(error)
 }
 /** Machine stopped? Yes / No. */
-export async function setCaseStopped(id, stopped) {
+export async function setCaseStopped(...args) {
+  const r = await setCaseStopped_(...args)
+  casesChanged()
+  return r
+}
+async function setCaseStopped_(id, stopped) {
   const { error } = await supabase.rpc('machinery_set_case_stopped', { p_id: id, p_stopped: Boolean(stopped) })
   if (error) throw ['PGRST202', '42883'].includes(error.code) ? new Error(TAG_SQL) : friendly(error)
 }
 
 /** An update from HQ that the worker sees on their request (Worker CMMS). */
-export async function addCaseUpdate(caseId, body) {
+export async function addCaseUpdate(...args) {
+  const r = await addCaseUpdate_(...args)
+  casesChanged()
+  return r
+}
+async function addCaseUpdate_(caseId, body) {
   const { error } = await supabase.rpc('machinery_add_case_update', { p_case: caseId, p_body: body })
   if (error) throw ['PGRST202', '42883'].includes(error.code) ? new Error(ROUND2_SQL) : friendly(error)
 }
 const ROUND2_SQL = 'Run supabase/migrations/20270206120000_work_manage_round2.sql in the Supabase SQL Editor first.'
 
 /** Solve a case with its cost (RM, may be empty) and an optional remark. */
-export async function solveCase(id, cost, remark) {
+export async function solveCase(...args) {
+  const r = await solveCase_(...args)
+  casesChanged()
+  return r
+}
+async function solveCase_(id, cost, remark) {
   const { error } = await supabase.rpc('machinery_solve_case', { p_id: id, p_cost: cost ?? null, p_remark: remark || null })
   if (error) throw ['PGRST202', '42883'].includes(error.code) ? new Error(REPAIR_SQL) : friendly(error)
 }
@@ -316,13 +364,23 @@ export async function listCaseActions(caseId) {
   return data || []
 }
 
-export async function addCaseNote(caseId, body) {
+export async function addCaseNote(...args) {
+  const r = await addCaseNote_(...args)
+  casesChanged()
+  return r
+}
+async function addCaseNote_(caseId, body) {
   const { error } = await supabase.rpc('machinery_add_case_note', { p_case: caseId, p_body: body })
   if (error) throw friendly(error)
 }
 
 /** Close (solved = true) or reopen a case, with an optional remark; logged on the timeline. */
-export async function closeCase(id, solved, remark) {
+export async function closeCase(...args) {
+  const r = await closeCase_(...args)
+  casesChanged()
+  return r
+}
+async function closeCase_(id, solved, remark) {
   const { error } = await supabase.rpc('machinery_close_case', { p_id: id, p_solved: solved, p_remark: remark || null })
   if (error) throw friendly(error)
 }
@@ -506,7 +564,12 @@ export async function canEditBenchmarks() {
   return !error && Boolean(data)
 }
 
-export async function setCaseBenchmark(id, benchmarkId) {
+export async function setCaseBenchmark(...args) {
+  const r = await setCaseBenchmark_(...args)
+  casesChanged()
+  return r
+}
+async function setCaseBenchmark_(id, benchmarkId) {
   const { error } = await supabase.rpc('machinery_set_case_benchmark', { p_id: id, p_benchmark: benchmarkId || null })
   if (error) throw missing(error) ? new Error(BENCH_SQL) : friendly(error)
 }
