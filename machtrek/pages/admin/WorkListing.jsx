@@ -6,6 +6,9 @@ import { liveAmount, rateBook } from '../../lib/claimRate.js'
 import { formatHours } from '../../lib/duration.js'
 import { TaskStatus } from '../../db/models.js'
 import { monthKeyOf, monthLabel, shiftMonth, formatQty, formatMoney, personName } from '../../lib/format.js'
+
+// quantities to at most 2 decimal places (sums like 105.5999999 → 105.6)
+const qty2 = (v) => Math.round((Number(v) || 0) * 100) / 100
 import { Button, Card, Select, Spinner, TextInput } from '../../components/ui.jsx'
 import { IconChevron, IconPlus } from '../../components/icons.jsx'
 import { useAuth } from '../../auth/AuthContext.jsx'
@@ -172,7 +175,7 @@ export default function WorkListing() {
                       </td>
                       <td className="break-words px-3 py-2.5 text-slate-700">{personName(r.operatorName) || '—'}</td>
                       <td className="break-words px-3 py-2.5 text-slate-700">{r.pieceRateName || <span className="text-amber-600">In progress</span>}</td>
-                      <td className="px-3 py-2.5 text-right font-semibold tabular-nums text-slate-900">{done && r.quantity != null ? formatQty(r.quantity, r.unit || '') : '—'}</td>
+                      <td className="px-3 py-2.5 text-right font-semibold tabular-nums text-slate-900">{done && r.quantity != null ? formatQty(qty2(r.quantity), r.unit || '') : '—'}</td>
                       <td className="break-words px-3 py-2.5 text-slate-700">{r.areaName || '—'}</td>
                     </tr>
                   )
@@ -187,7 +190,7 @@ export default function WorkListing() {
             <span className="flex flex-wrap gap-x-5 tabular-nums text-slate-600">
               {totals.map(([unit, n]) => (
                 <span key={unit}>
-                  Total <b className="text-slate-900">{formatQty(n, unit)}</b>
+                  Total <b className="text-slate-900">{formatQty(qty2(n), unit)}</b>
                 </span>
               ))}
             </span>
