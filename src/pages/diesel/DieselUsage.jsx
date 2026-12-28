@@ -319,7 +319,8 @@ export default function DieselUsage() {
 
   // The data of the tab: this company's; on the Fleet Card Vehicle tab every company's (narrowed
   // below, at `fills`, to the drivers and vehicles that refuel on a fleet card).
-  const cardTab = tab === 'card'
+  const monthTab = tab === 'cardMonth' // Fleet Card Vehicle (By month): litres a month of the year
+  const cardTab = tab === 'card' || monthTab
   const hq = cardTab // the driver / vehicle views (not the estate machines)
   const src = cardTab && all ? all : null
   const vehicles = src ? src.vehicles : ownVehicles
@@ -546,7 +547,7 @@ export default function DieselUsage() {
 
   // ---- Receipts that pass the filters of the tab
   // The dashboard (HQ chart view) is always the whole year of its Year box, not From / To.
-  const hqChart = hq && view !== 'table'
+  const hqChart = monthTab // the whole year of the Year box, not From / To
   // a combination tab: its drivers take the place of the Driver filter
   const B = cardTab && activeSet ? { ...draft, driverF: activeSet.drivers || [] } : draft
   const A = hqChart ? { ...B, from: `${dashYear}-01-01`, to: `${dashYear}-12-31` } : B
@@ -703,6 +704,20 @@ export default function DieselUsage() {
   // no., litre, RM/L, total amount and the remark (the receipt's own remark,
   // e.g. the other company to charge, then company · claim no. · claimant).
   // Estate: every diesel record, grouped by machine type.
+  // By month: one row per vehicle and driver, the litres of each month of the year and the
+  // highest month. Sorted by company, then plate, then driver.
+  const monthRows = (() => {
+    if (!monthTab) return []
+    const m = new Map()
+    for (const f of rows) {
+      const v = vById.get(f.vehicle_id)
+      const key = `${f.vehicle_id || ''}|${f.driver || ''}`
+      if (!m.has(key)) m.set(key, { key, co: coShort(v?.company_id || f.company_id) || '', plate: v ? regOf(v) : 'No vehicle recorded', driver: f.driver ? who(f.driver) : 'No driver recorded', months: Array(12).fill(0) })
+      const mi = Number(String(f.fill_date).slice(5, 7)) - 1
+      if (mi >= 0 && mi < 12) m.get(key).months[mi] += Number(f.litres || 0)
+    }
+    return [...m.values()].sort((a, b) => a.co.localeCompare(b.co) || a.plate.localeCompare(b.plate, undefined, { numeric: true }) || a.driver.localeCompare(b.driver))
+  })()
   const detailGroups = (() => {
     const groups = new Map()
     const add = (key, title, order, row) => {
@@ -889,11 +904,11 @@ export default function DieselUsage() {
   // Print: one button; its list has Print table only / Print with attachment (the receipts too)
   const printBtn = (
             <div className="relative" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setPrintOpen(false)}>
-              <Button variant="secondary" onClick={() => (hq ? setPrintOpen((o) => !o) : print(true))} disabled={loading || printing} aria-haspopup={hq ? 'menu' : undefined} aria-expanded={hq ? printOpen : undefined}>
+              <Button variant="secondary" onClick={() => (monthTab ? window.print() : hq ? setPrintOpen((o) => !o) : print(true))} disabled={loading || printing} aria-haspopup={hq ? 'menu' : undefined} aria-expanded={hq ? printOpen : undefined}>
                 <IconPrint width={18} height={18} /> {printing ? printStep || 'Preparing…' : 'Print'}
-                {hq && <span className="ml-0.5 text-xs">▾</span>}
+                {hq && !monthTab && <span className="ml-0.5 text-xs">▾</span>}
               </Button>
-              {hq && printOpen && (
+              {hq && !monthTab && printOpen && (
                 <div className="absolute right-0 top-full z-30 mt-1 w-56 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl" role="menu">
                   <button type="button" role="menuitem" onClick={() => (setPrintOpen(false), print(false))} className="block w-full px-4 py-2 text-left text-sm font-semibold text-slate-700 hover:bg-slate-100">
                     Print table only
@@ -919,7 +934,8 @@ export default function DieselUsage() {
             {/* Tabs on top; each tab has its own filters below */}
             <div className="flex border-b border-slate-200">
               {[
-                ['card', 'Fleet Card Vehicle'],
+                ['card', 'Fleet Card Vehicle (Details)'],
+                ['cardMonth', 'Fleet Card Vehicle (By month)'],
                 ['estate', 'Estate Machinery']
               ].map(([k, label]) => (
                 <button
@@ -973,12 +989,6 @@ export default function DieselUsage() {
               >
                 <IconSearch width={17} height={17} className={searching ? 'animate-pulse' : ''} />
               </button>
-              {hqChart && (
-                <span className="ml-2 flex flex-wrap items-center gap-3">
-                  {multi && F.co()}
-                  {F.card('Fleet card')}
-                </span>
-              )}
               {view !== 'table' && !hq && locations.length > 0 && <span className="ml-2">{F.loc()}</span>}
               {!hq && tanks.length > 0 && <span className="ml-2">{F.tank()}</span>}
               {hq && !allLoading && !cardOpts.some((o) => o.value !== 'cash') && <span className="text-[11px] text-amber-700">No fleet card with a card number in {company.name}.</span>}
@@ -1067,7 +1077,7 @@ export default function DieselUsage() {
             )}
 
             {view === 'table' ? (
-              hq ? <VehicleTable groups={detailGroups} total={detailTotal} title={activeSet ? activeSet.name : 'All drivers'} /> : <DetailTable groups={detailGroups} total={detailTotal} hq={false} F={F} />
+              monthTab ? <MonthTable rows={monthRows} year={dashYear} title={activeSet ? activeSet.name : 'All drivers'} /> : hq ? <VehicleTable groups={detailGroups} total={detailTotal} title={activeSet ? activeSet.name : 'All drivers'} /> : <DetailTable groups={detailGroups} total={detailTotal} hq={false} F={F} />
             ) : (
             <div ref={dashBox}>
             {hq && (
@@ -1625,19 +1635,81 @@ function DetailTable({ groups, total, hq, F }) {
 // HQ table view: per vehicle (title once), a Fleet card section then a Cash
 // claim section, each with its receipts and a subtotal; the total at the end.
 // Columns: Receipt date, Receipt no., Litre, RM/L, Total amount, Remark.
+// Fleet Card Vehicle (By month): company · plate · driver · litres of January … December · the highest month.
+function MonthTable({ rows, year, title }) {
+  const n = (v) => (v > 0 ? Number(v).toLocaleString('en-MY', { minimumFractionDigits: 0, maximumFractionDigits: 1 }) : '—')
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+  if (!rows.length) return <Empty>No fuel usage in {year} for this filter.</Empty>
+  const totals = MONTHS.map((_, i) => rows.reduce((t, r) => t + r.months[i], 0))
+  const c = 'border border-slate-200 px-2 py-2 text-center'
+  return (
+    <div className="space-y-3 p-4">
+      <h2 className="text-center font-display text-xl font-extrabold tracking-tight text-slate-900">
+        {title} · {year} <span className="text-sm font-semibold text-slate-500">(litres)</span>
+      </h2>
+      <div className="overflow-x-auto rounded-xl border border-slate-200">
+        <table className="w-full min-w-[1180px] border-collapse text-sm">
+          <thead>
+            <tr className="bg-slate-100 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+              <th className={c}>Company</th>
+              <th className={c}>Vehicle</th>
+              <th className={c}>Driver</th>
+              {MONTHS.map((m) => (
+                <th key={m} className={c}>
+                  {m}
+                </th>
+              ))}
+              <th className={`${c} bg-amber-50 text-amber-900`}>Maximum usage</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const max = Math.max(...r.months)
+              return (
+                <tr key={r.key} className="hover:bg-slate-50/60">
+                  <td className={`${c} font-semibold text-slate-700`}>{r.co || '—'}</td>
+                  <td className={`${c} whitespace-nowrap font-bold text-slate-900`}>{r.plate}</td>
+                  <td className={`${c} text-slate-700`}>{r.driver}</td>
+                  {r.months.map((v, i) => (
+                    <td key={i} className={`${c} tabular-nums ${v > 0 && v === max ? 'font-bold text-amber-700' : 'text-slate-700'}`}>
+                      {n(v)}
+                    </td>
+                  ))}
+                  <td className={`${c} bg-amber-50 font-bold tabular-nums text-amber-900`}>{n(max)}</td>
+                </tr>
+              )
+            })}
+            <tr className="bg-slate-100 font-bold">
+              <td colSpan={3} className={`${c} text-xs uppercase tracking-wide text-slate-600`}>
+                Total
+              </td>
+              {totals.map((v, i) => (
+                <td key={i} className={`${c} tabular-nums`}>
+                  {n(v)}
+                </td>
+              ))}
+              <td className={`${c} bg-amber-50 tabular-nums text-amber-900`}>{n(Math.max(...totals))}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
 function VehicleTable({ groups, total, title }) {
   const n2 = (v) => Number(v || 0).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   const n3 = (v) => Number(v || 0).toLocaleString('en-MY', { minimumFractionDigits: 3, maximumFractionDigits: 3 }) // litres
   const perL = (r) => (r.litres > 0 ? (r.amount / r.litres).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 3 }) : '—')
   const sum = (rows, k) => rows.reduce((s, r) => s + r[k], 0)
   const head = (
-    <tr className="text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+    <tr className="text-center text-[11px] font-semibold uppercase tracking-wide text-slate-500">
       <th className="px-4 py-1.5">Claim company</th>
       <th className="px-3 py-1.5">Receipt date</th>
       <th className="px-3 py-1.5">Receipt no.</th>
-      <th className="px-3 py-1.5 text-right">Litre</th>
-      <th className="px-3 py-1.5 text-right">RM/L</th>
-      <th className="px-3 py-1.5 text-right">Total amount (RM)</th>
+      <th className="px-3 py-1.5 text-center">Litre</th>
+      <th className="px-3 py-1.5 text-center">RM/L</th>
+      <th className="px-3 py-1.5 text-center">Total amount (RM)</th>
       <th className="px-3 py-1.5">Remark</th>
     </tr>
   )
@@ -1670,22 +1742,19 @@ function VehicleTable({ groups, total, title }) {
                 <tr className={g.kind === 'cash' ? 'bg-amber-50' : 'bg-sky-50'}>
                   <th colSpan={7} className={`px-4 py-2 text-left text-sm font-bold ${g.kind === 'cash' ? 'text-amber-900' : 'text-sky-900'}`}>
                     {g.title}
-                    <span className="ml-2 text-xs font-medium opacity-70">
-                      {g.rows.length} {g.rows.length === 1 ? 'receipt' : 'receipts'}
-                    </span>
                   </th>
                 </tr>
                 {head}
               </thead>
               <tbody>
                 {g.rows.map((r) => (
-                  <tr key={r.id} className="border-t border-slate-100 align-top">
+                  <tr key={r.id} className="border-t border-slate-100 text-center align-middle">
                     <td className="break-words px-4 py-2 font-semibold text-slate-700">{r.claimCo || '—'}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-slate-700">{day(r.date)}</td>
                     <td className="break-words px-3 py-2 text-slate-600">{r.receipt || '—'}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{n3(r.litres)}</td>
-                    <td className="px-3 py-2 text-right tabular-nums text-slate-600">{perL(r)}</td>
-                    <td className="px-3 py-2 text-right font-semibold tabular-nums">{n2(r.amount)}</td>
+                    <td className="px-3 py-2 text-center tabular-nums">{n3(r.litres)}</td>
+                    <td className="px-3 py-2 text-center tabular-nums text-slate-600">{perL(r)}</td>
+                    <td className="px-3 py-2 text-center font-semibold tabular-nums">{n2(r.amount)}</td>
                     <td className="break-words px-3 py-2">
                       {/* claimed by · claim no., then the Bill to company and the note, as plain text */}
                       {r.from && <span className="block text-xs text-slate-500">{r.from}</span>}
@@ -1698,9 +1767,9 @@ function VehicleTable({ groups, total, title }) {
                   <td colSpan={3} className="px-4 py-2 text-right text-xs uppercase tracking-wide text-slate-500">
                     Subtotal
                   </td>
-                  <td className="px-3 py-2 text-right tabular-nums">{n3(sum(g.rows, 'litres'))}</td>
-                  <td className="px-3 py-2 text-right tabular-nums text-slate-500">{sum(g.rows, 'litres') > 0 ? perL({ litres: sum(g.rows, 'litres'), amount: sum(g.rows, 'amount') }) : '—'}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{n2(sum(g.rows, 'amount'))}</td>
+                  <td className="px-3 py-2 text-center tabular-nums">{n3(sum(g.rows, 'litres'))}</td>
+                  <td className="px-3 py-2 text-center tabular-nums text-slate-500">{sum(g.rows, 'litres') > 0 ? perL({ litres: sum(g.rows, 'litres'), amount: sum(g.rows, 'amount') }) : '—'}</td>
+                  <td className="px-3 py-2 text-center tabular-nums">{n2(sum(g.rows, 'amount'))}</td>
                   <td />
                 </tr>
               </tbody>
