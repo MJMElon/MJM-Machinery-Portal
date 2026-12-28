@@ -1,7 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import DateRangePicker from '../../components/DateRangePicker.jsx'
-import PageHeader from '../../components/PageHeader.jsx'
 import { Button, Card, Modal } from '../../components/ui.jsx'
 import { IconPencil, IconPlus, IconPrint, IconSearch, IconTrash } from '../../components/icons.jsx'
 import { Empty, ErrorBox, Loading, inputCls } from '../../components/diesel/shared.jsx'
@@ -887,14 +886,8 @@ export default function DieselUsage() {
     }
   }
 
-  const filterCount = [coF, cardF, activeSet ? [] : driverF, vehicleF].filter((x) => x.length).length
-
-  return (
-    <div className="space-y-4">
-      <PageHeader
-        right={
-          <div className="flex flex-wrap items-center gap-2">
-            {/* one Print button; its list: Print (the table) / Print with attachment (the receipts too) */}
+  // Print: one button; its list has Print table only / Print with attachment (the receipts too)
+  const printBtn = (
             <div className="relative" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setPrintOpen(false)}>
               <Button variant="secondary" onClick={() => (hq ? setPrintOpen((o) => !o) : print(true))} disabled={loading || printing} aria-haspopup={hq ? 'menu' : undefined} aria-expanded={hq ? printOpen : undefined}>
                 <IconPrint width={18} height={18} /> {printing ? printStep || 'Preparing…' : 'Print'}
@@ -903,7 +896,7 @@ export default function DieselUsage() {
               {hq && printOpen && (
                 <div className="absolute right-0 top-full z-30 mt-1 w-56 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl" role="menu">
                   <button type="button" role="menuitem" onClick={() => (setPrintOpen(false), print(false))} className="block w-full px-4 py-2 text-left text-sm font-semibold text-slate-700 hover:bg-slate-100">
-                    Print
+                    Print table only
                   </button>
                   <button type="button" role="menuitem" onClick={() => (setPrintOpen(false), print(true))} className="block w-full px-4 py-2 text-left text-sm font-semibold text-slate-700 hover:bg-slate-100" title="The table, then every claimed receipt (one per page)">
                     Print with attachment
@@ -911,9 +904,11 @@ export default function DieselUsage() {
                 </div>
               )}
             </div>
-          </div>
-        }
-      />
+  )
+  const filterCount = [coF, cardF, activeSet ? [] : driverF, vehicleF].filter((x) => x.length).length
+
+  return (
+    <div className="space-y-4">
       <ErrorBox>{error}</ErrorBox>
 
       {loading ? (
@@ -987,6 +982,51 @@ export default function DieselUsage() {
               {view !== 'table' && !hq && locations.length > 0 && <span className="ml-2">{F.loc()}</span>}
               {!hq && tanks.length > 0 && <span className="ml-2">{F.tank()}</span>}
               {hq && !allLoading && !cardOpts.some((o) => o.value !== 'cash') && <span className="text-[11px] text-amber-700">No fleet card with a card number in {company.name}.</span>}
+              {cardTab && (
+                <>
+                {/* the filters (company, fleet card, driver, vehicle): behind this icon */}
+                <button
+                  type="button"
+                  onClick={() => setFiltersOpen((o) => !o)}
+                  aria-expanded={filtersOpen}
+                  aria-label="Filters"
+                  title="Filters: company, fleet card, driver, vehicle"
+                  className={`relative flex h-9 w-9 items-center justify-center rounded-lg border shadow-sm ${filtersOpen || filterCount ? 'border-brand bg-brand text-white' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'}`}
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M3 5h18l-7 8v6l-4 2v-8z" />
+                  </svg>
+                  {filterCount > 0 && <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-white">{filterCount}</span>}
+                </button>
+                {sets.length > 0 && (
+                <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-white p-0.5 shadow-sm" role="tablist" aria-label="Driver combinations">
+                  {sets.map((x) => (
+                    <button
+                      key={x.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={(activeSet?.id || 'all') === x.id}
+                      onClick={() => setSetId(activeSet?.id === x.id ? 'all' : x.id)}
+                      title={activeSet?.id === x.id ? 'Click again to show all drivers' : undefined}
+                      className={`inline-flex h-8 items-center rounded-lg px-4 text-xs font-semibold ${(activeSet?.id || 'all') === x.id ? 'bg-brand text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+                    >
+                      {x.name}
+                    </button>
+                  ))}
+                </div>
+                )}
+                {activeSet && (
+                  <Button size="sm" variant="secondary" onClick={() => setEditSet(activeSet)} title="Change the drivers or the name of this combination">
+                    <IconPencil width={14} height={14} /> Edit
+                  </Button>
+                )}
+                <Button size="sm" variant="secondary" onClick={() => setEditSet({})} title="Tick fleet card drivers and save them as a combination with a name">
+                  <IconPlus width={14} height={14} /> New combination
+                </Button>
+                {setsLocal && sets.length > 0 && <span className="text-[11px] text-amber-700">Saved in this browser only until the SQL migration 20270316 is run.</span>}
+                </>
+              )}
+              <span className="ml-auto">{printBtn}</span>
             </div>
 
             {/* Estate: litres out of each diesel tank (click one to show only that tank) */}
@@ -1012,49 +1052,6 @@ export default function DieselUsage() {
               </div>
             )}
 
-            {/* Fleet Card Vehicle: All drivers, then this person's saved driver combinations */}
-            {cardTab && (
-              <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-2.5" data-noprint>
-                {/* the filters (company, fleet card, driver, vehicle): behind this icon */}
-                <button
-                  type="button"
-                  onClick={() => setFiltersOpen((o) => !o)}
-                  aria-expanded={filtersOpen}
-                  aria-label="Filters"
-                  title="Filters: company, fleet card, driver, vehicle"
-                  className={`relative flex h-9 w-9 items-center justify-center rounded-lg border shadow-sm ${filtersOpen || filterCount ? 'border-brand bg-brand text-white' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'}`}
-                >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M3 5h18l-7 8v6l-4 2v-8z" />
-                  </svg>
-                  {filterCount > 0 && <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-white">{filterCount}</span>}
-                </button>
-                <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-white p-0.5 shadow-sm" role="tablist" aria-label="Drivers">
-                  {[{ id: 'all', name: 'All drivers (across all companies)' }, ...sets].map((x) => (
-                    <button
-                      key={x.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={(activeSet?.id || 'all') === x.id}
-                      onClick={() => setSetId(x.id)}
-                      className={`inline-flex h-8 items-center rounded-lg px-4 text-xs font-semibold ${(activeSet?.id || 'all') === x.id ? 'bg-brand text-white' : 'text-slate-600 hover:bg-slate-100'}`}
-                    >
-                      {x.name}
-                    </button>
-                  ))}
-                </div>
-                {activeSet && (
-                  <Button size="sm" variant="secondary" onClick={() => setEditSet(activeSet)} title="Change the drivers or the name of this combination">
-                    <IconPencil width={14} height={14} /> Edit
-                  </Button>
-                )}
-                <Button size="sm" variant="secondary" onClick={() => setEditSet({})} title="Tick fleet card drivers and save them as a combination with a name">
-                  <IconPlus width={14} height={14} /> New combination
-                </Button>
-                {setsLocal && sets.length > 0 && <span className="text-[11px] text-amber-700">Saved in this browser only until the SQL migration 20270316 is run.</span>}
-              </div>
-            )}
-
             {cardTab && filtersOpen && (
               <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-slate-50/60 px-4 py-2.5" data-noprint>
                 {multi && F.co()}
@@ -1070,7 +1067,7 @@ export default function DieselUsage() {
             )}
 
             {view === 'table' ? (
-              hq ? <VehicleTable groups={detailGroups} total={detailTotal} /> : <DetailTable groups={detailGroups} total={detailTotal} hq={false} F={F} />
+              hq ? <VehicleTable groups={detailGroups} total={detailTotal} title={activeSet ? activeSet.name : 'All drivers'} /> : <DetailTable groups={detailGroups} total={detailTotal} hq={false} F={F} />
             ) : (
             <div ref={dashBox}>
             {hq && (
@@ -1327,7 +1324,7 @@ function SetModal({ set, defaultName, start, choices, loading, onSave, onDelete,
     run(() => onSave({ ...set, name: name.trim(), drivers: [...picked] }))
   }
   return (
-    <Modal open onClose={onClose} title={set.id ? 'Edit combination' : 'New combination'} wide>
+    <Modal open onClose={onClose} title={set.id ? 'Edit combination · all drivers (across all companies)' : 'New combination · all drivers (across all companies)'} wide>
       <div className="space-y-3">
         <ErrorBox>{error}</ErrorBox>
         <div className="flex flex-wrap items-end gap-3">
@@ -1628,7 +1625,7 @@ function DetailTable({ groups, total, hq, F }) {
 // HQ table view: per vehicle (title once), a Fleet card section then a Cash
 // claim section, each with its receipts and a subtotal; the total at the end.
 // Columns: Receipt date, Receipt no., Litre, RM/L, Total amount, Remark.
-function VehicleTable({ groups, total }) {
+function VehicleTable({ groups, total, title }) {
   const n2 = (v) => Number(v || 0).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   const n3 = (v) => Number(v || 0).toLocaleString('en-MY', { minimumFractionDigits: 3, maximumFractionDigits: 3 }) // litres
   const perL = (r) => (r.litres > 0 ? (r.amount / r.litres).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 3 }) : '—')
@@ -1655,6 +1652,7 @@ function VehicleTable({ groups, total }) {
   if (!groups.length) return <Empty>No fuel usage for this filter.</Empty>
   return (
     <div className="space-y-4 p-4">
+      {title && <h2 className="text-center font-display text-xl font-extrabold tracking-tight text-slate-900">{title}</h2>}
       {groups.map((g, gi) => (
         <div key={g.key}>
           {g.first && (
