@@ -3,14 +3,14 @@ import { useOutletContext } from 'react-router-dom'
 import DateRangePicker from '../../components/DateRangePicker.jsx'
 import PageHeader from '../../components/PageHeader.jsx'
 import { Button, Card, Modal } from '../../components/ui.jsx'
-import { IconChart, IconList, IconPencil, IconPrint, IconSearch, IconTrash } from '../../components/icons.jsx'
+import { IconChart, IconList, IconPencil, IconPlus, IconPrint, IconSearch, IconTrash } from '../../components/icons.jsx'
 import { Empty, ErrorBox, Loading, inputCls } from '../../components/diesel/shared.jsx'
 import { MultiPick } from '../../components/diesel/MultiPick.jsx'
 import { printUsageDetail, printUsageTable } from '../../components/diesel/UsagePrint.js'
 import { FUEL_COLORS, LIMIT, MiniBars, OVER } from '../../components/diesel/FuelDashboard.jsx'
-import DriverCharts from '../../components/diesel/DriverDashboard.jsx'
 import {
   deleteDieselPrice,
+  deleteReportSet,
   dieselPriceOn,
   fuelLimitOn,
   listCardData,
@@ -20,11 +20,13 @@ import {
   listFuelLimits,
   listFuelRecords,
   listPeople,
+  listReportSets,
   listTanks,
   listClaimVehicles,
   personLabel,
   receiptUrls, receiptPdfImages,
   saveDieselPrice,
+  saveReportSet,
   useCardSisters,
   vehicleLabel
 } from '../../lib/diesel.js'
@@ -33,8 +35,10 @@ import { printElement } from '../../lib/printFrame.js'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { day, money, num, today } from '../../lib/format.js'
 
-// Fuel Usage Report: one row per vehicle with two small month charts (litres
-// and RM, fleet card vs cash). Tabs on top: HQ vehicle / Estate machine; each
+// Fuel Usage Report. Two tabs: Fleet Card Vehicle (one row per driver) and Estate Machinery
+// (one row per machine), each row with two small month charts (litres and RM). The old HQ
+// Vehicle tab and the all-drivers dashboard are gone: a saved driver combination (e.g. one
+// named "HQ report") takes the place of the HQ tab. Each tab
 // tab has its own filters (tick as many as needed; none ticked = all), on the
 // column titles of the table (click a title to filter):
 //   HQ vehicle:     Type (fleet card or cash), driver, vehicle
@@ -142,22 +146,11 @@ export default function DieselUsage() {
   const [ownLimits, setLimits] = useState([]) // fuel limit (Litre / month) changes of each person, oldest first
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [tab, setTab] = useState('hq') // hq = HQ vehicles; estate = the other machines; card = fleet card fill-ups of every company
+  const [tab, setTab] = useState('card') // card = fleet card drivers of every company; estate = the estate machines
   const [coF, setCoF] = useState([]) // Fleet Card Vehicle tab: companies ticked
   const [pick, setPick] = useState(null) // Fleet Card Vehicle tab: { driver, month 0–11 | null } of the bar clicked
-  // The Fleet Card Vehicle tab has cards, drivers and vehicles of other companies to tick, which
-  // the HQ tab does not list: going to or from it starts with nothing ticked.
-  const pickTab = (k) => {
-    if (k === tab) return
-    if (k === 'card' || tab === 'card') {
-      setCardF([])
-      setDriverF([])
-      setVehicleF([])
-      setCoF([])
-    }
-    setTab(k)
-  }
-  // HQ filters ('cash' in cardF = cash receipts; 'none' in driverF = no driver recorded)
+  const pickTab = (k) => setTab(k)
+  // Fleet Card Vehicle filters ('cash' in cardF = cash receipts; 'none' in driverF = no driver recorded)
   const [cardF, setCardF] = useState([])
   const [driverF, setDriverF] = useState([])
   const [vehicleF, setVehicleF] = useState([])
@@ -189,23 +182,37 @@ export default function DieselUsage() {
     }
   }
   const report = useRef(null)
-  // HQ chart view (the dashboard): its year, and all drivers in one chart or one row each
+  // Fleet Card Vehicle chart view: its year (always January – December)
   const [dashYear, setDashYear] = useState(Number(today().slice(0, 4)))
-  const [dash, setDashState] = useState(() => {
+  // Saved driver combinations of this person (each one a tab: "All drivers", then the
+  // combinations); the tab shown is remembered in this browser.
+  const [sets, setSets] = useState([])
+  const [setsLocal, setSetsLocal] = useState(false) // kept in this browser: migration 20270316 not run yet
+  const [setId, setSetIdState] = useState(() => {
     try {
-      return localStorage.getItem('fuel.usage.dash') === 'each' ? 'each' : 'all'
+      return localStorage.getItem('fuel.usage.set') || 'all'
     } catch {
       return 'all'
     }
   })
-  const setDash = (v) => {
-    setDashState(v)
+  const setSetId = (v) => {
+    setSetIdState(v)
     try {
-      localStorage.setItem('fuel.usage.dash', v)
+      localStorage.setItem('fuel.usage.set', v)
     } catch {
       /* ignore */
     }
   }
+  const [editSet, setEditSet] = useState(null) // the combination being made or changed ({} = new)
+  useEffect(() => {
+    listReportSets()
+      .then((r) => {
+        setSets(r.sets)
+        setSetsLocal(r.local)
+      })
+      .catch(() => {})
+  }, [])
+  const activeSet = setId === 'all' ? null : sets.find((x) => x.id === setId) || null
   const dashBox = useRef(null)
   const [dashPrinting, setDashPrinting] = useState(false)
 
@@ -326,7 +333,7 @@ export default function DieselUsage() {
   // The data of the tab: this company's; on the Fleet Card Vehicle tab every company's (narrowed
   // below, at `fills`, to the drivers and vehicles that refuel on a fleet card).
   const cardTab = tab === 'card'
-  const hq = tab === 'hq' || cardTab // the driver / vehicle views (not the estate machines)
+  const hq = cardTab // the driver / vehicle views (not the estate machines)
   const src = cardTab && all ? all : null
   const vehicles = src ? src.vehicles : ownVehicles
   const cards = src ? src.cards : ownCards
@@ -553,55 +560,33 @@ export default function DieselUsage() {
   // ---- Receipts that pass the filters of the tab
   // The dashboard (HQ chart view) is always the whole year of its Year box, not From / To.
   const hqChart = hq && view !== 'table'
-  const A = hqChart ? { ...draft, from: `${dashYear}-01-01`, to: `${dashYear}-12-31` } : draft
+  // a combination tab: its drivers take the place of the Driver filter
+  const B = cardTab && activeSet ? { ...draft, driverF: activeSet.drivers || [] } : draft
+  const A = hqChart ? { ...B, from: `${dashYear}-01-01`, to: `${dashYear}-12-31` } : B
   const dashYears = [...new Set([Number(today().slice(0, 4)), dashYear, ...fills.map((f) => Number(String(f.fill_date).slice(0, 4))).filter(Boolean)])].sort((a, b) => b - a)
   const inRange = (d) => (!A.from || d >= A.from) && (!A.to || d <= A.to)
-  // HQ Vehicle tab: only receipts of vehicles ticked "HQ vehicle" in Machinery Profile
-  const hqIds = new Set(vehicles.filter(isHq).map((v) => v.id))
-  // (Fleet Card Vehicle tab: any vehicle; the Company filter applies)
+  // Fleet Card Vehicle tab: any vehicle; the Company filter applies
   const passHq = (f) =>
-    (cardTab ? !multi || !A.coF.length || A.coF.includes(coOf(f)) : hqIds.has(f.vehicle_id)) &&
+    (!multi || !A.coF.length || A.coF.includes(coOf(f))) &&
     (!A.vehicleF.length || A.vehicleF.includes(f.vehicle_id)) &&
     (!A.driverF.length || A.driverF.includes(f.driver || 'none')) &&
     (!A.cardF.length || (f.source === 'cash' ? A.cardF.includes('cash') : A.cardF.includes(cardOf(f)?.id)))
   // HQ: receipts. Estate: fuel usage records.
   const rows = hq ? fills.filter((f) => inRange(f.fill_date) && passHq(f)) : issued.filter((f) => inRange(f.fill_date) && (!A.machineF.length || A.machineF.includes(f.vehicle_id)) && (!A.tankF.length || A.tankF.includes(tankKey(f))))
   const hasVehicle = new Set(rows.map((r) => r.vehicle_id))
-  // Why receipts may be missing (HQ tab): in the dates but on a vehicle not ticked HQ, or outside the dates
-  const hidden =
-    tab === 'hq'
-      ? {
-          notHq: fills.filter((f) => inRange(f.fill_date) && !hqIds.has(f.vehicle_id)).length,
-          // which vehicles those are (so they can be ticked HQ vehicle)
-          notHqRegs: [...new Set(fills.filter((f) => inRange(f.fill_date) && f.vehicle_id && !hqIds.has(f.vehicle_id)).map((f) => regOf(vById.get(f.vehicle_id))).filter(Boolean))].sort(),
-          outside: fills.filter((f) => !inRange(f.fill_date) && hqIds.has(f.vehicle_id)).length,
-          latest: fills.filter((f) => hqIds.has(f.vehicle_id)).reduce((m, f) => (f.fill_date > m ? f.fill_date : m), '')
-        }
-      : null
 
   // Vehicles listed: HQ with a card / driver filter → the vehicles with
   // receipts in it (and the chosen cards' own vehicles); a vehicle filter →
   // those vehicles. Estate: by type and machine.
   const hqFiltered = A.cardF.length > 0 || A.driverF.length > 0
-  const chosenCardVehicles = new Set(A.cardF.map((id) => cardById.get(id)?.vehicle_id).filter(Boolean))
-  const listed =
-    cardTab
-      ? vehicles.filter((v) => hasVehicle.has(v.id)).sort(byReg)
-      : tab === 'hq'
-      ? hqFiltered
-        ? // every vehicle with matching receipts (HQ or not), the chosen cards' own vehicles, then receipts without a vehicle
-          [
-            ...vehicles
-              .filter((v) => hqIds.has(v.id) && (hasVehicle.has(v.id) || chosenCardVehicles.has(v.id)) && (!A.vehicleF.length || A.vehicleF.includes(v.id)))
-              .sort(byReg)
-          ]
-        : hqVehicles.filter((v) => !A.vehicleF.length || A.vehicleF.includes(v.id))
-      : estateMachines.filter(
-          (v) =>
-            (!A.typeF.length || A.typeF.includes(v.machine_type || 'No type')) &&
-            (!A.locF.length || A.locF.includes(locKey(v))) &&
-            (!A.machineF.length || A.machineF.includes(v.id))
-        )
+  const listed = cardTab
+    ? vehicles.filter((v) => hasVehicle.has(v.id)).sort(byReg)
+    : estateMachines.filter(
+        (v) =>
+          (!A.typeF.length || A.typeF.includes(v.machine_type || 'No type')) &&
+          (!A.locF.length || A.locF.includes(locKey(v))) &&
+          (!A.machineF.length || A.machineF.includes(v.id))
+      )
   // Estate: litres and RM out of each diesel tank (the machines listed, the dates and filters applied)
   const listedIds = new Set(listed.map((v) => v.id))
   const byTank =
@@ -634,11 +619,16 @@ export default function DieselUsage() {
           const mine = rows.filter((f) => (f.driver || 'none') === d)
           const own = new Set(d === 'none' ? [] : ownCarIds(d))
           const kind = (f) => (own.has(f.vehicle_id) ? 'own' : isGeneral(vById.get(f.vehicle_id)) ? 'general' : 'other')
-          const used = [...new Set(mine.map((f) => f.vehicle_id || ''))]
-          const cars = [
-            ...[...own].map((id) => ({ id, kind: 'own' })),
-            ...used.filter((id) => !own.has(id)).map((id) => ({ id, kind: id ? kind({ vehicle_id: id }) : 'other' }))
-          ]
+          // The car column: the driver's own car(s) from Machinery Profile, then the general cars
+          // they fuelled — never the fleet card's own vehicle (a card is shared; its vehicle is
+          // not the driver's car). All the driver's fuel is in the row whatever car it went into.
+          const used = [...new Set(mine.map((f) => f.vehicle_id).filter(Boolean))]
+          const cars = [...[...own].map((id) => ({ id, kind: 'own' })), ...used.filter((id) => !own.has(id) && isGeneral(vById.get(id))).map((id) => ({ id, kind: 'general' }))]
+          // litres of each month of the year, against the limit of that month
+          const monthL = Array(12).fill(0)
+          for (const f of mine) if (String(f.fill_date).startsWith(String(year))) monthL[Number(String(f.fill_date).slice(5, 7)) - 1] += Number(f.litres || 0)
+          const lims = limitsOf(d)
+          const over = lims.reduce((n, lim, m) => n + (lim != null && monthL[m] > lim + 0.0005 ? 1 : 0), 0)
           return {
             id: d,
             name: d === 'none' ? 'No driver recorded' : who(d),
@@ -648,8 +638,10 @@ export default function DieselUsage() {
             nameOnly: String(d).startsWith('name:'),
             email: person.get(d)?.email || '',
             rows: byCar ? mine : mine.map((f) => ({ ...f, payment: f.source === 'card' ? 'fleet_card' : 'cash' })),
-            limits: limitsOf(d),
-            limitNow: limitsOf(d)[year === Number(today().slice(0, 4)) ? Number(today().slice(5, 7)) - 1 : 11],
+            limits: lims,
+            limitNow: lims[year === Number(today().slice(0, 4)) ? Number(today().slice(5, 7)) - 1 : 11],
+            over,
+            maxL: Math.max(...monthL),
             series: byCar ? CAR_PARTS.map((p) => ({ ...p, test: (f) => kind(f) === p.key })) : undefined
           }
         })
@@ -667,15 +659,52 @@ export default function DieselUsage() {
     return ids.length ? ids.map(who).join(', ') : '—'
   }
 
-  const tabName = cardTab ? 'Fleet Card Vehicle' : tab === 'hq' ? 'HQ Vehicle' : 'Estate Machinery'
-  const dashTitle = cardTab ? 'Fleet Card Fuel Usage Dashboard' : 'Light Vehicle Fuel Usage Dashboard'
+  // Drivers to tick in a combination: everyone on a fleet card (every company of the tab), then
+  // anyone else with a fleet card fill-up (e.g. taken off the card since). Each with their fleet
+  // card(s) — number, company, the card's vehicle — and their own car(s) from Machinery Profile.
+  const setChoices = (() => {
+    if (!cardTab) return []
+    const m = new Map()
+    for (const c of cards) for (const d of driversOfCard(c)) m.set(d, [...(m.get(d) || []), c])
+    for (const f of fills) if (f.source === 'card' && f.driver && !m.has(f.driver)) m.set(f.driver, [])
+    const order = (c) => (c.status === 'active' ? 0 : ['cancelled'].includes(c.status) ? 2 : 1)
+    return [...m.entries()]
+      .map(([id, cs]) => ({
+        id,
+        name: who(id),
+        nameOnly: String(id).startsWith('name:'),
+        cards: cs
+          .sort((a, b) => order(a) - order(b) || String(a.card_no || '').localeCompare(String(b.card_no || '')))
+          .map((c) => ({ id: c.id, no: c.card_no || 'No card no.', co: coShort(c.company_id), plate: regOf(vById.get(c.vehicle_id)), status: c.status })),
+        cars: ownCarIds(id)
+          .map((v) => vById.get(v))
+          .filter(Boolean)
+          .map((v) => ({ id: v.id, reg: regOf(v), co: coShort(v.company_id) }))
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name))
+  })()
+  async function storeSet(x) {
+    const saved = await saveReportSet({ ...x, sort: x.id ? x.sort : sets.length }, setsLocal)
+    setSets((list) => (list.some((y) => y.id === saved.id) ? list.map((y) => (y.id === saved.id ? saved : y)) : [...list, saved]))
+    setSetId(saved.id)
+    setEditSet(null)
+  }
+  async function dropSet(x) {
+    await deleteReportSet(x.id, setsLocal)
+    setSets((list) => list.filter((y) => y.id !== x.id))
+    setSetId('all')
+    setEditSet(null)
+  }
+
+  const tabName = cardTab ? `Fleet Card Vehicle${activeSet ? ` · ${activeSet.name}` : ' · All drivers'}` : 'Estate Machinery'
+  const dashTitle = activeSet ? activeSet.name : 'Fleet Card Fuel Usage'
   const names = (vals, opts, all) => (vals.length ? vals.map((v) => opts.find((o) => o.value === v)?.label).filter(Boolean).join(', ') : all)
   const filterLines =
     hq
       ? [
           ...(multi ? [`Company: ${names(A.coF, coOpts, `all (${src.companies.map((c) => companyLabel(c)).join(', ')})`)}`] : []),
           `Fleet card: ${names(A.cardF, cardOpts, 'all (fleet card and cash)')}`,
-          `Driver: ${names(A.driverF, driverOpts, 'all')} · Vehicle: ${names(A.vehicleF, vehicleOpts, 'all')}`
+          `Driver: ${activeSet ? A.driverF.map(who).join(', ') || 'none' : names(A.driverF, driverOpts, 'all')} · Vehicle: ${names(A.vehicleF, vehicleOpts, 'all')}`
         ]
       : [
           `Machine type: ${names(A.typeF, typeOpts, 'all')} · Machine: ${names(A.machineF, machineOpts, 'all')}${locations.length ? ` · Location: ${names(A.locF, locOpts, 'all')}` : ''}${tanks.length ? ` · Diesel tank: ${names(A.tankF, tankOpts, 'all')}` : ''}`,
@@ -770,12 +799,12 @@ export default function DieselUsage() {
     try {
       await printElement(dashBox.current, {
         title: `${dashTitle} · ${year}`,
-        lines: [`${company.name} · ${dash === 'all' ? 'All drivers' : 'Individual driver'} · January – December ${year}`, ...filterLines, `Printed ${day(today())}`],
+        lines: [`${company.name} · ${activeSet ? activeSet.name : 'All drivers'} · January – December ${year}`, ...filterLines, `Printed ${day(today())}`],
         css: [
           '.dash-screen { display: none !important; } .dash-print { display: block !important; } .dash-print > * { margin-bottom: 10px; }',
           '.dash-plot { width: auto !important; } .dash-plot svg { width: 100% !important; height: auto !important; }',
           '.dash-table-box { padding: 0 !important; } .dash-table { font-size: 11px; } .dash-table th, .dash-table td { padding: 4px 6px !important; }',
-          '.dash-table th:nth-child(1) { width: 108px !important; } .dash-table th:nth-child(2) { width: 104px !important; }',
+          '.dash-table th:nth-child(1) { width: 108px !important; } .dash-table th:nth-child(2) { width: 104px !important; } .dash-table th:nth-child(3) { width: 70px !important; }',
           '.dash-word { display: inline !important; } .minibars { min-width: 0 !important; }'
         ].join('\n')
       })
@@ -917,9 +946,8 @@ export default function DieselUsage() {
             {/* Tabs on top; each tab has its own filters below */}
             <div className="flex border-b border-slate-200">
               {[
-                ['hq', 'HQ Vehicle'],
-                ['estate', 'Estate Machinery'],
-                ['card', 'Fleet Card Vehicle']
+                ['card', 'Fleet Card Vehicle'],
+                ['estate', 'Estate Machinery']
               ].map(([k, label]) => (
                 <button
                   key={k}
@@ -972,18 +1000,18 @@ export default function DieselUsage() {
               >
                 <IconSearch width={17} height={17} className={searching ? 'animate-pulse' : ''} />
               </button>
-              {hqChart && dash === 'each' && (
+              {hqChart && (
                 <span className="ml-2 flex flex-wrap items-center gap-3">
                   {multi && F.co()}
                   {F.card('Fleet card')}
                 </span>
               )}
-              {/* HQ table view is by vehicle, and the all-drivers charts have no column titles: their filters sit here */}
-              {hq && (view === 'table' || dash === 'all') && (
+              {/* the table view is by vehicle: its filters sit here (a combination sets the drivers) */}
+              {hq && view === 'table' && (
                 <span className="ml-2 flex flex-wrap items-center gap-3">
                   {multi && F.co()}
                   {F.card()}
-                  {F.driver()}
+                  {!activeSet && F.driver()}
                   {F.vehicle()}
                 </span>
               )}
@@ -1032,21 +1060,32 @@ export default function DieselUsage() {
               </p>
             )}
 
-            {hidden && (hidden.notHq > 0 || (rows.length === 0 && hidden.outside > 0)) && (
-              <div className="space-y-1 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900" data-noprint>
-                {hidden.notHq > 0 && (
-                  <p>
-                    {hidden.notHq} receipt{hidden.notHq === 1 ? ' is' : 's are'} {hqChart ? `in ${year}` : 'in these dates'} but on a vehicle not ticked <b>HQ vehicle</b> (or with no vehicle), so not shown here
-                    {hidden.notHqRegs.length > 0 && <b> ({hidden.notHqRegs.slice(0, 8).join(', ')}{hidden.notHqRegs.length > 8 ? ', …' : ''})</b>}. Tick the vehicle in
-                    Machinery Profile to include it.
-                  </p>
+            {/* Fleet Card Vehicle: All drivers, then this person's saved driver combinations */}
+            {cardTab && (
+              <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-2.5" data-noprint>
+                <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-white p-0.5 shadow-sm" role="tablist" aria-label="Drivers">
+                  {[{ id: 'all', name: 'All drivers' }, ...sets].map((x) => (
+                    <button
+                      key={x.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={(activeSet?.id || 'all') === x.id}
+                      onClick={() => setSetId(x.id)}
+                      className={`inline-flex h-8 items-center rounded-lg px-4 text-xs font-semibold ${(activeSet?.id || 'all') === x.id ? 'bg-brand text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+                    >
+                      {x.name}
+                    </button>
+                  ))}
+                </div>
+                {activeSet && (
+                  <Button size="sm" variant="secondary" onClick={() => setEditSet(activeSet)} title="Change the drivers or the name of this combination">
+                    <IconPencil width={14} height={14} /> Edit
+                  </Button>
                 )}
-                {rows.length === 0 && hidden.outside > 0 && (
-                  <p>
-                    No receipt {hqChart ? `in ${year}` : 'in these dates'}. {hidden.outside} HQ vehicle receipt{hidden.outside === 1 ? ' is' : 's are'} outside {hqChart ? 'it' : 'them'}
-                    {hidden.latest ? ` (latest ${day(hidden.latest)})` : ''}: change {hqChart ? 'the Year' : 'From / To'}.
-                  </p>
-                )}
+                <Button size="sm" variant="secondary" onClick={() => setEditSet({})} title="Tick fleet card drivers and save them as a combination with a name">
+                  <IconPlus width={14} height={14} /> New combination
+                </Button>
+                {setsLocal && sets.length > 0 && <span className="text-[11px] text-amber-700">Saved in this browser only until the SQL migration 20270316 is run.</span>}
               </div>
             )}
 
@@ -1055,35 +1094,15 @@ export default function DieselUsage() {
             ) : (
             <div ref={dashBox}>
             {hq && (
-              <div className="relative px-4 pb-1 pt-4 text-center" data-noprint>
+              <div className="relative px-4 pb-1 pt-4 text-center sm:pb-6" data-noprint>
                 <h2 className="text-lg font-bold text-slate-800">{dashTitle}</h2>
-                <div className="mt-2 inline-flex rounded-xl border border-slate-200 bg-white p-0.5 shadow-sm" role="tablist" aria-label="Dashboard">
-                  {[
-                    ['all', 'All drivers'],
-                    ['each', 'Individual driver']
-                  ].map(([k, label]) => (
-                    <button
-                      key={k}
-                      type="button"
-                      role="tab"
-                      aria-selected={dash === k}
-                      onClick={() => setDash(k)}
-                      className={`inline-flex h-8 items-center rounded-lg px-4 text-xs font-semibold ${dash === k ? 'bg-brand text-white' : 'text-slate-600 hover:bg-slate-100'}`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
                 <div className="mt-2 sm:absolute sm:right-4 sm:top-4 sm:mt-0">
                   <Button variant="secondary" onClick={printDash} disabled={dashPrinting}>
-                    <IconPrint width={18} height={18} /> {dashPrinting ? 'Preparing…' : 'Print dashboard'}
+                    <IconPrint width={18} height={18} /> {dashPrinting ? 'Preparing…' : 'Print'}
                   </Button>
                 </div>
               </div>
             )}
-            {hqChart && dash === 'all' ? (
-              <DriverCharts rows={rows} year={year} nameOf={(id) => (id === 'none' ? 'No driver recorded' : who(id))} regOf={(id) => regOf(vById.get(id))} always={A.driverF} onPick={cardTab ? (id) => setPick({ driver: id, month: null }) : undefined} />
-            ) : (
             <>
             <div className="flex flex-wrap items-center justify-end gap-3 px-4 py-2 text-[11px] text-slate-600">
               {byDriver ? (
@@ -1137,8 +1156,11 @@ export default function DieselUsage() {
                 <table className="dash-table w-full min-w-[980px] border border-slate-300 text-sm">
                   <thead>
                     <tr className="bg-slate-100 text-left text-xs font-semibold uppercase tracking-wide text-slate-600">
-                      <th className={`w-44 px-4 py-2 ${CELL}`}>{headCell(F.driver(), 'Driver')}</th>
-                      <th className={`w-40 px-3 py-2 ${CELL}`}>{headCell(F.vehicle('Vehicle reg no.'), 'Vehicle reg no.')}</th>
+                      <th className={`w-44 px-4 py-2 ${CELL}`}>{activeSet ? 'Driver' : headCell(F.driver(), 'Driver')}</th>
+                      <th className={`w-40 px-3 py-2 ${CELL}`}>{headCell(F.vehicle('Own car'), 'Own car')}</th>
+                      <th className={`w-28 px-3 py-2 ${CELL}`} title="Fuel limit (User access), litres a month, for all the companies together">
+                        Limit (L / month)
+                      </th>
                       <th className={`px-3 py-2 ${CELL}`}>Monthly Fuel Usage (Litre)</th>
                       <th className={`px-3 py-2 ${CELL}`}>Monthly Fuel Expenses (RM)</th>
                     </tr>
@@ -1146,8 +1168,8 @@ export default function DieselUsage() {
                   <tbody>
                     {driverRows.length === 0 && (
                       <tr>
-                        <td colSpan={4} className={CELL}>
-                          <Empty>No fuel receipt in {year} for this filter.</Empty>
+                        <td colSpan={5} className={CELL}>
+                          <Empty>{activeSet && !(activeSet.drivers || []).length ? 'No driver in this combination: press Edit and tick the drivers.' : `No fuel receipt in ${year} for this filter.`}</Empty>
                         </td>
                       </tr>
                     )}
@@ -1158,11 +1180,10 @@ export default function DieselUsage() {
                             {d.name}
                           </span>
                           {d.email && !cardTab && <span className="block break-all text-[11px] text-slate-400" data-noprint>{d.email}</span>}
-                          {d.limitNow != null && <span className="block text-[11px] text-slate-500">Limit {num(d.limitNow, 3, 3)} L / month</span>}
                         </td>
                         <td className={`px-3 py-2 ${CELL}`}>
                           {d.cars.length === 0 ? (
-                            <span className="text-slate-400">—</span>
+                            <span className="text-[11px] text-slate-400">No own car in Machinery Profile</span>
                           ) : (
                             d.cars.map((c) => {
                               const part = CAR_PARTS.find((p) => p.key === c.kind)
@@ -1175,12 +1196,26 @@ export default function DieselUsage() {
                               )
                             })
                           )}
-                          {d.noCar && (
+                          {d.noCar && d.nameOnly && (
                             <span className="mt-1 block text-[11px] leading-4 text-amber-700" data-noprint>
-                              {d.nameOnly
-                                ? 'Fleet card record of a driver without a user account, so it stays on the card\u2019s vehicle. On the fleet card, press \u201cLink to user\u201d beside this name.'
-                                : `Fleet card record left on the card\u2019s vehicle: no vehicle in Machinery Profile has this user (${d.email || d.name}) as its Driver.`}
+                              A driver without a user account. On the fleet card, press “Link to user” beside this name.
                             </span>
+                          )}
+                        </td>
+                        <td className={`px-3 py-2 text-right ${CELL}`}>
+                          {d.limitNow != null ? (
+                            <>
+                              <span className="font-semibold tabular-nums text-slate-800">{num(d.limitNow, 2)}</span>
+                              {d.over > 0 ? (
+                                <span className="block text-[11px] font-semibold" style={{ color: OVER }}>
+                                  over in {d.over} month{d.over === 1 ? '' : 's'}
+                                </span>
+                              ) : (
+                                <span className="block text-[11px] text-slate-400">within</span>
+                              )}
+                            </>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">No limit</span>
                           )}
                         </td>
                         <td className={`px-3 py-1.5 ${CELL}`}>
@@ -1236,7 +1271,6 @@ export default function DieselUsage() {
               </div>
             )}
             </>
-            )}
             </div>
             )}
           </div>
@@ -1253,8 +1287,161 @@ export default function DieselUsage() {
           onClose={() => setPick(null)}
         />
       )}
+      {editSet && (
+        <SetModal
+          set={editSet}
+          defaultName={`Combination ${sets.length + 1}`}
+          start={editSet.id ? editSet.drivers || [] : driverF.filter((d) => d !== 'none')}
+          choices={setChoices}
+          loading={allLoading && !all}
+          onSave={storeSet}
+          onDelete={dropSet}
+          onClose={() => setEditSet(null)}
+        />
+      )}
       {pricing && <PriceModal company={company} prices={prices} canEdit={access.can('fuel_record', 'edit')} onClose={() => setPricing(false)} onChanged={load} />}
     </div>
+  )
+}
+
+// A driver combination: its name, and the fleet card drivers ticked. One row per driver:
+// fleet card(s) (number · company · the card's vehicle) | driver | own car(s).
+function SetModal({ set, defaultName, start, choices, loading, onSave, onDelete, onClose }) {
+  const [name, setName] = useState(set.name || defaultName)
+  const [picked, setPicked] = useState(() => new Set(start))
+  const [q, setQ] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const t = q.trim().toLowerCase()
+  const hit = (c) => !t || [c.name, ...c.cards.flatMap((k) => [k.no, k.co, k.plate]), ...c.cars.flatMap((v) => [v.reg, v.co])].some((x) => String(x || '').toLowerCase().includes(t))
+  // a driver saved in the combination but no longer on any list stays (and can be unticked)
+  const gone = [...picked].filter((id) => !choices.some((c) => c.id === id)).map((id) => ({ id, name: String(id).startsWith('name:') ? id.slice(5) : 'Driver not on a fleet card now', cards: [], cars: [], gone: true }))
+  const list = [...choices, ...gone].filter(hit)
+  const toggle = (id) =>
+    setPicked((p) => {
+      const n = new Set(p)
+      if (n.has(id)) n.delete(id)
+      else n.add(id)
+      return n
+    })
+  const allOn = list.length > 0 && list.every((c) => picked.has(c.id))
+  const tickAll = () =>
+    setPicked((p) => {
+      const n = new Set(p)
+      for (const c of list) allOn ? n.delete(c.id) : n.add(c.id)
+      return n
+    })
+  async function run(fn) {
+    setBusy(true)
+    setError('')
+    try {
+      await fn()
+    } catch (e) {
+      setError(e.message || 'Could not save.')
+      setBusy(false)
+    }
+  }
+  function save() {
+    if (!name.trim()) return setError('Give the combination a name.')
+    if (!picked.size) return setError('Tick at least one driver.')
+    run(() => onSave({ ...set, name: name.trim(), drivers: [...picked] }))
+  }
+  return (
+    <Modal open onClose={onClose} title={set.id ? 'Edit combination' : 'New combination'} wide>
+      <div className="space-y-3">
+        <ErrorBox>{error}</ErrorBox>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="block text-xs font-medium text-slate-600">
+            Name
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. HQ report" className={`${inputCls} mt-1 w-64`} />
+          </label>
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search driver, card or car…" className={`${inputCls} w-64`} />
+          <span className="text-xs text-slate-500">{picked.size} ticked</span>
+        </div>
+        {loading ? (
+          <Loading />
+        ) : (
+          <div className="max-h-[55vh] overflow-auto rounded-xl border border-slate-200">
+            <table className="w-full text-sm">
+              <thead className="sticky top-0 bg-slate-50">
+                <tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <th className="w-10 px-3 py-2">
+                    <input type="checkbox" checked={allOn} onChange={tickAll} aria-label="Tick all shown" />
+                  </th>
+                  <th className="px-3 py-2">Fleet card</th>
+                  <th className="px-3 py-2">Driver</th>
+                  <th className="px-3 py-2">Own car</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {list.length === 0 && (
+                  <tr>
+                    <td colSpan={4}>
+                      <Empty>{t ? 'Nobody matches the search.' : 'No fleet card driver.'}</Empty>
+                    </td>
+                  </tr>
+                )}
+                {list.map((c) => (
+                  <tr key={c.id} onClick={() => toggle(c.id)} className={`cursor-pointer align-top ${picked.has(c.id) ? 'bg-brand/5' : 'hover:bg-slate-50'}`}>
+                    <td className="px-3 py-2">
+                      <input type="checkbox" checked={picked.has(c.id)} onChange={() => toggle(c.id)} onClick={(e) => e.stopPropagation()} aria-label={`Tick ${c.name}`} />
+                    </td>
+                    <td className="px-3 py-2">
+                      {c.cards.length === 0 ? (
+                        <span className="text-xs text-slate-400">{c.gone ? '—' : 'Not on a fleet card now'}</span>
+                      ) : (
+                        c.cards.map((k) => (
+                          <span key={k.id} className="block whitespace-nowrap">
+                            <span className="font-semibold tabular-nums text-slate-800">{k.no}</span>
+                            <span className="text-xs text-slate-500">
+                              {[k.co, k.plate].filter(Boolean).map((x) => ` · ${x}`).join('')}
+                              {k.status && k.status !== 'active' ? ` · ${k.status === 'application' ? 'applying' : k.status}` : ''}
+                            </span>
+                          </span>
+                        ))
+                      )}
+                    </td>
+                    <td className="px-3 py-2 font-semibold text-slate-800">
+                      {c.name}
+                      {c.nameOnly && <span className="block text-[11px] font-normal text-slate-400">no user account</span>}
+                    </td>
+                    <td className="px-3 py-2">
+                      {c.cars.length === 0 ? (
+                        <span className="text-xs text-slate-400">—</span>
+                      ) : (
+                        c.cars.map((v) => (
+                          <span key={v.id} className="block whitespace-nowrap">
+                            <span className="font-semibold text-slate-800">{v.reg}</span>
+                            {v.co && <span className="text-xs text-slate-500"> · {v.co}</span>}
+                          </span>
+                        ))
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span>
+            {set.id && (
+              <Button variant="secondary" disabled={busy} onClick={() => window.confirm(`Delete the combination "${set.name}"?`) && run(() => onDelete(set))}>
+                <IconTrash width={16} height={16} /> Delete
+              </Button>
+            )}
+          </span>
+          <span className="flex gap-2">
+            <Button variant="secondary" disabled={busy} onClick={onClose}>
+              Cancel
+            </Button>
+            <Button disabled={busy} onClick={save}>
+              {busy ? 'Saving…' : 'Save'}
+            </Button>
+          </span>
+        </div>
+      </div>
+    </Modal>
   )
 }
 

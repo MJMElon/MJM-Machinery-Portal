@@ -724,6 +724,57 @@ export function fuelLimitOn(rows, userId, month) {
   return out
 }
 
+// ---- Reports → Fleet Card Vehicle: saved driver combinations of the signed-in person (migration 20270316) ----
+// Before the migration is run they are kept in this browser instead.
+const REPORT_SETS = 'machinery_fuel_report_sets'
+const REPORT_SETS_LOCAL = 'fuel.report.sets'
+const noTable = (e) => ['42P01', 'PGRST205', 'PGRST202'].includes(e?.code) || /does not exist|schema cache/i.test(e?.message || '')
+const localSets = () => {
+  try {
+    return JSON.parse(localStorage.getItem(REPORT_SETS_LOCAL) || '[]')
+  } catch {
+    return []
+  }
+}
+const keepLocal = (list) => {
+  try {
+    localStorage.setItem(REPORT_SETS_LOCAL, JSON.stringify(list))
+  } catch {
+    /* ignore */
+  }
+}
+/** { sets: [{ id, name, drivers, sort }], local: true when kept in this browser (migration not run) } */
+export async function listReportSets() {
+  if (!supabase) return { sets: localSets(), local: true }
+  const { data, error } = await supabase.from(REPORT_SETS).select('id, name, drivers, sort, created_at').order('sort').order('created_at')
+  if (error) {
+    if (noTable(error)) return { sets: localSets(), local: true }
+    throw error
+  }
+  return { sets: data || [], local: false }
+}
+/** Save a combination (new when it has no id); returns it. */
+export async function saveReportSet(set, local) {
+  const row = { name: String(set.name || '').trim() || 'Combination', drivers: set.drivers || [], sort: set.sort ?? 0 }
+  if (local) {
+    const list = localSets()
+    const out = { ...row, id: set.id || `local-${Date.now()}` }
+    keepLocal(set.id ? list.map((x) => (x.id === set.id ? out : x)) : [...list, out])
+    return out
+  }
+  const q = set.id
+    ? supabase.from(REPORT_SETS).update({ ...row, updated_at: new Date().toISOString() }).eq('id', set.id)
+    : supabase.from(REPORT_SETS).insert(row)
+  const { data, error } = await q.select('id, name, drivers, sort').single()
+  if (error) throw error
+  return data
+}
+export async function deleteReportSet(id, local) {
+  if (local) return keepLocal(localSets().filter((x) => x.id !== id))
+  const { error } = await supabase.from(REPORT_SETS).delete().eq('id', id)
+  if (error) throw error
+}
+
 const DIESEL_PRICES = 'machinery_diesel_prices'
 /** Prices of a company, newest first ([] before the fuel_usage_merge migration). */
 export async function listDieselPrices(companyId) {

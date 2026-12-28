@@ -204,7 +204,7 @@ export default function MachineryRecord() {
           {loading ? (
             <Loading />
           ) : gridTanks.length === 0 ? (
-            <Empty>No diesel tank yet. Add the tanks in Fuel Manage → System setting.</Empty>
+            <Empty>No diesel tank yet. Add the tanks in Fuel Manage → System master setting.</Empty>
           ) : (
             <div className="p-3">
               <DipYearGrid year={year} tanks={gridTanks} dips={dips} onOpen={canAdd || canEdit || canDelete ? openMonth : undefined} />

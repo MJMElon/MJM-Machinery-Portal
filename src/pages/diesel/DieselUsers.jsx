@@ -222,7 +222,6 @@ export default function DieselUsers() {
               + Add user
             </Button>
           )}
-          {!loading && <span className="text-xs text-slate-500">{people.length} user{people.length === 1 ? '' : 's'} in {company.short_name || company.name}</span>}
         </span>
         {/* Cancel / Update only while there are changes; after Update they go away */}
         {canEdit && (dirty || saving) ? (
@@ -257,6 +256,8 @@ export default function DieselUsers() {
                   <th className="w-[20%] px-3 py-2.5">Top-up requests approved by</th>
                   <th className="w-[13%] px-3 py-2.5" title="Litres per month. A change counts from this month; earlier months keep the limit they had.">
                     Fuel limit <span className="whitespace-nowrap">(Litre / month)</span>
+                    {/* the Reports add up the person's fuel of every company they are opened for */}
+                    <span className="mt-0.5 block text-[10px] font-normal normal-case leading-tight tracking-normal text-slate-400">Applies to all companies with access</span>
                   </th>
                 </tr>
               </thead>
