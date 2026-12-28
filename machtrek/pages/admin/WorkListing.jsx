@@ -5,10 +5,12 @@ import { getMonthTasks, listCompanies, listMachines, listPieceRates, isMonthLock
 import { liveAmount, rateBook } from '../../lib/claimRate.js'
 import { formatHours } from '../../lib/duration.js'
 import { TaskStatus } from '../../db/models.js'
-import { monthKeyOf, monthLabel, shiftMonth, formatQty, formatMoney, personName } from '../../lib/format.js'
+import { monthKeyOf, monthLabel, shiftMonth, formatMoney, personName } from '../../lib/format.js'
 
-// quantities to at most 2 decimal places (sums like 105.5999999 → 105.6)
-const qty2 = (v) => Math.round((Number(v) || 0) * 100) / 100
+// "3,808 unit", "105.6 jam": thousands separated, at most 2 decimal places
+const qtyText = (v, unit) => `${(Number(v) || 0).toLocaleString('en-MY', { maximumFractionDigits: 2 })}${unit ? ` ${unit}` : ''}`
+// the plot (block) of an area "UNN 1 · U10" → "U10"; none for an area that is only a location
+const plotOf = (area) => (String(area || '').includes(' · ') ? String(area).split(' · ').slice(1).join(' · ') : '')
 import { Button, Card, Select, Spinner, TextInput } from '../../components/ui.jsx'
 import { IconChevron, IconPlus } from '../../components/icons.jsx'
 import { useAuth } from '../../auth/AuthContext.jsx'
@@ -174,8 +176,12 @@ export default function WorkListing() {
                         {!companyId && r.companyId && <span className="block text-xs font-normal text-slate-400">{companyName.get(r.companyId) || ''}</span>}
                       </td>
                       <td className="break-words px-3 py-2.5 text-slate-700">{personName(r.operatorName) || '—'}</td>
-                      <td className="break-words px-3 py-2.5 text-slate-700">{r.pieceRateName || <span className="text-amber-600">In progress</span>}</td>
-                      <td className="px-3 py-2.5 text-right font-semibold tabular-nums text-slate-900">{done && r.quantity != null ? formatQty(qty2(r.quantity), r.unit || '') : '—'}</td>
+                      <td className="break-words px-3 py-2.5 text-slate-700">
+                        {r.pieceRateName || <span className="text-amber-600">In progress</span>}
+                        {/* where the work was done: the plot, e.g. loading soil at U10 */}
+                        {plotOf(r.areaName) && <span className="block text-xs font-semibold text-slate-500">Plot {plotOf(r.areaName)}</span>}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-semibold tabular-nums text-slate-900">{done && r.quantity != null ? qtyText(r.quantity, r.unit || '') : '—'}</td>
                       <td className="break-words px-3 py-2.5 text-slate-700">{r.areaName || '—'}</td>
                     </tr>
                   )
@@ -190,7 +196,7 @@ export default function WorkListing() {
             <span className="flex flex-wrap gap-x-5 tabular-nums text-slate-600">
               {totals.map(([unit, n]) => (
                 <span key={unit}>
-                  Total <b className="text-slate-900">{formatQty(qty2(n), unit)}</b>
+                  Total <b className="text-slate-900">{qtyText(n, unit)}</b>
                 </span>
               ))}
             </span>
