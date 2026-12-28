@@ -491,7 +491,9 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
   // New claim, a draft or a recorded claim: Save as draft / Submit claim. A pending claim: Save changes.
   // A recorded claim (fleet card only) or one edited after it: submitting sends it for approval.
   const draftable = !claim || ['draft', 'recorded'].includes(claim.status)
-  const reapprove = claim && (claim.status === 'recorded' || claim.resubmitted)
+  // fleet card fill-ups only (nothing to pay back): a record, never an approval
+  const payBack = lines.some((l) => l.payment === 'cash' || l.line_kind === 'reload')
+  const reapprove = claim && (claim.status === 'recorded' || claim.resubmitted) && payBack
   const buttons = (
     <div className="flex justify-end gap-2">
       <Button type="button" variant="secondary" onClick={onCancel}>

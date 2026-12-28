@@ -431,10 +431,10 @@ export default function ClaimView() {
                 cardNo={(cid) => cById.get(cid)?.card_no || 'another card'}
               />
             )}
-            {(payable === 0 || claim.resubmitted) && (
+            {(payable === 0 || (claim.resubmitted && claim.status === 'pending')) && (
               <div className="space-y-1 px-4 py-3 text-sm text-slate-600">
                 {payable === 0 && <Badge>Nothing to pay back — fleet card only</Badge>}
-                {claim.resubmitted && (
+                {claim.resubmitted && claim.status === 'pending' && payable > 0 && (
                   <p className="text-xs text-amber-700">Edited and resubmitted after it was recorded: it needs approval again{payable === 0 ? '; once approved it is Recorded (nothing to pay)' : ''}.</p>
                 )}
               </div>
