@@ -462,9 +462,8 @@ function RenewalDialog({ company, machine, kind, insurers, onInsurers, history, 
   const forType = (i) => Boolean(machine.machine_type && (i.machine_types || []).some((t) => t.toLowerCase() === machine.machine_type.toLowerCase()))
   const def = RENEWAL_KINDS.find((k) => k.key === kind)
   const latest = history[0]
-  // the History card lists the earlier renewals; the current one is shown on the dialog itself
+  // the History card lists the earlier renewals; the form itself shows the current one
   const earlier = history.slice(1)
-  const latestInsurer = latest?.insurer_id ? insurers.find((i) => i.id === latest.insurer_id)?.name : ''
   const [f, setF] = useState({
     ref_no: machine[`${kind}_no`] || latest?.ref_no || '',
     months: machine[`${kind}_months`] || latest?.months || (kind === 'puspakom' ? 6 : 12),
@@ -472,9 +471,10 @@ function RenewalDialog({ company, machine, kind, insurers, onInsurers, history, 
     premium: latest?.premium ?? machine.insurance_premium ?? '',
     // the company of the last renewal: usually renewed with the same one
     insurer_id: latest?.insurer_id && insurers.some((i) => i.id === latest.insurer_id) ? latest.insurer_id : '',
-    last_date: today(),
-    doc_path: '',
-    notes: ''
+    // the form opens on the current (latest) renewal; change it to record the next one
+    last_date: latest?.last_date || today(),
+    doc_path: '', // a document attached now (the current one stays latest.doc_path)
+    notes: latest?.notes || ''
   })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -618,50 +618,6 @@ function RenewalDialog({ company, machine, kind, insurers, onInsurers, history, 
           </Float>
         )}
         {viewDoc && <DocWindow path={viewDoc} onClose={() => setViewDoc(null)} />}
-        {/* The current (latest) renewal and its document, on the dialog itself; earlier ones are in History */}
-        {latest && (
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-sm">
-            <div className="mb-2 flex flex-wrap items-center gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wide text-emerald-800">Current {def.label.toLowerCase()}</span>
-              <span className="ml-auto flex items-center gap-1">
-                <button
-                  type="button"
-                  disabled={!latest.doc_path}
-                  onClick={() => setViewDoc(latest.doc_path)}
-                  className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-brand hover:border-brand disabled:cursor-not-allowed disabled:text-slate-400 disabled:hover:border-slate-200"
-                  title={latest.doc_path ? 'See the attached document' : 'No file attached'}
-                >
-                  <IconImage width={16} height={16} /> {latest.doc_path ? (isPdf(latest.doc_path) ? 'View the document (PDF)' : 'View the document (photo)') : 'No document attached'}
-                </button>
-                {canDelete && (
-                  <button type="button" onClick={() => remove(latest)} className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600" aria-label="Delete" title="Delete this renewal">
-                    <IconTrash width={15} height={15} />
-                  </button>
-                )}
-              </span>
-            </div>
-            <dl className="grid grid-cols-2 gap-x-6 gap-y-2">
-              {[
-                [def.refLabel, latest.ref_no],
-                ...(kind === 'insurance' ? [['Insurance company', latestInsurer]] : []),
-                ['Last renewal', latest.last_date ? <DateText d={latest.last_date} /> : null],
-                ['Expiry date', latest.expiry_date ? <DateText d={latest.expiry_date} /> : null],
-                ...(kind === 'insurance'
-                  ? [
-                      ['Actual insured amount', latest.insured_amount != null ? `RM ${money(latest.insured_amount)}` : null],
-                      ['Annual premium cost', latest.premium != null ? `RM ${money(latest.premium)}` : null]
-                    ]
-                  : [])
-              ].map(([k, v]) => (
-                <div key={k} className="min-w-0">
-                  <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">{k}</dt>
-                  <dd className="truncate font-semibold text-slate-800">{v || '-'}</dd>
-                </div>
-              ))}
-            </dl>
-            {canEdit && <p className="mt-2 text-xs text-slate-500">To record the next renewal, fill in the form below.</p>}
-          </div>
-        )}
         {/* Drop the document here: attached, and read to fill in the details */}
         {canEdit && (
           <label
@@ -685,11 +641,6 @@ function RenewalDialog({ company, machine, kind, insurers, onInsurers, history, 
           </label>
         )}
         {read && <p className="rounded-lg bg-emerald-50 p-2.5 text-sm text-emerald-800">{read}</p>}
-        {f.doc_path && (
-          <button type="button" onClick={() => setViewDoc(f.doc_path)} className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-brand hover:border-brand">
-            <IconImage width={16} height={16} /> {isPdf(f.doc_path) ? 'View the attached PDF' : 'View the attached photo'}
-          </button>
-        )}
         {/* the machine: for reference only */}
         <dl className="grid grid-cols-2 gap-x-6 gap-y-2 rounded-xl bg-slate-50 px-4 py-3 text-sm">
           {[
@@ -754,6 +705,18 @@ function RenewalDialog({ company, machine, kind, insurers, onInsurers, history, 
         </Field>
         <Field label="Expiry date">
           <input value={expiry ? day(expiry) : ''} disabled className={cls} />
+        </Field>
+        <Field label="Attached document">
+          {(() => {
+            const doc = f.doc_path || latest?.doc_path
+            return doc ? (
+              <button type="button" onClick={() => setViewDoc(doc)} className="inline-flex h-10 w-fit items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-brand hover:border-brand">
+                <IconImage width={16} height={16} /> {isPdf(doc) ? 'View the attached PDF' : 'View the attached photo'}
+              </button>
+            ) : (
+              <span className="text-sm text-slate-500">No document attached</span>
+            )
+          })()}
         </Field>
         <Field label="Notes">
           <input value={f.notes} onChange={set('notes')} maxLength={500} className={cls} disabled={!canEdit} />
