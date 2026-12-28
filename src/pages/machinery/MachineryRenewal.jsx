@@ -462,6 +462,9 @@ function RenewalDialog({ company, machine, kind, insurers, onInsurers, history, 
   const forType = (i) => Boolean(machine.machine_type && (i.machine_types || []).some((t) => t.toLowerCase() === machine.machine_type.toLowerCase()))
   const def = RENEWAL_KINDS.find((k) => k.key === kind)
   const latest = history[0]
+  // the History card lists the earlier renewals; the current one is shown on the dialog itself
+  const earlier = history.slice(1)
+  const latestInsurer = latest?.insurer_id ? insurers.find((i) => i.id === latest.insurer_id)?.name : ''
   const [f, setF] = useState({
     ref_no: machine[`${kind}_no`] || latest?.ref_no || '',
     months: machine[`${kind}_months`] || latest?.months || (kind === 'puspakom' ? 6 : 12),
@@ -568,7 +571,7 @@ function RenewalDialog({ company, machine, kind, insurers, onInsurers, history, 
             ref={historyBtn}
             onClick={() => setShowHistory((v) => !v)}
             aria-pressed={showHistory}
-            title={`Earlier ${def.label.toLowerCase()} renewals (${history.length})`}
+            title={`Earlier ${def.label.toLowerCase()} renewals (${earlier.length})`}
             aria-label="History"
             className={`flex h-9 w-9 items-center justify-center rounded-lg border ${showHistory ? 'border-brand bg-brand-light text-brand-dark' : 'border-slate-200 text-slate-600 hover:border-brand hover:text-brand'}`}
           >
@@ -583,11 +586,11 @@ function RenewalDialog({ company, machine, kind, insurers, onInsurers, history, 
         {showHistory && (
           <Float anchor={historyBtn} side="bottom" onClose={() => setShowHistory(false)} role="dialog" label="History" className="!z-[60] w-60 rounded-xl border border-slate-200 bg-white p-3 text-sm shadow-xl">
             <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">History · expiry date</p>
-            {history.length === 0 ? (
-              <p className="text-sm text-slate-500">No renewal recorded yet.</p>
+            {earlier.length === 0 ? (
+              <p className="text-sm text-slate-500">{history.length ? 'No earlier renewal.' : 'No renewal recorded yet.'}</p>
             ) : (
               <ul className="max-h-64 divide-y divide-slate-100 overflow-y-auto">
-                {history.map((r) => (
+                {earlier.map((r) => (
                   <li key={r.id} className="flex items-center gap-1 py-1">
                     <span className="flex-1 font-medium text-slate-800">{r.expiry_date ? <DateText d={r.expiry_date} /> : '—'}</span>
                     <button
@@ -615,6 +618,50 @@ function RenewalDialog({ company, machine, kind, insurers, onInsurers, history, 
           </Float>
         )}
         {viewDoc && <DocWindow path={viewDoc} onClose={() => setViewDoc(null)} />}
+        {/* The current (latest) renewal and its document, on the dialog itself; earlier ones are in History */}
+        {latest && (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-sm">
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wide text-emerald-800">Current {def.label.toLowerCase()}</span>
+              <span className="ml-auto flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={!latest.doc_path}
+                  onClick={() => setViewDoc(latest.doc_path)}
+                  className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-brand hover:border-brand disabled:cursor-not-allowed disabled:text-slate-400 disabled:hover:border-slate-200"
+                  title={latest.doc_path ? 'See the attached document' : 'No file attached'}
+                >
+                  <IconImage width={16} height={16} /> {latest.doc_path ? (isPdf(latest.doc_path) ? 'View the document (PDF)' : 'View the document (photo)') : 'No document attached'}
+                </button>
+                {canDelete && (
+                  <button type="button" onClick={() => remove(latest)} className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600" aria-label="Delete" title="Delete this renewal">
+                    <IconTrash width={15} height={15} />
+                  </button>
+                )}
+              </span>
+            </div>
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-2">
+              {[
+                [def.refLabel, latest.ref_no],
+                ...(kind === 'insurance' ? [['Insurance company', latestInsurer]] : []),
+                ['Last renewal', latest.last_date ? <DateText d={latest.last_date} /> : null],
+                ['Expiry date', latest.expiry_date ? <DateText d={latest.expiry_date} /> : null],
+                ...(kind === 'insurance'
+                  ? [
+                      ['Actual insured amount', latest.insured_amount != null ? `RM ${money(latest.insured_amount)}` : null],
+                      ['Annual premium cost', latest.premium != null ? `RM ${money(latest.premium)}` : null]
+                    ]
+                  : [])
+              ].map(([k, v]) => (
+                <div key={k} className="min-w-0">
+                  <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">{k}</dt>
+                  <dd className="truncate font-semibold text-slate-800">{v || '-'}</dd>
+                </div>
+              ))}
+            </dl>
+            {canEdit && <p className="mt-2 text-xs text-slate-500">To record the next renewal, fill in the form below.</p>}
+          </div>
+        )}
         {/* Drop the document here: attached, and read to fill in the details */}
         {canEdit && (
           <label
