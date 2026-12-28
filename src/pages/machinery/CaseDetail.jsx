@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import PageHeader from '../../components/PageHeader.jsx'
 import { Button, Card, EmptyState, SectionTitle, Spinner } from '../../components/ui.jsx'
 import { IconPencil, IconTrash } from '../../components/icons.jsx'
-import { CASE_TYPES, appCompanyId, caseNo, caseSummary, caseType, fromApp, getCase, getDoneFor, isRequest, serviceGap, setCaseSolved, smuUnit } from '../../lib/cases.js'
+import { CASE_TYPES, appCompanyId, caseNo, caseSummary, caseType, fromApp, getCase, getDoneFor, isRequest, serviceDateText, serviceGap, setCaseSolved, smuUnit } from '../../lib/cases.js'
 import { addCaseNote, deleteCase, listCaseActions, listMachines, listSuppliers, useCmmsAccess } from '../../lib/cmms.js'
 import { CaseEditModal } from '../../components/CaseEditModal.jsx'
 import { companyByNumber, listCompanies } from '../../lib/companies.js'
@@ -248,9 +248,10 @@ export default function CaseDetail({ caseId, onClose, onOpenCase, onChanged }) {
               {c.service_due != null && (
                 <Info
                   label="Service due at"
-                  value={`${num(c.service_due)} ${unit}${gap ? (gap.early || gap.late ? ` · ${num(Math.abs(gap.gap))} ${unit} ${gap.early ? 'early' : 'late'}` : ' · on time') : ''}`}
+                  value={`${num(c.service_due)} ${unit}${gap && gap.gap != null ? (gap.early || (gap.late && gap.reason !== 'date') ? ` · ${num(Math.abs(gap.gap))} ${unit} ${gap.early ? 'early' : 'late'} by SMU` : gap.reason === 'date' ? ' · not yet by SMU' : ' · on time') : ''}`}
                 />
               )}
+              {gap?.date && <Info label="Service due by date" value={serviceDateText(gap.date).replace('due by date ', '')} />}
               {c.preferred_date && <Info label="Preferred date" value={dmy(c.preferred_date)} />}
               {(c.parts || []).some((p) => p?.name) && <Info label="Parts used" value={c.parts.filter((p) => p?.name).map((p) => `${p.name} ×${p.qty || 1}`).join(', ')} />}
               {c.cost != null && <Info label="Cost" value={`RM ${Number(c.cost).toLocaleString('en-MY', { minimumFractionDigits: 2 })}`} />}
