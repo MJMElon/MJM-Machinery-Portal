@@ -18,7 +18,7 @@ export function hoursQty(mins) {
 
 export function formatHours(mins) {
   if (mins == null) return '—'
-  return `${(mins / 60).toFixed(1)} jam`
+  return `${Math.round((mins / 60) * 100) / 100} jam` // up to 2 decimal places
 }
 
 /** "2h 15m" / "45m" / "—". */
