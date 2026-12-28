@@ -630,6 +630,7 @@ export default function DieselUsage() {
             limitNow: lims[year === Number(today().slice(0, 4)) ? Number(today().slice(5, 7)) - 1 : 11],
             over,
             maxL: Math.max(...monthL),
+            monthL,
             series: byCar ? CAR_PARTS.map((p) => ({ ...p, test: (f) => kind(f) === p.key })) : undefined
           }
         })
@@ -706,18 +707,23 @@ export default function DieselUsage() {
   // Estate: every diesel record, grouped by machine type.
   // By month: one row per vehicle and driver, the litres of each month of the year and the
   // highest month. Sorted by company, then plate, then driver.
-  const monthRows = (() => {
-    if (!monthTab) return []
-    const m = new Map()
-    for (const f of rows) {
-      const v = vById.get(f.vehicle_id)
-      const key = `${f.vehicle_id || ''}|${f.driver || ''}`
-      if (!m.has(key)) m.set(key, { key, co: coShort(v?.company_id || f.company_id) || '', plate: v ? regOf(v) : 'No vehicle recorded', driver: f.driver ? who(f.driver) : 'No driver recorded', months: Array(12).fill(0) })
-      const mi = Number(String(f.fill_date).slice(5, 7)) - 1
-      if (mi >= 0 && mi < 12) m.get(key).months[mi] += Number(f.litres || 0)
-    }
-    return [...m.values()].sort((a, b) => a.co.localeCompare(b.co) || a.plate.localeCompare(b.plate, undefined, { numeric: true }) || a.driver.localeCompare(b.driver))
-  })()
+  const monthRows = monthTab
+    ? driverRows
+        .map((d) => {
+          // the car(s) the person drives (Machinery Profile, then general cars used), never the card's vehicle
+          const cars = d.cars.map((c) => vById.get(c.id)).filter(Boolean)
+          return {
+            key: d.id,
+            co: [...new Set(cars.map((v) => coShort(v.company_id)).filter(Boolean))].join(', '),
+            plate: cars.map(regOf).join(', '),
+            driver: d.name,
+            months: d.monthL,
+            limits: d.limits
+          }
+        })
+        .filter((r) => r.months.some((v) => v > 0))
+        .sort((a, b) => a.driver.localeCompare(b.driver))
+    : []
   const detailGroups = (() => {
     const groups = new Map()
     const add = (key, title, order, row) => {
@@ -1025,7 +1031,7 @@ export default function DieselUsage() {
                   ))}
                 </div>
                 )}
-                {activeSet && (
+                {activeSet && !monthTab && (
                   <Button size="sm" variant="secondary" onClick={() => setEditSet(activeSet)} title="Change the drivers or the name of this combination">
                     <IconPencil width={14} height={14} /> Edit
                   </Button>
@@ -1642,13 +1648,15 @@ function MonthTable({ rows, year, title }) {
   if (!rows.length) return <Empty>No fuel usage in {year} for this filter.</Empty>
   const totals = MONTHS.map((_, i) => rows.reduce((t, r) => t + r.months[i], 0))
   const c = 'border border-slate-200 px-2 py-2 text-center'
+  // the limit in force now (the latest month that has one)
+  const limitNow = (r) => [...(r.limits || [])].reverse().find((x) => x != null)
   return (
     <div className="space-y-3 p-4">
       <h2 className="text-center font-display text-xl font-extrabold tracking-tight text-slate-900">
         {title} · {year} <span className="text-sm font-semibold text-slate-500">(litres)</span>
       </h2>
       <div className="overflow-x-auto rounded-xl border border-slate-200">
-        <table className="w-full min-w-[1180px] border-collapse text-sm">
+        <table className="w-full min-w-[1260px] border-collapse text-sm">
           <thead>
             <tr className="bg-slate-100 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
               <th className={c}>Company</th>
@@ -1659,7 +1667,8 @@ function MonthTable({ rows, year, title }) {
                   {m}
                 </th>
               ))}
-              <th className={`${c} bg-amber-50 text-amber-900`}>Maximum usage</th>
+              <th className={`${c} bg-amber-50 text-amber-900`} title="The highest month of the year">Maximum usage</th>
+              <th className={c} title="Fuel limit set in User access, litres a month (all companies together)">Limit (L / month)</th>
             </tr>
           </thead>
           <tbody>
@@ -1668,14 +1677,18 @@ function MonthTable({ rows, year, title }) {
               return (
                 <tr key={r.key} className="hover:bg-slate-50/60">
                   <td className={`${c} font-semibold text-slate-700`}>{r.co || '—'}</td>
-                  <td className={`${c} whitespace-nowrap font-bold text-slate-900`}>{r.plate}</td>
+                  <td className={`${c} font-bold text-slate-900`}>{r.plate || '—'}</td>
                   <td className={`${c} text-slate-700`}>{r.driver}</td>
-                  {r.months.map((v, i) => (
-                    <td key={i} className={`${c} tabular-nums ${v > 0 && v === max ? 'font-bold text-amber-700' : 'text-slate-700'}`}>
-                      {n(v)}
-                    </td>
-                  ))}
+                  {r.months.map((v, i) => {
+                    const over = r.limits?.[i] != null && v > r.limits[i] + 0.0005
+                    return (
+                      <td key={i} className={`${c} tabular-nums ${over ? 'bg-red-50 font-bold text-red-700' : v > 0 && v === max ? 'font-bold text-amber-700' : 'text-slate-700'}`} title={over ? `Over the limit of ${n(r.limits[i])} L` : undefined}>
+                        {n(v)}
+                      </td>
+                    )
+                  })}
                   <td className={`${c} bg-amber-50 font-bold tabular-nums text-amber-900`}>{n(max)}</td>
+                  <td className={`${c} tabular-nums text-slate-700`}>{limitNow(r) != null ? n(limitNow(r)) : '—'}</td>
                 </tr>
               )
             })}
@@ -1689,6 +1702,7 @@ function MonthTable({ rows, year, title }) {
                 </td>
               ))}
               <td className={`${c} bg-amber-50 tabular-nums text-amber-900`}>{n(Math.max(...totals))}</td>
+              <td className={c} />
             </tr>
           </tbody>
         </table>
