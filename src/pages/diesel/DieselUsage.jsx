@@ -201,6 +201,7 @@ export default function DieselUsage() {
   }, [])
   const activeSet = setId === 'all' ? null : sets.find((x) => x.id === setId) || null
   const dashBox = useRef(null)
+  const monthBox = useRef(null) // By month table, for its printout
   const [dashPrinting, setDashPrinting] = useState(false)
 
   const ownBundle = useRef(null)
@@ -824,6 +825,24 @@ export default function DieselUsage() {
       setDashPrinting(false)
     }
   }
+  // By month: only the table, A4 landscape, the whole table (no scrolling), under the
+  // heading "HQ Vehicle Fuel Usage Record" and the year; no page tabs, filters or web address.
+  async function printMonth() {
+    if (!monthBox.current) return
+    setPrinting(true)
+    try {
+      await printElement(monthBox.current, {
+        title: hq ? 'HQ Vehicle Fuel Usage Record' : 'Fleet Card Vehicle Fuel Usage Record',
+        lines: [String(dashYear), `${activeSet ? activeSet.name : 'All drivers'} · litres · printed ${day(today())}`],
+        landscape: true,
+        css: '.month-print-pad { padding: 0 !important; } .month-print-pad table { width: 100% !important; font-size: 10px; } .month-print-pad th, .month-print-pad td { padding: 3px 4px !important; } .print-head h1 { font-size: 18px; } .print-head p:first-of-type { font-size: 14px; font-weight: 700; color: #0f172a; }'
+      })
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setPrinting(false)
+    }
+  }
   async function print(withReceipts = true) {
     setPrinting(true)
     setPrintStep('')
@@ -910,7 +929,7 @@ export default function DieselUsage() {
   // Print: one button; its list has Print table only / Print with attachment (the receipts too)
   const printBtn = (
             <div className="relative" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setPrintOpen(false)}>
-              <Button variant="secondary" onClick={() => (monthTab ? window.print() : hq ? setPrintOpen((o) => !o) : print(true))} disabled={loading || printing} aria-haspopup={hq ? 'menu' : undefined} aria-expanded={hq ? printOpen : undefined}>
+              <Button variant="secondary" onClick={() => (monthTab ? printMonth() : hq ? setPrintOpen((o) => !o) : print(true))} disabled={loading || printing} aria-haspopup={hq ? 'menu' : undefined} aria-expanded={hq ? printOpen : undefined}>
                 <IconPrint width={18} height={18} /> {printing ? printStep || 'Preparing…' : 'Print'}
                 {hq && !monthTab && <span className="ml-0.5 text-xs">▾</span>}
               </Button>
@@ -1093,7 +1112,7 @@ export default function DieselUsage() {
             )}
 
             {view === 'table' ? (
-              monthTab ? <MonthTable rows={monthRows} year={dashYear} title={activeSet ? activeSet.name : 'All drivers'} /> : hq ? <VehicleTable groups={detailGroups} total={detailTotal} title={activeSet ? activeSet.name : 'All drivers'} /> : <DetailTable groups={detailGroups} total={detailTotal} hq={false} F={F} />
+              monthTab ? <div ref={monthBox}><MonthTable rows={monthRows} year={dashYear} title={activeSet ? activeSet.name : 'All drivers'} /></div> : hq ? <VehicleTable groups={detailGroups} total={detailTotal} title={activeSet ? activeSet.name : 'All drivers'} /> : <DetailTable groups={detailGroups} total={detailTotal} hq={false} F={F} />
             ) : (
             <div ref={dashBox}>
             {hq && (
@@ -1661,8 +1680,8 @@ function MonthTable({ rows, year, title }) {
   // the limit in force now (the latest month that has one)
   const limitNow = (r) => [...(r.limits || [])].reverse().find((x) => x != null)
   return (
-    <div className="space-y-3 p-4">
-      <h2 className="text-center font-display text-xl font-extrabold tracking-tight text-slate-900">
+    <div className="month-print-pad space-y-3 p-4">
+      <h2 data-noprint className="text-center font-display text-xl font-extrabold tracking-tight text-slate-900">
         {title} · {year} <span className="text-sm font-semibold text-slate-500">(litres)</span>
       </h2>
       <div className="overflow-x-auto rounded-xl border border-slate-200">
