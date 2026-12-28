@@ -1665,7 +1665,7 @@ function MonthTable({ rows, year, title }) {
         {title} · {year} <span className="text-sm font-semibold text-slate-500">(litres)</span>
       </h2>
       <div className="overflow-x-auto rounded-xl border border-slate-200">
-        <table className="w-full min-w-[1260px] border-collapse text-sm">
+        <table className="w-full min-w-[1180px] border-collapse text-sm">
           <thead>
             <tr className="bg-slate-100 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
               <th className={c}>Company</th>
@@ -1676,13 +1676,11 @@ function MonthTable({ rows, year, title }) {
                   {m}
                 </th>
               ))}
-              <th className={`${c} bg-amber-50 text-amber-900`} title="The highest month of the year">Maximum usage</th>
-              <th className={c} title="Fuel limit set in User access, litres a month (all companies together)">Limit (L / month)</th>
+              <th className={`${c} bg-amber-50 text-amber-900`} title="Fuel limit set in User access, litres a month (all companies together)">Maximum usage (L / month)</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((r) => {
-              const max = Math.max(...r.months)
               return (
                 <tr key={r.key} className="hover:bg-slate-50/60">
                   <td className={`${c} font-semibold text-slate-700`}>{r.co || '—'}</td>
@@ -1691,13 +1689,12 @@ function MonthTable({ rows, year, title }) {
                   {r.months.map((v, i) => {
                     const over = r.limits?.[i] != null && v > r.limits[i] + 0.0005
                     return (
-                      <td key={i} className={`${c} tabular-nums ${over ? 'bg-red-50 font-bold text-red-700' : v > 0 && v === max ? 'font-bold text-amber-700' : 'text-slate-700'}`} title={over ? `Over the limit of ${n(r.limits[i])} L` : undefined}>
+                      <td key={i} className={`${c} tabular-nums ${over ? 'bg-red-50 font-bold text-red-700' : 'text-slate-700'}`} title={over ? `Over the limit of ${n(r.limits[i])} L` : undefined}>
                         {n(v)}
                       </td>
                     )
                   })}
-                  <td className={`${c} bg-amber-50 font-bold tabular-nums text-amber-900`}>{n(max)}</td>
-                  <td className={`${c} tabular-nums text-slate-700`}>{limitNow(r) != null ? n(limitNow(r)) : '—'}</td>
+                  <td className={`${c} bg-amber-50 font-bold tabular-nums text-amber-900`}>{limitNow(r) != null ? n(limitNow(r)) : '—'}</td>
                 </tr>
               )
             })}
@@ -1710,8 +1707,7 @@ function MonthTable({ rows, year, title }) {
                   {n(v)}
                 </td>
               ))}
-              <td className={`${c} bg-amber-50 tabular-nums text-amber-900`}>{n(Math.max(...totals))}</td>
-              <td className={c} />
+              <td className={`${c} bg-amber-50`} />
             </tr>
           </tbody>
         </table>
