@@ -966,7 +966,7 @@ export default function DieselUsage() {
               {hqChart ? (
                 <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
                   Year
-                  <select value={dashYear} onChange={(e) => setDashYear(Number(e.target.value))} className={dateCls}>
+                  <select value={dashYear} onChange={(e) => setDashYear(Number(e.target.value))} className={`${dateCls} !w-24 pr-8`}>
                     {dashYears.map((yy) => (
                       <option key={yy} value={yy}>
                         {yy}
@@ -991,7 +991,7 @@ export default function DieselUsage() {
                 disabled={searching}
                 title="Search (load the latest data again)"
                 aria-label="Search"
-                className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand text-white shadow-sm disabled:opacity-60"
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-sky-200 bg-sky-50 text-sky-700 shadow-sm hover:bg-sky-100 disabled:opacity-60"
               >
                 <IconSearch width={17} height={17} className={searching ? 'animate-pulse' : ''} />
               </button>
@@ -1000,20 +1000,42 @@ export default function DieselUsage() {
               {hq && !allLoading && !cardOpts.some((o) => o.value !== 'cash') && <span className="text-[11px] text-amber-700">No fleet card with a card number in {company.name}.</span>}
               {cardTab && (
                 <>
-                {/* the filters (company, fleet card, driver, vehicle): behind this icon */}
+                {/* the filters (company, fleet card, driver, vehicle): a floating box under this icon */}
+                <span className="relative">
                 <button
                   type="button"
                   onClick={() => setFiltersOpen((o) => !o)}
                   aria-expanded={filtersOpen}
                   aria-label="Filters"
                   title="Filters: company, fleet card, driver, vehicle"
-                  className={`relative flex h-9 w-9 items-center justify-center rounded-lg border shadow-sm ${filtersOpen || filterCount ? 'border-brand bg-brand text-white' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'}`}
+                  className={`relative flex h-9 w-9 items-center justify-center rounded-lg border shadow-sm ${filtersOpen || filterCount ? 'border-sky-300 bg-sky-100 text-sky-800' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'}`}
                 >
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M3 5h18l-7 8v6l-4 2v-8z" />
                   </svg>
                   {filterCount > 0 && <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-white">{filterCount}</span>}
                 </button>
+                {filtersOpen && (
+                  <div className="absolute left-0 top-full z-30 mt-1.5 w-max max-w-[90vw] rounded-xl border border-slate-200 bg-white p-3 shadow-xl">
+                    <div className="flex flex-wrap items-center gap-3">
+                      {multi && F.co()}
+                      {F.card()}
+                      {!activeSet && F.driver()}
+                      {F.vehicle()}
+                    </div>
+                    <div className="mt-3 flex items-center justify-end gap-3 border-t border-slate-100 pt-2">
+                      {filterCount > 0 && (
+                        <button type="button" onClick={() => (setCoF([]), setCardF([]), setDriverF([]), setVehicleF([]))} className="text-xs font-semibold text-sky-700 hover:underline">
+                          Clear filters
+                        </button>
+                      )}
+                      <button type="button" onClick={() => setFiltersOpen(false)} className="h-8 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100">
+                        Done
+                      </button>
+                    </div>
+                  </div>
+                )}
+                </span>
                 {sets.length > 0 && (
                 <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-white p-0.5 shadow-sm" role="tablist" aria-label="Driver combinations">
                   {sets.map((x) => (
@@ -1024,8 +1046,9 @@ export default function DieselUsage() {
                       aria-selected={(activeSet?.id || 'all') === x.id}
                       onClick={() => setSetId(activeSet?.id === x.id ? 'all' : x.id)}
                       title={activeSet?.id === x.id ? 'Click again to show all drivers' : undefined}
-                      className={`inline-flex h-8 items-center rounded-lg px-4 text-xs font-semibold ${(activeSet?.id || 'all') === x.id ? 'bg-brand text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+                      className={`inline-flex h-8 items-center gap-1 rounded-lg px-3 text-xs font-semibold ${activeSet?.id === x.id ? 'bg-sky-100 text-sky-800 ring-1 ring-sky-300' : 'text-slate-600 hover:bg-slate-100'}`}
                     >
+                      {activeSet?.id === x.id && <span aria-hidden="true">✓</span>}
                       {x.name}
                     </button>
                   ))}
@@ -1065,20 +1088,6 @@ export default function DieselUsage() {
                     </button>
                   )
                 })}
-              </div>
-            )}
-
-            {cardTab && filtersOpen && (
-              <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-slate-50/60 px-4 py-2.5" data-noprint>
-                {multi && F.co()}
-                {F.card()}
-                {!activeSet && F.driver()}
-                {F.vehicle()}
-                {filterCount > 0 && (
-                  <button type="button" onClick={() => (setCoF([]), setCardF([]), setDriverF([]), setVehicleF([]))} className="text-xs font-semibold text-brand hover:underline">
-                    Clear filters
-                  </button>
-                )}
               </div>
             )}
 
