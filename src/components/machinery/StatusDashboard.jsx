@@ -112,6 +112,13 @@ export function StatusDashboard() {
     const none = ms.filter((m) => !coLocs.some((l) => l.id === m.location_id))
     if (none.length) add(`${co.id}-none`, 'No location', none)
   }
+  // All companies: the ones with a machine down first, then those with a repair, then the rest
+  // (each group keeps its own order), so what needs attention is seen first.
+  if (all) {
+    const rank = (c) => (c.running < c.total ? 0 : c.jobs.length ? 1 : 2)
+    columns.forEach((c, i) => (c.i = i))
+    columns.sort((a, b) => rank(a) - rank(b) || a.i - b.i)
+  }
 
   return (
     <section className="panel-3d mb-6 w-full rounded-3xl border border-slate-200 bg-white p-4 print:hidden sm:p-6">
@@ -237,6 +244,8 @@ function RepairRow({ job, machine, down, onOpen }) {
         <span className="block truncate text-sm font-bold text-slate-900">{machine?.name || machine?.reg_no || job.machine_name || 'Machine'}</span>
         {/* the reg no. under the machine's name, when there is one and it is not the name itself */}
         <span className="block truncate text-xs text-slate-500">{(machine?.name && machine?.reg_no !== machine.name && machine?.reg_no) || '—'}</span>
+        {/* why the running count may still be full: this machine is in repair but not stopped */}
+        <span className={`mt-0.5 inline-block rounded-full px-1.5 py-0.5 text-[10px] font-bold ${down ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'}`}>{down ? 'Down' : 'Still running'}</span>
       </span>
       <span className="shrink-0 text-right">
         <span className={`block text-lg font-extrabold tabular-nums ${down ? 'text-red-600' : 'text-slate-900'}`}>{hoursText(h)}</span>
