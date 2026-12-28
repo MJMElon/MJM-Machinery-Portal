@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { IconChat, IconChevron, IconImage, IconPencil, IconPushpin, IconTrash, IconUndo } from './icons.jsx'
 import { Badge } from './ui.jsx'
 import { Float, RequestedBy, WorkshopInfo } from './CaseActionInfo.jsx'
-import { CASE_TYPES, caseNo, casePhotos, caseStage, caseSummary, caseType, isStopped, serviceGap } from '../lib/cases.js'
+import { CASE_TYPES, caseNo, casePhotos, caseStage, caseSummary, caseType, isStopped, serviceDateText, serviceGap } from '../lib/cases.js'
 import { formatSender, formatShort, formatTime } from '../lib/whatsapp.js'
 
 import { WORK_TAGS } from '../lib/cmms.js'
@@ -176,13 +176,15 @@ export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], compa
       <span className="mt-1 block min-w-0 xl:mt-0">
         <span className="line-clamp-2 text-sm text-slate-700">
           {caseSummary(c, machine) || <span className="italic text-slate-400">No description</span>}
-          {gap && (gap.early || gap.late) && (
+          {/* why it is early / late: by the meter (SMU), or by the date */}
+          {gap && gap.gap != null && (gap.early || (gap.late && gap.reason !== 'date')) && (
             <span className={gap.late ? 'font-semibold text-red-600' : 'font-semibold text-amber-700'}>
               {' · '}
-              {n(gap.gap)} {gap.unit} {gap.early ? 'early' : 'late'}
+              {n(gap.gap)} {gap.unit} {gap.early ? 'early' : 'late'} by SMU
               {c._request && ' at request'}
             </span>
           )}
+          {gap?.date && <span className={gap.date.state === 'late' ? 'font-semibold text-red-600' : 'font-semibold text-amber-700'}> · {serviceDateText(gap.date)}</span>}
           {isStopped(c) && <span className="font-bold text-slate-900"> · stopped</span>}
         </span>
         {c._request && (

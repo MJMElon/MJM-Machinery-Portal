@@ -34,24 +34,57 @@ export const smuUnit = (machine) => (/hour/i.test(machine?.service_unit || '') ?
 /** A service may be asked this much before it is due, and is late this much after: 50 hr or 500 km. */
 export const serviceWindow = (unit) => (unit === 'km' ? 500 : 50)
 
+/** A service by date counts as due this many days before its date. */
+export const SERVICE_DATE_DAYS = 7
+const ymdKL = (d = new Date()) => d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kuala_Lumpur' })
+const addMonths = (ymd, n) => {
+  const [y, m, d] = ymd.split('-').map(Number)
+  const last = new Date(Date.UTC(y, m - 1 + n + 1, 0)).getUTCDate() // 31 Jan + 1 month = 28 / 29 Feb
+  return new Date(Date.UTC(y, m - 1 + n, Math.min(d, last))).toISOString().slice(0, 10)
+}
 /**
- * Where a meter reading stands against a machine's next service.
- * Returns null when the machine has no service schedule, else
- * { due, from, to, unit, interval, state: 'early' | 'ok' | 'late', gap } — gap = units
- * before (negative) or after (positive) the due reading.
+ * The next service by date (Machinery Profile → "Or every … months"): last service date +
+ * service_months. null when the machine has no months (then only the meter counts).
+ * { date, days, state } — days = days until the date (negative: past it), state 'ok' |
+ * 'soon' (within SERVICE_DATE_DAYS) | 'late' (past it). `on` = the day to count from (today).
  */
-export function serviceCheck(machine, smu) {
+export function serviceDate(machine, on = ymdKL()) {
+  const months = Number(machine?.service_months)
+  const last = machine?.last_service_date
+  if (!months || !last) return null
+  const date = addMonths(String(last).slice(0, 10), months)
+  const days = Math.round((new Date(date + 'T00:00:00Z') - new Date(String(on).slice(0, 10) + 'T00:00:00Z')) / 86400000)
+  return { date, days, months, state: days < 0 ? 'late' : days <= SERVICE_DATE_DAYS ? 'soon' : 'ok' }
+}
+
+/**
+ * Where a meter reading stands against a machine's next service. The reading and the date
+ * both count; whichever comes first makes the service due.
+ * Returns null when the machine has no service schedule, else
+ * { due, from, to, unit, interval, state: 'early' | 'ok' | 'late', gap, byDate, reason } —
+ * gap = units before (negative) or after (positive) the due reading; byDate = serviceDate();
+ * reason = 'smu' | 'date' | null: why it is due (state 'ok' / 'late').
+ */
+export function serviceCheck(machine, smu, on) {
   const interval = Number(machine?.service_interval)
   const last = machine?.last_service_smu
-  if (!interval || last == null || last === '') return null
+  const byDate = serviceDate(machine, on)
+  const dateDue = byDate && byDate.state !== 'ok'
+  if (!interval || last == null || last === '') {
+    // by the date only
+    return byDate ? { due: null, from: null, to: null, unit: smuUnit(machine), interval: null, state: byDate.state === 'ok' ? 'early' : byDate.state === 'late' ? 'late' : 'ok', gap: null, byDate, reason: dateDue ? 'date' : null } : null
+  }
   const unit = smuUnit(machine)
   const w = serviceWindow(unit)
   const due = Number(last) + interval
   const from = due - w
   const to = due + w
-  if (smu == null || smu === '' || Number.isNaN(Number(smu))) return { due, from, to, unit, interval, state: null, gap: null }
+  if (smu == null || smu === '' || Number.isNaN(Number(smu))) return { due, from, to, unit, interval, state: dateDue ? (byDate.state === 'late' ? 'late' : 'ok') : null, gap: null, byDate, reason: dateDue ? 'date' : null }
   const gap = Number(smu) - due
-  return { due, from, to, unit, interval, state: Number(smu) < from ? 'early' : Number(smu) > to ? 'late' : 'ok', gap }
+  const bySmu = Number(smu) < from ? 'early' : Number(smu) > to ? 'late' : 'ok'
+  // the meter says early but the date is here: due by the date
+  if (bySmu === 'early' && dateDue) return { due, from, to, unit, interval, state: byDate.state === 'late' ? 'late' : 'ok', gap, byDate, reason: 'date' }
+  return { due, from, to, unit, interval, state: bySmu, gap, byDate, reason: bySmu === 'early' ? null : 'smu' }
 }
 
 /**
@@ -62,12 +95,27 @@ export function serviceCheck(machine, smu) {
  * come later than asked, so only the request's reading counts.
  */
 export function serviceGap(c, machine) {
-  if (!['service_request', 'service_done'].includes(c.case_type) || c.smu == null || c.service_due == null) return null
+  if (!['service_request', 'service_done'].includes(c.case_type)) return null
   if (c.case_type === 'service_done' && c.request_id) return null
+  // By date: a request still open, against the machine's next service date, on the day it was asked
+  const byDate = c.case_type === 'service_request' && c.status === 'pending' ? serviceDate(machine, c.opened_at ? ymdKL(new Date(c.opened_at)) : undefined) : null
+  const date = byDate && byDate.state !== 'ok' ? byDate : null
+  if (c.smu == null || c.service_due == null) return date ? { gap: null, unit: smuUnit(machine), early: false, late: date.state === 'late', date, reason: 'date' } : null
   const unit = smuUnit(machine)
   const w = serviceWindow(unit)
   const gap = Number(c.smu) - Number(c.service_due)
-  return { gap, unit, early: gap < -w, late: gap > w }
+  // early by the meter but due by the date: not early
+  const early = gap < -w && !date
+  const late = gap > w || date?.state === 'late'
+  return { gap, unit, early, late, date, reason: gap >= -w ? 'smu' : date ? 'date' : null }
+}
+
+const dmy = (ymd) => new Date(ymd + 'T00:00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
+/** "due by date 12 Mar 2027 · 3 days late" / "due by date 12 Mar 2027 · in 5 days" ('' when the date is not the reason). */
+export function serviceDateText(date) {
+  if (!date || date.state === 'ok') return ''
+  const d = Math.abs(date.days)
+  return `due by date ${dmy(date.date)} · ${date.days < 0 ? `${d} day${d === 1 ? '' : 's'} late` : date.days === 0 ? 'today' : `in ${d} day${d === 1 ? '' : 's'}`}`
 }
 
 const daysSince = (iso) => Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86400000))

@@ -29,6 +29,7 @@ import { printMachineLabels } from '../../lib/machineMatch.js'
 import { listLocations } from '../../lib/companies.js'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { day, money, today } from '../../lib/format.js'
+import { serviceDate } from '../../lib/cases.js'
 
 // One machine / vehicle: the full particulars (same as the old CMMS "Machine
 // Particular" screen) in two columns, then the fuel details and the drivers.
@@ -50,6 +51,7 @@ const EMPTY = {
   possible_working_units: '',
   service_unit: 'Liter/Km',
   service_interval: '',
+  service_months: '',
   last_service_smu: '',
   last_service_date: '',
   acc_code: '',
@@ -75,9 +77,9 @@ const EMPTY = {
   daily_status: false,
   driver_ids: []
 }
-const NUMBER_FIELDS = ['market_value', 'ideal_fuel_consumption', 'possible_working_units', 'year_made', 'purchase_price', 'tank_capacity_l', 'service_interval', 'last_service_smu']
+const NUMBER_FIELDS = ['market_value', 'ideal_fuel_consumption', 'possible_working_units', 'year_made', 'purchase_price', 'tank_capacity_l', 'service_interval', 'service_months', 'last_service_smu']
 // Service schedule (used by the worker app's "Request a service"); only sent once the database has these columns.
-const SERVICE_FIELDS = ['service_interval', 'last_service_smu', 'last_service_date']
+const SERVICE_FIELDS = ['service_interval', 'service_months', 'last_service_smu', 'last_service_date']
 const DATE_FIELDS = ['last_service_date', 'purchase_date', 'insurance_from', 'insurance_to', 'road_tax_from', 'road_tax_to', 'puspakom_from', 'puspakom_to']
 const TEXT_FIELDS = ['name', 'machine_type', 'brand', 'model', 'reg_no', 'serial_no', 'chassis_no', 'engine_no', 'service_unit', 'acc_code', 'notes', 'reg_card_path', 'resolution_path']
 
@@ -154,6 +156,9 @@ export default function MachinePage({ mode, machineId, float }) {
     catalog.length && list.length
       ? { type: 'select', onChange: (e) => onPick(e.target.value), options: [['', '— Choose —'], ...[...new Set([...(value ? [value] : []), ...list])].map((x) => [x, x])] }
       : { onChange: onType, ...text }
+  // Next service: by the meter (last service at + service every) and by the date (last service date + months)
+  const nextSmu = form.service_interval !== '' && form.service_interval != null && form.last_service_smu !== '' && form.last_service_smu != null ? Number(form.last_service_smu) + Number(form.service_interval) : null
+  const nextDate = serviceDate({ service_months: form.service_months, last_service_date: form.last_service_date })
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e?.target ? (e.target.type === 'checkbox' ? e.target.checked : e.target.value) : e }))
   const person = useMemo(() => new Map(people.map((p) => [p.user_id, p])), [people])
 
@@ -479,8 +484,36 @@ export default function MachinePage({ mode, machineId, float }) {
             <Row ro={ro} label="Possible working units" type="number" step="0.01" value={form.possible_working_units} onChange={set('possible_working_units')} />
             <Row ro={ro} label="Service unit" type="select" value={form.service_unit} onChange={set('service_unit')} options={SERVICE_UNITS} show={SERVICE_UNITS.find((o) => o[0] === form.service_unit)?.[1] || form.service_unit} />
             <Row ro={ro} label="Service every" type="number" step="1" min="1" value={form.service_interval} onChange={set('service_interval')} placeholder={`e.g. ${hourly ? '500' : '10000'}`} show={form.service_interval !== '' ? `${Number(form.service_interval).toLocaleString('en-MY')} ${smu}` : ''} hint={`In ${smu} (from the service unit above). Workers can request a service ${hourly ? '50 hr' : '500 km'} before it is due.`} />
+            {/* by date too: every N months, whichever comes first (only once the database has the column) */}
+            {(!machine || 'service_months' in machine) && (
+              <Row ro={ro} label="Or every … months" type="number" step="1" min="1" max="120" value={form.service_months} onChange={set('service_months')} placeholder="e.g. 3, 6, 12" show={form.service_months !== '' && form.service_months != null ? `${Number(form.service_months)} month${Number(form.service_months) === 1 ? '' : 's'}` : ''} hint="Service by date as well: this many months after the last service date. Whichever comes first is due, the meter reading or the date. Empty: by the meter only." />
+            )}
             <Row ro={ro} label="Last service at" type="number" step="0.1" min="0" value={form.last_service_smu} onChange={set('last_service_smu')} placeholder={`Meter reading (${smu})`} show={form.last_service_smu !== '' ? `${Number(form.last_service_smu).toLocaleString('en-MY')} ${smu}` : ''} hint="Follows the service records by itself: the newest one. Delete it and this goes back to the one before." />
             <Row ro={ro} label="Last service date" type="date" value={form.last_service_date} onChange={set('last_service_date')} show={form.last_service_date ? day(form.last_service_date) : ''} />
+            {/* the next service: by the meter and by the date; whichever comes first is due */}
+            {(nextSmu != null || nextDate) && (
+              <div className="grid grid-cols-[150px_minmax(0,1fr)] items-start gap-2 border-b border-slate-100 py-1">
+                <span className="pt-1.5 text-sm font-semibold text-slate-700">Next service</span>
+                <div className="py-1.5 text-sm text-slate-800">
+                  {nextSmu != null && (
+                    <p>
+                      At {nextSmu.toLocaleString('en-MY')} {smu} <span className="text-xs text-slate-400">(by SMU)</span>
+                    </p>
+                  )}
+                  {nextDate && (
+                    <p>
+                      On {day(nextDate.date)} <span className="text-xs text-slate-400">(by date)</span>
+                      {nextDate.state !== 'ok' && (
+                        <Badge color={nextDate.state === 'late' ? 'red' : 'amber'} className="ml-2">
+                          {nextDate.state === 'late' ? `Overdue by ${Math.abs(nextDate.days)} day${Math.abs(nextDate.days) === 1 ? '' : 's'}` : nextDate.days === 0 ? 'Due today' : `Due in ${nextDate.days} day${nextDate.days === 1 ? '' : 's'}`}
+                        </Badge>
+                      )}
+                    </p>
+                  )}
+                  {nextSmu != null && nextDate && <p className="text-xs text-slate-400">Whichever comes first.</p>}
+                </div>
+              </div>
+            )}
           </Section>
           <Section title="Renewal">
             <Period label="Insurance" from={form.insurance_from} to={form.insurance_to} ro={ro} onFrom={set('insurance_from')} onTo={set('insurance_to')} refNo={machine?.insurance_no} />
