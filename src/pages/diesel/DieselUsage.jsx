@@ -833,7 +833,7 @@ export default function DieselUsage() {
     try {
       await printElement(monthBox.current, {
         title: hq ? 'HQ Vehicle Fuel Usage Record' : 'Fleet Card Vehicle Fuel Usage Record',
-        lines: [String(dashYear), `${activeSet ? activeSet.name : 'All drivers'} · litres · printed ${day(today())}`],
+        lines: [String(dashYear)],
         landscape: true,
         css: '.month-print-pad { padding: 0 !important; } .month-print-pad table { width: 100% !important; font-size: 10px; } .month-print-pad th, .month-print-pad td { padding: 3px 4px !important; } .print-head h1 { font-size: 18px; } .print-head p:first-of-type { font-size: 14px; font-weight: 700; color: #0f172a; }'
       })
