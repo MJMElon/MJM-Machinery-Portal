@@ -11,7 +11,7 @@ import { EMBEDDED } from '../../components/Shell.jsx'
 // Fuel Manage: four modules. The landing page shows them as square icons;
 // inside a module the same four sit in the left sidebar. Which ones a person
 // gets depends on their Diesel access for the selected company (set under
-// Settings → User setting).
+// Fuel Manage → User access).
 export const DIESEL_MODULES = [
   { to: '/diesel/claims', label: 'Fuel Claims', Icon: IconReceipt, need: (a) => a.can('claims', 'view') || a.admin || a.pay || a.topupApprover, hint: 'Cash fuel claims with receipt photos; review and payment' },
   {
@@ -26,11 +26,11 @@ export const DIESEL_MODULES = [
     label: 'Reports',
     Icon: IconFuel,
     need: (a) => a.can('usage', 'view') || a.can('report', 'view'),
-    hint: 'Monthly fuel usage by HQ vehicle and estate machine'
+    hint: 'Monthly fuel usage by fleet card driver and estate machine'
   },
   { to: '/diesel/cards', label: 'Fleet Card Manage', Icon: IconCard, need: (a) => a.can('cards', 'view') || a.can('topup', 'approve') || a.can('topup', 'process'), hint: 'Fleet cards, reloads, balances, top-up requests and KPDN subsidy vehicles' },
-  { to: '/diesel/users', label: 'User\nsetting', Icon: IconUsers, need: (a) => a.fuelAdmin, hint: 'Role, approvers of fuel claims and top-up requests, and fuel limit of each person' },
-  { to: '/diesel/settings', label: 'System\nsetting', Icon: IconFuel, need: (a) => a.fuelAdmin, hint: 'Diesel tanks and the locations each one gives diesel to' }
+  { to: '/diesel/users', label: 'User\naccess', Icon: IconUsers, need: (a) => a.fuelAdmin, hint: 'Role, approvers of fuel claims and top-up requests, and fuel limit of each person' },
+  { to: '/diesel/settings', label: 'System master\nsetting', Icon: IconFuel, need: (a) => a.fuelAdmin, hint: 'Diesel tanks and the locations each one gives diesel to' }
 ]
 
 const ART = {
@@ -112,7 +112,7 @@ export default function DieselLayout() {
         title="No access to Fuel Manage"
         body={
           access.error ||
-          `You are not on the Fuel Manage user list of ${current.name}. A super admin gives access under Settings → User setting.`
+          `You are not on the Fuel Manage user list of ${current.name}. A super admin gives access under Fuel Manage → User access.`
         }
         onBack={back}
       />

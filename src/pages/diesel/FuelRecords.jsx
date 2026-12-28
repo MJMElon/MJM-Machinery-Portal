@@ -20,7 +20,7 @@ export default function FuelRecords() {
   const [records, setRecords] = useState([])
   const [machines, setMachines] = useState([])
   const [locations, setLocations] = useState([])
-  const [tanks, setTanks] = useState([]) // diesel tanks (Fuel Manage → System setting)
+  const [tanks, setTanks] = useState([]) // diesel tanks (Fuel Manage → System master setting)
   const [tank, setTank] = useState('') // '' = all, 'none' = records without a tank, else a tank id
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -480,7 +480,7 @@ function RecordModal({ company, record, machines, locations, tanks, startLocatio
             </select>
           </F>
           {tanks.length > 0 && (
-            <F label="Diesel tank" span hint={machine && tankChoices.length === 0 ? 'No tank gives diesel to this machine’s location (Fuel Manage → System setting).' : null}>
+            <F label="Diesel tank" span hint={machine && tankChoices.length === 0 ? 'No tank gives diesel to this machine’s location (Fuel Manage → System master setting).' : null}>
               <select value={f.tank_id} onChange={set('tank_id')} className={inputCls}>
                 <option value="">—</option>
                 {tankChoices.map((x) => (

@@ -144,7 +144,7 @@ export function DipRecordForm({ record, tanks, canDelete, onSave, onDelete, onCl
         </div>
         <F
           label="Litres in the tank"
-          hint={ownLitres ? (fromChart != null ? `Typed by hand. The tank chart gives ${num(fromChart, 0)} L.` : 'Typed by hand.') : fromChart != null ? 'From the tank chart.' : tank && !(tank.chart || []).length && !tank.diameter_cm ? 'This tank has no tank chart yet (Fuel Manage → System setting): type the litres.' : undefined}
+          hint={ownLitres ? (fromChart != null ? `Typed by hand. The tank chart gives ${num(fromChart, 0)} L.` : 'Typed by hand.') : fromChart != null ? 'From the tank chart.' : tank && !(tank.chart || []).length && !tank.diameter_cm ? 'This tank has no tank chart yet (Fuel Manage → System master setting): type the litres.' : undefined}
         >
           <div className="flex items-center gap-2">
             <input
