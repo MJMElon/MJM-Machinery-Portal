@@ -3,7 +3,7 @@ import { useOutletContext } from 'react-router-dom'
 import DateRangePicker from '../../components/DateRangePicker.jsx'
 import PageHeader from '../../components/PageHeader.jsx'
 import { Button, Card, Modal } from '../../components/ui.jsx'
-import { IconChart, IconList, IconPencil, IconPlus, IconPrint, IconSearch, IconTrash } from '../../components/icons.jsx'
+import { IconPencil, IconPlus, IconPrint, IconSearch, IconTrash } from '../../components/icons.jsx'
 import { Empty, ErrorBox, Loading, inputCls } from '../../components/diesel/shared.jsx'
 import { MultiPick } from '../../components/diesel/MultiPick.jsx'
 import { printUsageDetail, printUsageTable } from '../../components/diesel/UsagePrint.js'
@@ -164,23 +164,11 @@ export default function DieselUsage() {
   // The report follows the filters straight away; Search reloads the data.
   const draft = { cardF, driverF, vehicleF, typeF, machineF, locF, tankF, coF, from, to }
   const [printing, setPrinting] = useState(false)
+  const [printOpen, setPrintOpen] = useState(false) // the Print button's list
+  const [filtersOpen, setFiltersOpen] = useState(false) // the filter icon beside the driver tabs
   const [printStep, setPrintStep] = useState('') // 'Receipts 3/12…' while a printout is prepared
   // Chart view (monthly bars per vehicle) or Table view (every receipt, grouped by fleet card); remembered in this browser
-  const [view, setViewState] = useState(() => {
-    try {
-      return localStorage.getItem('fuel.usage.view') === 'table' ? 'table' : 'chart'
-    } catch {
-      return 'chart'
-    }
-  })
-  const setView = (v) => {
-    setViewState(v)
-    try {
-      localStorage.setItem('fuel.usage.view', v)
-    } catch {
-      /* ignore */
-    }
-  }
+  const view = 'table' // the report is the table only (the chart view was taken out)
   const report = useRef(null)
   // Fleet Card Vehicle chart view: its year (always January – December)
   const [dashYear, setDashYear] = useState(Number(today().slice(0, 4)))
@@ -745,6 +733,8 @@ export default function DieselUsage() {
           card: f.source === 'cash' ? 'Cash' : c ? `Fleet card ${c.card_no}` : 'Fleet card'
         }
         row.cardNo = c?.card_no || ''
+        // the company the receipt was claimed / recorded in (short name)
+        row.claimCo = coShort(f.company_id || c?.company_id) || ''
         row.cardCo = c ? coTag(c.company_id) : ''
         // Bill to company chosen on the claim receipt (migration 20261229)
         row.billTo = f.bill_to_company_id ? billName(f.bill_to_company_id) : ''
@@ -897,42 +887,30 @@ export default function DieselUsage() {
     }
   }
 
+  const filterCount = [coF, cardF, activeSet ? [] : driverF, vehicleF].filter((x) => x.length).length
+
   return (
     <div className="space-y-4">
       <PageHeader
         right={
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm" role="tablist" aria-label="Report view">
-              {[
-                ['chart', 'Chart view', IconChart],
-                ['table', 'Table view', IconList]
-              ].map(([k, label, Icon]) => (
-                <button
-                  key={k}
-                  type="button"
-                  role="tab"
-                  aria-selected={view === k}
-                  onClick={() => setView(k)}
-                  className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold ${view === k ? 'bg-brand text-white' : 'text-slate-600 hover:bg-slate-100'}`}
-                >
-                  <Icon width={16} height={16} /> {label}
-                </button>
-              ))}
+            {/* one Print button; its list: Print (the table) / Print with attachment (the receipts too) */}
+            <div className="relative" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setPrintOpen(false)}>
+              <Button variant="secondary" onClick={() => (hq ? setPrintOpen((o) => !o) : print(true))} disabled={loading || printing} aria-haspopup={hq ? 'menu' : undefined} aria-expanded={hq ? printOpen : undefined}>
+                <IconPrint width={18} height={18} /> {printing ? printStep || 'Preparing…' : 'Print'}
+                {hq && <span className="ml-0.5 text-xs">▾</span>}
+              </Button>
+              {hq && printOpen && (
+                <div className="absolute right-0 top-full z-30 mt-1 w-56 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl" role="menu">
+                  <button type="button" role="menuitem" onClick={() => (setPrintOpen(false), print(false))} className="block w-full px-4 py-2 text-left text-sm font-semibold text-slate-700 hover:bg-slate-100">
+                    Print
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => (setPrintOpen(false), print(true))} className="block w-full px-4 py-2 text-left text-sm font-semibold text-slate-700 hover:bg-slate-100" title="The table, then every claimed receipt (one per page)">
+                    Print with attachment
+                  </button>
+                </div>
+              )}
             </div>
-            {/* the dashboard (HQ chart view) has its own Print button */}
-            {!hqChart && (
-              <>
-                <Button variant="secondary" onClick={() => print(true)} disabled={loading || printing} title={view === 'table' && hq ? 'The table, then every claimed receipt (one per page)' : undefined}>
-                  <IconPrint width={18} height={18} /> {printing ? printStep || 'Preparing…' : 'Print'}
-                </Button>
-                {/* quick: the table without the receipt pages */}
-                {view === 'table' && hq && (
-                  <Button variant="secondary" onClick={() => print(false)} disabled={loading || printing} title="Only the table, without the receipt pages: much faster">
-                    <IconPrint width={18} height={18} /> Print table only
-                  </Button>
-                )}
-              </>
-            )}
           </div>
         }
       />
@@ -1006,15 +984,6 @@ export default function DieselUsage() {
                   {F.card('Fleet card')}
                 </span>
               )}
-              {/* the table view is by vehicle: its filters sit here (a combination sets the drivers) */}
-              {hq && view === 'table' && (
-                <span className="ml-2 flex flex-wrap items-center gap-3">
-                  {multi && F.co()}
-                  {F.card()}
-                  {!activeSet && F.driver()}
-                  {F.vehicle()}
-                </span>
-              )}
               {view !== 'table' && !hq && locations.length > 0 && <span className="ml-2">{F.loc()}</span>}
               {!hq && tanks.length > 0 && <span className="ml-2">{F.tank()}</span>}
               {hq && !allLoading && !cardOpts.some((o) => o.value !== 'cash') && <span className="text-[11px] text-amber-700">No fleet card with a card number in {company.name}.</span>}
@@ -1043,28 +1012,25 @@ export default function DieselUsage() {
               </div>
             )}
 
-            {/* Fleet Card Vehicle: what the tab holds, and which companies are in it */}
-            {cardTab && (
-              <p className="border-b border-slate-200 bg-slate-50/60 px-4 py-2 text-xs text-slate-600">
-                Every driver and vehicle that refuels on a fleet card, with their fleet card usage and their cash claims. Click a bar for the months by company.{' '}
-                {allLoading && !all ? (
-                  'Loading the other companies…'
-                ) : multi ? (
-                  <>
-                    Consolidated: <b className="font-semibold text-slate-800">{src.companies.map((c) => companyLabel(c)).join(', ')}</b>
-                    {allLoading && ' · updating…'}
-                  </>
-                ) : (
-                  <>{company.name} only.</>
-                )}
-              </p>
-            )}
-
             {/* Fleet Card Vehicle: All drivers, then this person's saved driver combinations */}
             {cardTab && (
               <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-2.5" data-noprint>
+                {/* the filters (company, fleet card, driver, vehicle): behind this icon */}
+                <button
+                  type="button"
+                  onClick={() => setFiltersOpen((o) => !o)}
+                  aria-expanded={filtersOpen}
+                  aria-label="Filters"
+                  title="Filters: company, fleet card, driver, vehicle"
+                  className={`relative flex h-9 w-9 items-center justify-center rounded-lg border shadow-sm ${filtersOpen || filterCount ? 'border-brand bg-brand text-white' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'}`}
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M3 5h18l-7 8v6l-4 2v-8z" />
+                  </svg>
+                  {filterCount > 0 && <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-white">{filterCount}</span>}
+                </button>
                 <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-white p-0.5 shadow-sm" role="tablist" aria-label="Drivers">
-                  {[{ id: 'all', name: 'All drivers' }, ...sets].map((x) => (
+                  {[{ id: 'all', name: 'All drivers (across all companies)' }, ...sets].map((x) => (
                     <button
                       key={x.id}
                       type="button"
@@ -1086,6 +1052,20 @@ export default function DieselUsage() {
                   <IconPlus width={14} height={14} /> New combination
                 </Button>
                 {setsLocal && sets.length > 0 && <span className="text-[11px] text-amber-700">Saved in this browser only until the SQL migration 20270316 is run.</span>}
+              </div>
+            )}
+
+            {cardTab && filtersOpen && (
+              <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-slate-50/60 px-4 py-2.5" data-noprint>
+                {multi && F.co()}
+                {F.card()}
+                {!activeSet && F.driver()}
+                {F.vehicle()}
+                {filterCount > 0 && (
+                  <button type="button" onClick={() => (setCoF([]), setCardF([]), setDriverF([]), setVehicleF([]))} className="text-xs font-semibold text-brand hover:underline">
+                    Clear filters
+                  </button>
+                )}
               </div>
             )}
 
@@ -1655,7 +1635,8 @@ function VehicleTable({ groups, total }) {
   const sum = (rows, k) => rows.reduce((s, r) => s + r[k], 0)
   const head = (
     <tr className="text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-      <th className="px-4 py-1.5">Receipt date</th>
+      <th className="px-4 py-1.5">Claim company</th>
+      <th className="px-3 py-1.5">Receipt date</th>
       <th className="px-3 py-1.5">Receipt no.</th>
       <th className="px-3 py-1.5 text-right">Litre</th>
       <th className="px-3 py-1.5 text-right">RM/L</th>
@@ -1665,7 +1646,7 @@ function VehicleTable({ groups, total }) {
   )
   const cols = (
     <colgroup>
-      {[13, 13, 11, 10, 14].map((w, i) => (
+      {[11, 12, 12, 10, 9, 13].map((w, i) => (
         <col key={i} style={{ width: `${w}%` }} />
       ))}
       <col />
@@ -1689,7 +1670,7 @@ function VehicleTable({ groups, total }) {
               {cols}
               <thead>
                 <tr className={g.kind === 'cash' ? 'bg-amber-50' : 'bg-sky-50'}>
-                  <th colSpan={6} className={`px-4 py-2 text-left text-sm font-bold ${g.kind === 'cash' ? 'text-amber-900' : 'text-sky-900'}`}>
+                  <th colSpan={7} className={`px-4 py-2 text-left text-sm font-bold ${g.kind === 'cash' ? 'text-amber-900' : 'text-sky-900'}`}>
                     {g.title}
                     <span className="ml-2 text-xs font-medium opacity-70">
                       {g.rows.length} {g.rows.length === 1 ? 'receipt' : 'receipts'}
@@ -1701,7 +1682,8 @@ function VehicleTable({ groups, total }) {
               <tbody>
                 {g.rows.map((r) => (
                   <tr key={r.id} className="border-t border-slate-100 align-top">
-                    <td className="whitespace-nowrap px-4 py-2 text-slate-700">{day(r.date)}</td>
+                    <td className="break-words px-4 py-2 font-semibold text-slate-700">{r.claimCo || '—'}</td>
+                    <td className="whitespace-nowrap px-3 py-2 text-slate-700">{day(r.date)}</td>
                     <td className="break-words px-3 py-2 text-slate-600">{r.receipt || '—'}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{n3(r.litres)}</td>
                     <td className="px-3 py-2 text-right tabular-nums text-slate-600">{perL(r)}</td>
@@ -1715,7 +1697,7 @@ function VehicleTable({ groups, total }) {
                   </tr>
                 ))}
                 <tr className="border-t border-slate-200 bg-slate-50/70 font-semibold">
-                  <td colSpan={2} className="px-4 py-2 text-right text-xs uppercase tracking-wide text-slate-500">
+                  <td colSpan={3} className="px-4 py-2 text-right text-xs uppercase tracking-wide text-slate-500">
                     Subtotal
                   </td>
                   <td className="px-3 py-2 text-right tabular-nums">{n3(sum(g.rows, 'litres'))}</td>
