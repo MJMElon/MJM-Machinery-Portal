@@ -1036,19 +1036,20 @@ export default function DieselUsage() {
                   </div>
                 )}
                 </span>
-                {sets.length > 0 && (
+                {/* All is always there: ticked by itself whenever no combination is ticked */}
+                {(
                 <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-white p-0.5 shadow-sm" role="tablist" aria-label="Driver combinations">
-                  {sets.map((x) => (
+                  {[{ id: 'all', name: 'All' }, ...sets].map((x) => (
                     <button
                       key={x.id}
                       type="button"
                       role="tab"
                       aria-selected={(activeSet?.id || 'all') === x.id}
-                      onClick={() => setSetId(activeSet?.id === x.id ? 'all' : x.id)}
-                      title={activeSet?.id === x.id ? 'Click again to show all drivers' : undefined}
-                      className={`inline-flex h-8 items-center gap-1 rounded-lg px-3 text-xs font-semibold ${activeSet?.id === x.id ? 'bg-sky-100 text-sky-800 ring-1 ring-sky-300' : 'text-slate-600 hover:bg-slate-100'}`}
+                      onClick={() => setSetId(x.id === 'all' || activeSet?.id === x.id ? 'all' : x.id)}
+                      title={x.id === 'all' ? 'Every driver (no combination)' : activeSet?.id === x.id ? 'Click again to untick: back to All' : undefined}
+                      className={`inline-flex h-8 items-center gap-1 rounded-lg px-3 text-xs font-semibold ${(activeSet?.id || 'all') === x.id ? 'bg-sky-100 text-sky-800 ring-1 ring-sky-300' : 'text-slate-600 hover:bg-slate-100'}`}
                     >
-                      {activeSet?.id === x.id && <span aria-hidden="true">✓</span>}
+                      {(activeSet?.id || 'all') === x.id && <span aria-hidden="true">✓</span>}
                       {x.name}
                     </button>
                   ))}
