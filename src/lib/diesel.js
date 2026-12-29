@@ -1297,3 +1297,9 @@ export async function setCardPassword(cardId, password) {
   const { error } = await supabase.rpc('machinery_set_card_password', { p_card: cardId, p_password: password })
   if (error) throw friendly(error)
 }
+
+/** Fuel Claims: change whose claim it is (User Access "Change claimant", or super admin). */
+export async function setClaimClaimant(claimId, userId) {
+  const { error } = await supabase.rpc('machinery_set_claim_claimant', { p_claim: claimId, p_user: userId })
+  if (error) throw ['PGRST202', '42883'].includes(error.code) ? new Error('Database not up to date. Run 20270313120000_claim_change_claimant.sql in Supabase.') : friendly(error)
+}

@@ -34,6 +34,7 @@ import {
   notifyClaim,
   reviewClaim,
   setClaimStatus,
+  setClaimClaimant,
   vehicleLabel
 } from '../../lib/diesel.js'
 import { day, money, num } from '../../lib/format.js'
@@ -79,6 +80,7 @@ export default function ClaimView() {
   // Fuel Manage admin / super admin on a fleet card row: { kind: 'edit' | 'match' | 'unmatch', line, initial? }
   const [adminOn, setAdminOn] = useState(null)
   const [audit, setAudit] = useState([])
+  const [renaming, setRenaming] = useState(false) // Change claimant (User Access tick, or super admin)
 
   const load = useCallback(async () => {
     try {
@@ -119,6 +121,8 @@ export default function ClaimView() {
     return c ? c.short_name || c.name : 'another company'
   }
   const claimantName = own ? user.fullName || user.email : personLabel(person.get(claim?.claimant_id))
+
+  const canClaimant = Boolean(claim) && (isSuperAdmin || access.can('claims', 'claimant'))
 
   const print = () =>
     act(() => printClaim({ company, claim, lines, vehicles, cards, claimantName, companies }))
@@ -240,6 +244,17 @@ export default function ClaimView() {
 
   return (
     <div className="space-y-4">
+      {renaming && claim && (
+        <ClaimantModal
+          claim={claim}
+          people={people}
+          onClose={() => setRenaming(false)}
+          onSaved={async () => {
+            setRenaming(false)
+            await load()
+          }}
+        />
+      )}
       <div>
         <PageHeader
           backTo={params.get('from') === 'review' ? '/diesel/claims/review' : '/diesel/claims'}
@@ -247,9 +262,16 @@ export default function ClaimView() {
           title={
             claim ? (
               <span className="block">
-                {!own && (
-                  <span className="mb-1 block text-sm font-medium text-slate-500">
-                    Claimant : <b className="font-semibold text-slate-800">{claimantName || 'Unknown user'}</b>
+                {(!own || canClaimant) && (
+                  <span className="mb-1 flex flex-wrap items-center gap-2 text-sm font-medium text-slate-500">
+                    <span>
+                      Claimant : <b className="font-semibold text-slate-800">{claimantName || 'Unknown user'}</b>
+                    </span>
+                    {canClaimant && (
+                      <button type="button" onClick={() => setRenaming(true)} className="inline-flex min-h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-brand hover:bg-brand-light">
+                        <IconPencil width={13} height={13} /> Change
+                      </button>
+                    )}
                   </span>
                 )}
               <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -578,5 +600,51 @@ function MoreMenu({ items, disabled }) {
         </div>
       )}
     </div>
+  )
+}
+
+// Change claimant: pick the person this claim belongs to (one of the company's Fuel Manage people).
+function ClaimantModal({ claim, people, onClose, onSaved }) {
+  const [pick, setPick] = useState(claim.claimant_id || '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const list = [...people].filter((p) => p.user_id).sort((a, b) => personLabel(a).localeCompare(personLabel(b)))
+  async function save() {
+    setBusy(true)
+    setError('')
+    try {
+      await setClaimClaimant(claim.id, pick)
+      await onSaved()
+    } catch (e) {
+      setError(e.message)
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal open onClose={onClose} title={`Change claimant · claim #${claimNo(claim, 0)}`}>
+      <div className="space-y-3">
+        <label className="block">
+          <span className="text-sm font-semibold text-slate-700">Claimant</span>
+          <select value={pick} onChange={(e) => setPick(e.target.value)} className={`${inputCls} mt-1`}>
+            {!list.some((p) => p.user_id === claim.claimant_id) && <option value={claim.claimant_id || ''}>Unknown user</option>}
+            {list.map((p) => (
+              <option key={p.user_id} value={p.user_id}>
+                {personLabel(p)}
+              </option>
+            ))}
+          </select>
+          <span className="mt-1 block text-xs text-slate-500">The claim moves to this person’s claims.</span>
+        </label>
+        {error && <p className="rounded-lg bg-red-50 p-2.5 text-sm text-red-700">{error}</p>}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+          <Button onClick={save} disabled={busy || !pick || pick === claim.claimant_id}>
+            {busy ? 'Saving…' : 'Save'}
+          </Button>
+        </div>
+      </div>
+    </Modal>
   )
 }
