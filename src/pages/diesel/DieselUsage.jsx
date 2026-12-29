@@ -686,6 +686,8 @@ export default function DieselUsage() {
     setEditSet(null)
   }
 
+  // printout title: the combination's name (or HQ Vehicle) + Fuel Usage Record
+  const recordTitle = `${activeSet ? activeSet.name : hq ? 'HQ Vehicle' : 'Fleet Card Vehicle'} Fuel Usage Record`
   const tabName = cardTab ? `Fleet Card Vehicle${activeSet ? ` · ${activeSet.name}` : ' · All drivers'}` : 'Estate Machinery'
   const dashTitle = activeSet ? activeSet.name : 'Fleet Card Fuel Usage'
   const names = (vals, opts, all) => (vals.length ? vals.map((v) => opts.find((o) => o.value === v)?.label).filter(Boolean).join(', ') : all)
@@ -757,6 +759,7 @@ export default function DieselUsage() {
         // the company the receipt was claimed / recorded in (short name)
         row.claimCo = coShort(f.company_id || c?.company_id) || ''
         row.cardCo = c ? coTag(c.company_id) : ''
+        row.cardLine = c?.card_no ? `Fleet card ${c.card_no}${row.cardCo ? ` (${row.cardCo})` : ''}` : ''
         // Bill to company chosen on the claim receipt (migration 20261229)
         row.billTo = f.bill_to_company_id ? billName(f.bill_to_company_id) : ''
         // no company name (the printout has the letterhead): claimed by the driver and the claim no.
@@ -791,8 +794,8 @@ export default function DieselUsage() {
       out.forEach((g, i) => {
         g.first = i === 0 || out[i - 1].vehicle?.key !== g.vehicle?.key
         // (a card of another company carries that company's name)
-        const nos = [...new Set(g.rows.filter((r) => r.cardNo).map((r) => (r.cardCo ? `${r.cardNo} (${r.cardCo})` : r.cardNo)))]
-        if (g.kind === 'card' && nos.length) g.title = `Fleet card ${nos.join(', ')}`
+        // the card no. is in each row's remark (Claimed by … · Claim …, Fleet card …, Bill to …)
+        if (g.kind === 'card') g.title = 'Fleet card'
       })
     return out
   })()
@@ -832,7 +835,7 @@ export default function DieselUsage() {
     setPrinting(true)
     try {
       await printElement(monthBox.current, {
-        title: hq ? 'HQ Vehicle Fuel Usage Record' : 'Fleet Card Vehicle Fuel Usage Record',
+        title: recordTitle,
         lines: [String(dashYear)],
         landscape: true,
         css: '.month-print-pad { padding: 0 !important; } .month-print-pad table { width: 100% !important; font-size: 10px; } .month-print-pad th, .month-print-pad td { padding: 3px 4px !important; } .print-head h1 { font-size: 18px; } .print-head p:first-of-type { font-size: 14px; font-weight: 700; color: #0f172a; }'
@@ -875,17 +878,12 @@ export default function DieselUsage() {
         )
         setPrintStep('Opening…')
         await printUsageDetail({
-          title: 'Reports',
+          title: recordTitle,
           hq,
           groups: detailGroups,
           // a receipt with nothing attached gets no page (no "No receipt" sheet in the printout)
           receipts: claimed.filter((r) => r.photo).map((r) => ({ ...r, url: urls[r.photo] || '', pdf: /\.pdf$/i.test(r.photo), images: pdfImages[r.photo] || [] })).filter((r) => r.url || r.pdf),
-          lines: [
-            `${company.name} · ${tabName}`,
-            `${A.from ? day(A.from) : 'Start'} – ${A.to ? day(A.to) : 'today'}`,
-            ...filterLines,
-            `Printed ${day(today())}`
-          ]
+          lines: hq ? [] : [`${company.name} · ${tabName}`, `${A.from ? day(A.from) : 'Start'} – ${A.to ? day(A.to) : 'today'}`, ...filterLines, `Printed ${day(today())}`]
         })
         return
       }
@@ -1797,6 +1795,7 @@ function VehicleTable({ groups, total, title }) {
                     <td className="break-words px-3 py-2">
                       {/* claimed by · claim no., then the Bill to company and the note, as plain text */}
                       {r.from && <span className="block text-xs text-slate-500">{r.from}</span>}
+                      {r.cardLine && <span className="block text-xs text-slate-500">{r.cardLine}</span>}
                       {r.billTo && <span className="block font-semibold text-slate-800">Bill to {r.billTo}</span>}
                       {r.remark && <span className="block text-slate-700">{r.remark}</span>}
                     </td>

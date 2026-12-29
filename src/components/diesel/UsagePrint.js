@@ -184,8 +184,8 @@ function usageVehicleHtml({ title, lines, groups, receipts }) {
   const sum = (rows, k) => rows.reduce((t, r) => t + (r[k] || 0), 0)
   const perL = (l, a) => (l > 0 ? (a / l).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 3 }) : '–')
   const all = groups.flatMap((g) => g.rows)
-  const cols = '<colgroup><col style="width:12%" /><col style="width:13%" /><col style="width:10%" /><col style="width:9%" /><col style="width:13%" /><col /></colgroup>'
-  const head = '<tr class="h"><th>Receipt date</th><th>Receipt no.</th><th class="r">Litre</th><th class="r">RM/L</th><th class="r">Total amount (RM)</th><th>Remark</th></tr>'
+  const cols = '<colgroup><col style="width:9%" /><col style="width:10%" /><col style="width:14%" /><col style="width:9%" /><col style="width:7%" /><col style="width:11%" /><col /></colgroup>'
+  const head = '<tr class="h"><th>Claim company</th><th>Receipt date</th><th>Receipt no.</th><th class="r">Litre</th><th class="r">RM/L</th><th class="r">Total amount (RM)</th><th>Remark</th></tr>'
   // after a vehicle's last section: its totals per Bill to company (when it has any)
   const vehicleBillTo = (key, title) => {
     const rows = groups.filter((x) => x.vehicle?.key === key).flatMap((x) => x.rows)
@@ -207,14 +207,14 @@ function usageVehicleHtml({ title, lines, groups, receipts }) {
     .map(
       (g, gi) => `${g.first ? `<h2>${esc(g.vehicle?.title || '')}${g.vehicle?.name ? ` <span>${esc(g.vehicle.name)}</span>` : ''}</h2>` : ''}
   <table class="t ${g.kind === 'cash' ? 'cash' : 'card'}">${cols}
-    <thead><tr class="sec"><th colspan="6">${esc(g.title)} <span>· ${g.rows.length} receipt${g.rows.length === 1 ? '' : 's'}</span></th></tr>${head}</thead>
+    <thead><tr class="sec"><th colspan="7">${esc(g.title)} <span>· ${g.rows.length} receipt${g.rows.length === 1 ? '' : 's'}</span></th></tr>${head}</thead>
     <tbody>${g.rows
       .map(
         (r) =>
-          `<tr><td>${esc(dd(r.date))}</td><td>${esc(r.receipt || '–')}</td><td class="r">${fmt(r.litres, 3)}</td><td class="r">${perL(r.litres, r.amount)}</td><td class="r b">${fmt(r.amount, 2)}</td><td>${r.from ? `<i>${esc(r.from)}</i><br />` : ''}${r.billTo ? `<b>Bill to ${esc(r.billTo)}</b><br />` : ''}${r.remark ? esc(r.remark) : ''}</td></tr>`
+          `<tr><td class="b">${esc(r.claimCo || '–')}</td><td>${esc(dd(r.date))}</td><td>${esc(r.receipt || '–')}</td><td class="r">${fmt(r.litres, 3)}</td><td class="r">${perL(r.litres, r.amount)}</td><td class="r b">${fmt(r.amount, 2)}</td><td>${r.from ? `<i>${esc(r.from)}</i><br />` : ''}${r.cardLine ? `<i>${esc(r.cardLine)}</i><br />` : ''}${r.billTo ? `<b>Bill to ${esc(r.billTo)}</b><br />` : ''}${r.remark ? esc(r.remark) : ''}</td></tr>`
       )
       .join('')}
-    <tr class="sub"><td colspan="2" class="r">Subtotal</td><td class="r">${fmt(sum(g.rows, 'litres'), 3)}</td><td class="r">${perL(sum(g.rows, 'litres'), sum(g.rows, 'amount'))}</td><td class="r">${fmt(sum(g.rows, 'amount'), 2)}</td><td></td></tr></tbody>
+    <tr class="sub"><td colspan="3" class="r">Subtotal</td><td class="r">${fmt(sum(g.rows, 'litres'), 3)}</td><td class="r">${perL(sum(g.rows, 'litres'), sum(g.rows, 'amount'))}</td><td class="r">${fmt(sum(g.rows, 'amount'), 2)}</td><td></td></tr></tbody>
   </table>${groups[gi + 1]?.vehicle?.key !== g.vehicle?.key ? vehicleBillTo(g.vehicle?.key, g.vehicle?.title) : ''}`
     )
     .join('')
