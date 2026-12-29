@@ -686,8 +686,8 @@ export default function DieselUsage() {
     setEditSet(null)
   }
 
-  // printout title: the combination's name (or HQ Vehicle) + Fuel Usage Record
-  const recordTitle = `${activeSet ? activeSet.name : hq ? 'HQ Vehicle' : 'Fleet Card Vehicle'} Fuel Usage Record`
+  // printout title: the combination's name (e.g. HQ Vehicle; All Drivers when none) + Fuel Usage Record
+  const recordTitle = `${activeSet ? activeSet.name : 'All Drivers'} Fuel Usage Record`
   const tabName = cardTab ? `Fleet Card Vehicle${activeSet ? ` · ${activeSet.name}` : ' · All drivers'}` : 'Estate Machinery'
   const dashTitle = activeSet ? activeSet.name : 'Fleet Card Fuel Usage'
   const names = (vals, opts, all) => (vals.length ? vals.map((v) => opts.find((o) => o.value === v)?.label).filter(Boolean).join(', ') : all)
