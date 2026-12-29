@@ -251,7 +251,7 @@ export async function cleanReceipt(file) {
       for (let x = 0; x < w; x++) if (x < cx0 - 5 || x > cx1 + 5) (b += g[y * w + x]), nb++
       return !nb || a / (cx1 - cx0 + 1) > b / nb + 15
     }
-    const rows = longest(h, rowOk, Math.round(h * 0.02))
+    const rows = longest(h, rowOk, Math.round(h * 0.07)) // black title bars on the receipt do not end it
     if (rows && rows[2] > h * 0.2) [cy0, cy1] = rows
   }
   // crop on the full photo, enlarged (long side about 2400 px, at most 3×)
@@ -1093,7 +1093,8 @@ export function parseReceipt(text) {
   }
   // The value may be on the label's line or the next one (Setel: "Created on").
   const di = lines.findIndex((l) => /\b(DATE|TARIKH|TKH|DT|CREATED\s*ON)\b/i.test(l))
-  out.fill_date = (di >= 0 && (findDate(lines[di]) || findDate(lines[di + 1] || ''))) || findDate(t) || undefined
+  const unColon = (l) => l.replace(/(DATE|TARIKH|TKH)\s*[:;|1Il]\s*(?=\d{2}\s*[A-Z]{3})/i, '$1 ') // "Date : 28 Dec" read as "Date 128 Dec"
+  out.fill_date = (di >= 0 && (findDate(lines[di]) || findDate(unColon(lines[di])) || findDate(lines[di + 1] || ''))) || findDate(t) || undefined
   // Last resort, dotted thermal fonts: "30NOV2026" read as "JUNOV2U26" — letters that look
   // like digits are turned back (J→3, U/O/D→0, Z→2, S→5…); only a date not in the future, within a year.
   if (!out.fill_date) {
@@ -1108,6 +1109,8 @@ export function parseReceipt(text) {
       }
     }
   }
+  // a fill-up is never in the future: a misread year (2028 for 2026) is dropped
+  if (out.fill_date && Date.parse(out.fill_date) > Date.now() + 864e5) delete out.fill_date
   if (!out.fill_date) delete out.fill_date
 
   // Money: 2 decimals only (3.470 is a price per litre, not RM 3.47)
@@ -1124,7 +1127,7 @@ export function parseReceipt(text) {
     return m && num(m[1]) >= 1 && num(m[1]) <= 10 ? num(m[1]) : null
   }
   const pumpPrice = priceOn(/PUMP\s*PRICE|HARGA\s*PAM/i)
-  const subsidyPrice = priceOn(/SUBSID[A-Z]*\s+P[A-Z\s]{1,5}CE|HARGA\s*SUBSIDI/i)
+  const subsidyPrice = priceOn(/SUBSID[A-Z]*\s*P[A-Z\s]{1,5}CE|HARGA\s*SUBSIDI/i)
 
   // Amount paid: the TOTAL line (the last one), else AMOUNT / JUMLAH, else the largest RM amount
   const totalLines = lines.filter((l) => /\b(?:GRAND\s*)?TOTAL\b|JUMLAH/i.test(l) && !/SUB\s*-?\s*TOTAL/i.test(l) && moneyIn(l).length)
@@ -1160,6 +1163,25 @@ export function parseReceipt(text) {
   }
   const before = balOf(/PREVIOUS\s*BAL|BAKI\s*SEBELUM/i)
   const after = balOf(/REMAINING\s*BAL|BAKI\s*TERKINI|BAKI\s*SEMASA/i)
+  // BUDI MADANI "initial receipt": the Grand Total is BEFORE the subsidy and the person
+  // pays the total less the government subsidy (e.g. 135.48 − 55.48 = 80.00). Other
+  // receipts print the total after it. The one that matches litres × subsidy price wins.
+  const subsidyLine = lines.find((l) => /GOVERNMENT\s*SUBSID|SUBSID\w*\s*\(|BUDI\w*\s+SUBSID|SUBSID\w*\s+BUDI|MADANI\)?\s*\d/i.test(l) && moneyIn(l).length)
+  const subsidyRM = subsidyLine ? moneyIn(subsidyLine).pop() : null
+  const readL = litresCandidates.find((x) => x > 0 && x < 2000)
+  if (out.amount && subsidyRM && readL) {
+    // what the person paid, as printed ("IPT 80.00", "Paid", "Bayaran")
+    const paidPrinted = lines.filter((l) => /^\W*(?:IPT|PAID|AMOUNT\s*PAID|BAYARAN|DIBAYAR)\b/i.test(l)).flatMap(moneyIn)
+    const net = Math.round((out.amount - subsidyRM) * 100) / 100
+    const options = [out.amount, net, ...paidPrinted].filter((x) => x > 0)
+    // printed paid amount that equals total − subsidy: certain
+    const sure = paidPrinted.find((x) => Math.abs(x - net) < 0.02)
+    if (sure) out.amount = sure
+    else if (subsidyPrice) {
+      const expect = readL * subsidyPrice
+      out.amount = options.reduce((a, b) => (Math.abs(b - expect) < Math.abs(a - expect) ? b : a))
+    }
+  }
   const r3 = (x) => Math.round(x * 1000) / 1000
   const okL = (x) => x > 0 && x < 2000 && (!out.amount || (out.amount / x >= 1 && out.amount / x <= 10)) // RM 1 – 10 a litre
   const byPrice = out.amount && subsidyPrice ? r3(out.amount / subsidyPrice) : null // amount ÷ subsidy price
@@ -1252,15 +1274,42 @@ export function parseReceipt(text) {
 
   // Fuel product → Description
   if (/\bDIESEL|DYNAMIC\s*DIESEL|EURO\s*5|FUELSAVE\s*DIESEL|B10|B20/i.test(t)) out.product = 'Diesel'
-  else if (/PRIMAX|V-?POWER|RON\s*9[57]|BLAZE\s*9[57]|FUEL\s*SAVE\s*9|PETROL|\bBUDI/i.test(t)) out.product = 'Petrol'
+  else if (/PRIMAX|V-?POWER|RON\s*9[57]|BLAZE\s*9[57]|FUEL\s*SAVE\s*9|PETROL|\bBUDI|MADANI/i.test(t)) out.product = 'Petrol'
 
   // Payment: subsidised diesel goes through the fleet card (KPDN / SKDS)
   // BUDI95 (RON95 subsidy on the person's MyKad, paid by their own card or cash) is not a fleet card
-  const budi = /\bBUDI/i.test(t)
+  const budi = /\bBUDI|MADANI/i.test(t)
   if (!budi && /FLEET\s*CARD|FLEETCARD|SUBSID|KPDN|SKDS|DIESEL\s*SUBSIDI|KAD\s*FLEET/i.test(t)) out.payment = 'fleet_card'
   else if (budi) out.payment = 'cash'
   else if (/\bCASH\b|TUNAI/i.test(t)) out.payment = 'cash'
 
+  return out
+}
+
+// Two reads of one photo (cleaned up, and plain): a field both agree on, or only one
+// has, is taken. When they differ, the value that can also be found in the other
+// read's text wins (a digit misread in one read is rarely misread the same way in
+// the other); for the date, the one nearest today (never in the future).
+function mergeReads(a, b, ta, tb) {
+  const out = { ...b, ...a }
+  const seen = (v, text) => {
+    if (v == null || !text) return false
+    const n = Number(v)
+    if (Number.isFinite(n) && typeof v === 'number') return [n.toFixed(2), n.toFixed(3), String(n)].some((x) => text.includes(x))
+    return text.replace(/[^A-Z0-9]/gi, '').toUpperCase().includes(String(v).replace(/[^A-Z0-9]/gi, '').toUpperCase())
+  }
+  for (const k of ['amount', 'litres', 'unit_price', 'pump_price', 'receipt_no']) {
+    if (a[k] == null || b[k] == null || a[k] === b[k]) continue
+    const inB = seen(a[k], tb)
+    const inA = seen(b[k], ta)
+    if (inA && !inB) out[k] = b[k]
+  }
+  if (a.fill_date && b.fill_date && a.fill_date !== b.fill_date) {
+    const gap = (d) => Math.abs(Date.now() - Date.parse(d))
+    out.fill_date = gap(b.fill_date) < gap(a.fill_date) ? b.fill_date : a.fill_date
+  }
+  // the price follows the amount and litres chosen
+  if (out.amount && out.litres) out.unit_price = Math.round((out.amount / out.litres) * 1000) / 1000
   return out
 }
 
@@ -1271,24 +1320,14 @@ export async function scanReceipt(file) {
     // receipt no., date) is filled in from a second read of the plain photo.
     if (file?.type?.startsWith('image/')) {
       let cleanText = ''
-      let clean = {}
       try {
         const w = await getWorker()
         cleanText = (await w.recognize(await cleanReceipt(file))).data?.text || ''
-        clean = parseReceipt(cleanText)
       } catch {
-        // could not decode / clean the photo: the plain read below
-      }
-      const missing = ['amount', 'litres', 'receipt_no', 'fill_date'].some((k) => clean[k] == null)
-      if (!missing) {
-        console.info('[receipt scan]', file.name, clean, cleanText)
-        return { ...clean, _text: cleanText }
+        // could not decode / clean the photo: the plain read only
       }
       const plainText = await readReceiptText(file)
-      const plain = parseReceipt(plainText)
-      const draft = { ...plain, ...Object.fromEntries(Object.entries(clean).filter(([, v]) => v != null)) }
-      // the price follows the amount and litres actually chosen
-      if (draft.amount && draft.litres) draft.unit_price = Math.round((draft.amount / draft.litres) * 1000) / 1000
+      const draft = mergeReads(parseReceipt(cleanText), parseReceipt(plainText), cleanText, plainText)
       console.info('[receipt scan]', file.name, draft, cleanText, plainText)
       return { ...draft, _text: cleanText + '\n----\n' + plainText }
     }
