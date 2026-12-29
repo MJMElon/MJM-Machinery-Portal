@@ -9,6 +9,8 @@ import {
   cardLabel,
   compressReceipt,
   createClaimWithLines,
+  handOverClaim,
+  deleteClaim,
   getTopup,
   regKey,
   topupNo,
@@ -84,13 +86,16 @@ function Unit({ unit, left, children }) {
   )
 }
 
-export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: initialLines, onSaved, onCancel }) {
+export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: initialLines, people = null, onSaved, onCancel }) {
+  // Name: the user's own; an admin (people given) may choose another person, e.g. a driver who is away
+  const [forId, setForId] = useState(user.id)
+  const forOther = !claim && forId !== user.id
   // Vehicle list: the vehicles this person drives (Machinery Profile →
   // drivers), whichever company they belong to, plus the general-use vehicles
   // of this company and those of other companies shared with it (Machinery
   // Profile → "Also for fuel claims of"); a vehicle already on the claim stays
   // listed. Own vehicle of this company first, so a new row starts with it.
-  const drives = (v) => Boolean(v.driver_ids?.includes(user.id) || v.driver_id === user.id)
+  const drives = (v) => Boolean(v.driver_ids?.includes(forId) || v.driver_id === forId)
   // Active and Insurance-only vehicles (HQ cars are often Insurance only); not Inactive ones.
   const inUse = (v) => (v.status ? v.status !== 'inactive' : v.is_active)
   // a general car of this company, or one of another company shared with this company
@@ -475,12 +480,23 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
       const wasDraft = draftable // new, draft or recorded
       const next = claim && !wasDraft ? undefined : status // only a new claim, a draft or a recorded claim changes status here
       const header = { submitted_on: submittedOn, notes: claim?.notes || '', status: next, from: claim?.status }
-      const id = claim ? (await updateClaimWithLines(claim.id, header, prepared), claim.id) : await createClaimWithLines(company.id, user.id, header, prepared)
+      // for another person: saved as my draft with its receipts, then handed over (and submitted)
+      const id = claim
+        ? (await updateClaimWithLines(claim.id, header, prepared), claim.id)
+        : await createClaimWithLines(company.id, user.id, forOther ? { ...header, status: 'draft' } : header, prepared)
+      if (forOther) {
+        try {
+          await handOverClaim(id, forId, status === 'pending')
+        } catch (e) {
+          await deleteClaim(id).catch(() => {}) // not handed over: no half-made claim left behind
+          throw e
+        }
+      }
       // more files taken off a row: their files go too
       const kept = new Set(prepared.flatMap((l) => [l.receipt_path, ...(l.more_receipts || [])]))
       ;(initialLines || []).flatMap((l) => [l.receipt_path, ...(l.more_receipts || [])]).filter((p) => p && !kept.has(p)).forEach(removeReceipt)
       if ((!claim || wasDraft) && status === 'pending') notifyClaim(id) // email the approvers about the submitted claim
-      onSaved(id)
+      onSaved(id, { handedOver: forOther })
     } catch (err) {
       uploaded.forEach(removeReceipt)
       setError(err.message || 'Could not save. Please try again.')
@@ -558,8 +574,22 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
             <F label="Company">
               <input value={company.name} disabled className={inputCls} />
             </F>
-            <F label="Name">
-              <input value={user.fullName || user.email} disabled className={inputCls} />
+            <F label="Name" hint={forOther ? 'Submitted for this person: the claim goes to their claims' : null}>
+              {people && !claim ? (
+                <select value={forId} onChange={(e) => setForId(e.target.value)} className={inputCls}>
+                  <option value={user.id}>{user.fullName || user.email} (me)</option>
+                  {[...people]
+                    .filter((p) => p.user_id !== user.id)
+                    .sort((a, b) => (a.full_name || a.email || '').localeCompare(b.full_name || b.email || ''))
+                    .map((p) => (
+                      <option key={p.user_id} value={p.user_id}>
+                        {p.full_name || p.email}
+                      </option>
+                    ))}
+                </select>
+              ) : (
+                <input value={user.fullName || user.email} disabled className={inputCls} />
+              )}
             </F>
             <F label="Total amount">
               <input value={money(total)} disabled className={`${inputCls} font-semibold`} />
