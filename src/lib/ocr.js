@@ -182,6 +182,123 @@ async function prepare(file) {
   return canvas
 }
 
+// A receipt photographed on a table (marble, wood, a pattern): the reader
+// mixes the background into the text. So: (1) cut out the receipt — the
+// light strip whose columns are mostly bright, then the rows where it is
+// lighter than the table beside it; (2) enlarge it; (3) turn it into black
+// and white against the light around each spot (adaptive threshold), which
+// also clears shadows. Falls back to the whole photo when no strip is found.
+export async function cleanReceipt(file) {
+  const bmp = await createImageBitmap(file)
+  // work on a small grey copy to find the receipt
+  const sm = Math.min(1, 900 / Math.max(bmp.width, bmp.height))
+  const w = Math.max(1, Math.round(bmp.width * sm))
+  const h = Math.max(1, Math.round(bmp.height * sm))
+  const c0 = document.createElement('canvas')
+  c0.width = w
+  c0.height = h
+  const x0c = c0.getContext('2d', { willReadFrequently: true })
+  x0c.drawImage(bmp, 0, 0, w, h)
+  const d0 = x0c.getImageData(0, 0, w, h).data
+  const g = new Float32Array(w * h)
+  const hist = new Uint32Array(256)
+  for (let i = 0, p = 0; i < g.length; i++, p += 4) {
+    g[i] = 0.299 * d0[p] + 0.587 * d0[p + 1] + 0.114 * d0[p + 2]
+    hist[g[i] | 0]++
+  }
+  let acc = 0
+  let p75 = 255
+  for (let v = 0; v < 256; v++) {
+    acc += hist[v]
+    if (acc >= g.length * 0.75) {
+      p75 = v
+      break
+    }
+  }
+  // the longest run of indexes where ok(i) holds; gaps up to `gap` long do not break it
+  const longest = (n, ok, gap = 0) => {
+    let best = [0, n - 1, 0]
+    let start = -1
+    let last = -1
+    for (let i = 0; i <= n; i++) {
+      if (i < n && ok(i)) {
+        if (start < 0) start = i
+        last = i
+      } else if (start >= 0 && (i === n || i - last > gap)) {
+        if (last - start + 1 > best[2]) best = [start, last, last - start + 1]
+        start = -1
+      }
+    }
+    return best[2] ? best : null
+  }
+  let cx0 = 0
+  let cx1 = w - 1
+  let cy0 = 0
+  let cy1 = h - 1
+  const colBright = (x) => {
+    let n = 0
+    for (let y = 0; y < h; y++) if (g[y * w + x] > p75) n++
+    return n / h > 0.3 // shadows on the receipt: not every column is bright all the way
+  }
+  const cols = longest(w, colBright, Math.round(w * 0.03))
+  if (cols && cols[2] > w * 0.15 && cols[2] < w * 0.97) {
+    ;[cx0, cx1] = cols
+    const rowOk = (y) => {
+      let a = 0
+      let b = 0
+      let nb = 0
+      for (let x = cx0; x <= cx1; x++) a += g[y * w + x]
+      for (let x = 0; x < w; x++) if (x < cx0 - 5 || x > cx1 + 5) (b += g[y * w + x]), nb++
+      return !nb || a / (cx1 - cx0 + 1) > b / nb + 15
+    }
+    const rows = longest(h, rowOk, Math.round(h * 0.02))
+    if (rows && rows[2] > h * 0.2) [cy0, cy1] = rows
+  }
+  // crop on the full photo, enlarged (long side about 2400 px, at most 3×)
+  const sx = cx0 / sm
+  const sy = cy0 / sm
+  const sw = (cx1 - cx0 + 1) / sm
+  const sh = (cy1 - cy0 + 1) / sm
+  const scale = Math.min(3, Math.max(1, 2400 / Math.max(sw, sh)))
+  const W = Math.round(sw * scale)
+  const H = Math.round(sh * scale)
+  const c = document.createElement('canvas')
+  c.width = W
+  c.height = H
+  const ctx = c.getContext('2d', { willReadFrequently: true })
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(bmp, sx, sy, sw, sh, 0, 0, W, H)
+  const img = ctx.getImageData(0, 0, W, H)
+  const d = img.data
+  const G = new Float32Array(W * H)
+  for (let i = 0, p = 0; i < G.length; i++, p += 4) G[i] = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2]
+  // integral image → mean of the box around each pixel
+  const I = new Float64Array((W + 1) * (H + 1))
+  for (let y = 1; y <= H; y++) {
+    let row = 0
+    for (let x = 1; x <= W; x++) {
+      row += G[(y - 1) * W + (x - 1)]
+      I[y * (W + 1) + x] = I[(y - 1) * (W + 1) + x] + row
+    }
+  }
+  const r = Math.max(8, Math.round(Math.min(W, H) / 60))
+  for (let y = 0; y < H; y++) {
+    const ya = Math.max(0, y - r)
+    const yb = Math.min(H, y + r + 1)
+    for (let x = 0; x < W; x++) {
+      const xa = Math.max(0, x - r)
+      const xb = Math.min(W, x + r + 1)
+      const sum = I[yb * (W + 1) + xb] - I[ya * (W + 1) + xb] - I[yb * (W + 1) + xa] + I[ya * (W + 1) + xa]
+      const mean = sum / ((yb - ya) * (xb - xa))
+      const v = G[y * W + x] < mean - 10 ? 0 : 255
+      const p = (y * W + x) * 4
+      d[p] = d[p + 1] = d[p + 2] = v
+    }
+  }
+  ctx.putImageData(img, 0, 0)
+  return c
+}
+
 // ---- words on a photo (number plates, machine code labels) ---------------------
 // A reader for capital letters and digits that looks for text anywhere in the
 // picture. Malaysian plates are white on black and labels black on white, so the
@@ -932,7 +1049,16 @@ const num = (s) => Number(String(s).replace(/,/g, ''))
  * receipt text. Anything it is not sure about is left empty.
  */
 export function parseReceipt(text) {
-  const t = (text || '').replace(/\r/g, '')
+  // Common reader slips on thermal receipts: "KM124.50" / "FM1.99" for RM,
+  // "124.%0" for 124.50, "RM53. 10" with a space after the point.
+  const t = (text || '')
+    .replace(/\r/g, '')
+    .replace(/(^|[^A-Z0-9])[KFH]M(?=\s?-?\d)/gim, '$1RM')
+    .replace(/(\d)\.%(\d)/g, '$1.5$2')
+    .replace(/RM[Il|](?=[.\s]*\d)/g, 'RM1')
+    .replace(/RM\/(?=\d)/g, 'RM7')
+    .replace(/\$(?=\d{3})/g, '5')
+    .replace(/(\d)\.\s(\d{2,3})\b/g, '$1.$2')
   const lines = t.split('\n').map((l) => l.trim()).filter(Boolean)
   const out = {}
 
@@ -959,7 +1085,7 @@ export function parseReceipt(text) {
       const d = toIso(b[1], b[2], b[3])
       if (d) return d
     }
-    for (const c of src.matchAll(/\b(\d{1,2})[ \t/-]*([A-Za-z]{3})[A-Za-z]*[ \t/,-]*(\d{4}|\d{2})\b/g)) {
+    for (const c of src.matchAll(/\b(\d{1,2})[ \t/-]*([A-Za-z]{3})[A-Za-z]*[ \t/,-]*(\d{4}|\d{2})(?!\d)/g)) {
       const d = MON[c[2].toUpperCase()] && toIso(c[3], MON[c[2].toUpperCase()], c[1])
       if (d) return d
     }
@@ -968,36 +1094,105 @@ export function parseReceipt(text) {
   // The value may be on the label's line or the next one (Setel: "Created on").
   const di = lines.findIndex((l) => /\b(DATE|TARIKH|TKH|DT|CREATED\s*ON)\b/i.test(l))
   out.fill_date = (di >= 0 && (findDate(lines[di]) || findDate(lines[di + 1] || ''))) || findDate(t) || undefined
+  // Last resort, dotted thermal fonts: "30NOV2026" read as "JUNOV2U26" — letters that look
+  // like digits are turned back (J→3, U/O/D→0, Z→2, S→5…); only a date not in the future, within a year.
+  if (!out.fill_date) {
+    const DIG = { J: '3', U: '0', O: '0', D: '0', Q: '0', I: '1', L: '1', T: '7', Z: '2', S: '5', B: '8', G: '6' }
+    const dig = (x) => x.toUpperCase().replace(/[JUODQILTZSBG]/g, (ch) => DIG[ch])
+    for (const m of t.matchAll(/([0-9JUODQILTZSBG]{1,2})[\s.-]*(JAN|FEB|MA[CR]|APR|MA[YI]|JUN|JUL|AUG|OGO|SEP|OCT|OKT|N[O0]V|DEC|DIS)[\s.-]*(2[0-9JUODQILTZSBG]{3})/gi)) {
+      const iso = toIso(dig(m[3]), MON[m[2].toUpperCase().replace('0', 'O')], dig(m[1]))
+      const ms = iso && Date.parse(iso)
+      if (iso && ms <= Date.now() + 864e5 && ms > Date.now() - 366 * 864e5) {
+        out.fill_date = iso
+        break
+      }
+    }
+  }
   if (!out.fill_date) delete out.fill_date
 
-  // Litres: "12.345 L", "LITRE 45.67", "45.67 LTR", "QTY 40.12"
-  const lit =
-    t.match(/(\d{1,3}(?:[.,]\d{1,3})?)[ \t]*(?:L|LTR|LTRS|LITRE|LITRES|LITER)\b/i) ||
-    t.match(/(?:LITRE|LITRES|LITER|LTR|QTY|VOLUME|VOL)[ \t]*[:=]?[ \t]*(\d{1,3}(?:[.,]\d{1,3})?)/i)
-  if (lit && num(lit[1]) > 0 && num(lit[1]) < 2000) out.litres = num(lit[1])
+  // Money: 2 decimals only (3.470 is a price per litre, not RM 3.47)
+  const MONEY = /(\d{1,5}(?:,\d{3})*\.\d{2})(?!\d)/g
+  const moneyIn = (l) => [...fix2(l).matchAll(MONEY)].map((m) => num(m[1]))
+  function fix2(x) {
+    return x.replace(/(\d)[Oo](?=\d|\b)/g, '$10')
+  }
+  // Price per litre: "RM3.470/L", "@RM1.990/ltr", "3.47/1"
+  const PER_L = /(?:RM)?\s*(\d\.\d{2,3})\s*\/\s*(?:L|LTR|LITRE|1|I|l)\b/i
+  const priceOn = (re) => {
+    const l = lines.find((x) => re.test(x))
+    const m = l && fix2(l).match(/(\d\.\d{2,3})/)
+    return m && num(m[1]) >= 1 && num(m[1]) <= 10 ? num(m[1]) : null
+  }
+  const pumpPrice = priceOn(/PUMP\s*PRICE|HARGA\s*PAM/i)
+  const subsidyPrice = priceOn(/SUBSID[A-Z]*\s+P[A-Z\s]{1,5}CE|HARGA\s*SUBSIDI/i)
 
-  // Unit price: "RM 2.15 /L", "PRICE 3.350", "@ 2.05"
-  const up =
-    t.match(/(\d\.\d{2,3})\s*(?:\/|PER)\s*L/i) ||
-    t.match(/(?:UNIT\s*PRICE|PRICE|@|RATE)\s*[:=]?\s*(?:RM)?\s*(\d\.\d{2,3})/i)
-  if (up && num(up[1]) >= 1 && num(up[1]) <= 10) out.unit_price = num(up[1])
-
-  // Amount: the "TOTAL" line, else the largest RM amount
-  const totalLine = lines.find((l) => /TOTAL|AMOUNT|JUMLAH/i.test(l) && /\d/.test(l) && !/SUB\s*TOTAL/i.test(l))
-  const fromTotal = totalLine && totalLine.match(/(\d{1,5}(?:,\d{3})*\.\d{2})/g)
-  if (fromTotal) out.amount = num(fromTotal[fromTotal.length - 1])
+  // Amount paid: the TOTAL line (the last one), else AMOUNT / JUMLAH, else the largest RM amount
+  const totalLines = lines.filter((l) => /\b(?:GRAND\s*)?TOTAL\b|JUMLAH/i.test(l) && !/SUB\s*-?\s*TOTAL/i.test(l) && moneyIn(l).length)
+  const otherLines = lines.filter((l) => /TOTAL|AMOUNT|JUMLAH/i.test(l) && !/SUB\s*TOTAL/i.test(l) && moneyIn(l).length)
+  // the paid-by line ("Card RM71.40", "Cash RM50.00") when there is no TOTAL
+  const paidLines = lines.filter((l) => /\b(?:CARD|CASH|TUNAI|VISA|MASTER|DEBIT|CREDIT|E-?WALLET|TNG|BOOST)\b[^A-Z0-9]{0,6}RM/i.test(l) && moneyIn(l).length)
+  const amountLine = totalLines[totalLines.length - 1] || paidLines[paidLines.length - 1] || otherLines[0]
+  // no total read: the fuel line less the subsidy / discount line ("FuelSave 95 RM124.50", "BUDI95 Subsidy -RM53.10")
+  const grossLine = lines.find((l) => /FUEL\s*SAVE|PRIMAX|V-?POWER|DIESEL|RON\s*9|BLAZE|PUMP\s*\d/i.test(l) && moneyIn(l).length)
+  const lessLine = lines.find((l) => /-\s*RM\s*\d/i.test(fix2(l)))
+  if (amountLine) out.amount = moneyIn(amountLine).pop()
+  else if (grossLine && lessLine && moneyIn(lessLine).length) out.amount = Math.round((moneyIn(grossLine).pop() - moneyIn(lessLine).pop()) * 100) / 100
   else {
-    const amounts = [...t.matchAll(/RM\s*(\d{1,5}(?:,\d{3})*\.\d{2})/gi)].map((m) => num(m[1]))
+    const amounts = [...fix2(t).matchAll(/RM\s*(\d{1,5}(?:,\d{3})*\.\d{2})(?!\d)/gi)].map((m) => num(m[1]))
     if (amounts.length) out.amount = Math.max(...amounts)
   }
-  // If we have litres and unit price but no amount (or vice versa), fill the gap
-  if (out.unit_price) out.pump_price = out.unit_price // as printed (on a subsidised receipt: the pump price)
+
+  // Litres: "35.880ltr", "35.880 L", "LITRE 45.67", "QTY 40.12" (the reader may give "1tr" / "Itr")
+  const litresCandidates = []
+  for (const m of fix2(t).matchAll(/(\d{1,3}[.,]\d{1,3})[ \t]*(?:L|LTR|LTRS|LITRE|LITRES|LITER|1TR|ITR|lTR)(?![A-Z0-9])/gi)) {
+    // not a balance ("Previous Bal 185.790L")
+    const lineOf = lines.find((l) => l.includes(m[1])) || ''
+    if (!/BAL|BAKI/i.test(lineOf)) litresCandidates.push(num(m[1]))
+  }
+  const lab = fix2(t).match(/(?:LITRE|LITRES|LITER|LTR|QTY|VOLUME|VOL)[ \t]*[:=]?[ \t]*(\d{1,3}(?:[.,]\d{1,3})?)/i)
+  if (lab) litresCandidates.push(num(lab[1]))
+  // Worked out when the litres line cannot be read: subsidy balance before − after,
+  // amount ÷ subsidy price, the pump-price line ÷ the pump price
+  const balOf = (re) => {
+    const l = lines.find((x) => re.test(x))
+    const m = l && fix2(l).replace(/(\d)\.\s+(\d)/g, '$1.$2').match(/(\d{1,4}\.\d{2,3})/)
+    return m ? num(m[1]) : null
+  }
+  const before = balOf(/PREVIOUS\s*BAL|BAKI\s*SEBELUM/i)
+  const after = balOf(/REMAINING\s*BAL|BAKI\s*TERKINI|BAKI\s*SEMASA/i)
+  const r3 = (x) => Math.round(x * 1000) / 1000
+  const okL = (x) => x > 0 && x < 2000 && (!out.amount || (out.amount / x >= 1 && out.amount / x <= 10)) // RM 1 – 10 a litre
+  const byPrice = out.amount && subsidyPrice ? r3(out.amount / subsidyPrice) : null // amount ÷ subsidy price
+  const fuelLine = lines.find((l) => /FUEL\s*SAVE|PRIMAX|V-?POWER|DIESEL|RON\s*9|BLAZE|PUMP\s*\d/i.test(l) && moneyIn(l).length)
+  const byPump = fuelLine && pumpPrice ? r3(moneyIn(fuelLine).pop() / pumpPrice) : null // fuel line ÷ pump price
+  const byBal = before != null && after != null && before > after ? r3(before - after) : null // subsidy balance used
+  const worked = [byPrice, byPump, byBal].filter((x) => x != null && okL(x))
+  const near = (a, b) => Math.abs(a - b) <= 0.05
+  const agrees = (x) => worked.some((w) => near(w, x))
+  // 1. a litres figure read that the receipt's other numbers agree with
+  // 2. two worked-out figures that agree
+  // 3. amount ÷ subsidy price
+  // 4. a litres figure read (RM 1 – 10 a litre)
+  // 5. any worked-out figure
+  const pair = worked.find((w, i) => worked.some((v, k) => k !== i && near(v, w)))
+  const litres =
+    litresCandidates.find((x) => okL(x) && agrees(x)) ?? pair ?? (byPrice != null && okL(byPrice) ? byPrice : null) ?? litresCandidates.find(okL) ?? worked[0]
+  // worked out from a price (3 decimals at most): 2 decimals, e.g. 35.879 → 35.88
+  if (litres != null) out.litres = litres === byPrice || litres === byPump ? Math.round(litres * 100) / 100 : r3(litres)
+
+  // Unit price: the price actually paid (subsidy price on a subsidised receipt), else as printed
+  const up = fix2(t).match(PER_L) || fix2(t).match(/(?:UNIT\s*PRICE|PRICE|@|RATE)\s*[:=]?\s*(?:RM)?\s*(\d\.\d{2,3})/i)
+  const printed = up && num(up[1]) >= 1 && num(up[1]) <= 10 ? num(up[1]) : null
+  out.pump_price = pumpPrice || (printed && printed !== subsidyPrice ? printed : null) || undefined // as printed (on a subsidised receipt: the pump price)
+  out.unit_price = subsidyPrice || printed || undefined
+  if (!out.pump_price) delete out.pump_price
+  if (!out.unit_price) delete out.unit_price
   if (out.litres && out.unit_price && !out.amount) {
     out.amount = Math.round(out.litres * out.unit_price * 100) / 100
     out.amount_from_price = true // a guess: wrong for a subsidised fleet card fill-up
   }
   if (out.litres && out.amount && !out.unit_price) out.unit_price = Math.round((out.amount / out.litres) * 1000) / 1000
-  // Subsidised receipts (MySubsidy / KPDN) print the pump price but charge
+  // Subsidised receipts (BUDI95, MySubsidy / KPDN) print the pump price but charge
   // less: the claim keeps the price actually paid.
   if (out.litres && out.amount && out.unit_price && Math.abs(out.litres * out.unit_price - out.amount) > 0.05)
     out.unit_price = Math.round((out.amount / out.litres) * 1000) / 1000
@@ -1018,7 +1213,8 @@ export function parseReceipt(text) {
     /\bINV(?:OICE)?\b/i,
     // Setel / SmartPay e-receipts (top-ups): "Order number" with the id on the next line
     /\bORDER\s*(?:NO|NUM|NUMBER|ID|REF)\b/i,
-    /\b(?:RECEIPT|RCPT|RESIT|BIL|BILL|DOC(?:UMENT)?|TRANS(?:ACTION)?|TXN|REF(?:ERENCE)?|TICKET|SLIP|CHIT)\b/i
+    /\b(?:RECEIPT|RCPT|RESIT|BIL|BILL)\b/i,
+    /\b(?:DOC(?:UMENT)?|TRANS(?:ACTION)?|TXN|REF(?:ERENCE)?|TICKET|SLIP|CHIT)\b/i
   ]
   const TAIL = /^\s*(?:NO|NUM|NUMBER|#|ID)?\s*[:.#-]?\s*/i
   const pick = (x) => {
@@ -1035,7 +1231,9 @@ export function parseReceipt(text) {
       if (m) hits.push([i, l.slice(m.index + m[0].length).replace(TAIL, '')])
     })
     for (const [, rest] of hits) if ((rn = pick(rest))) break
-    for (const [i] of hits) if (!rn && (rn = pick(lines[i + 1] || '') || pick(lines[i + 2] || ''))) break
+    // the value on the next line(s) only for a label ("Order number", "Invoice No"), not a bare title ("INVOICE")
+    for (const [i] of hits)
+      if (!rn && /\b(?:NO|NUM|NUMBER|#|ID)\b|ORDER/i.test(lines[i]) && (rn = pick(lines[i + 1] || '') || pick(lines[i + 2] || ''))) break
     if (rn) break
   }
   if (!rn) {
@@ -1047,13 +1245,20 @@ export function parseReceipt(text) {
   // Station brand
   const brand = t.match(/\b(PETRONAS|SHELL|PETRON|CALTEX|BHP|CHEVRON|ESSO)\b/i)
   if (brand) out.station = brand[1][0].toUpperCase() + brand[1].slice(1).toLowerCase()
+  // no brand name printed (the logo is a picture): from the fuel names
+  else if (/FUEL\s*SAVE|V-?POWER/i.test(t)) out.station = 'Shell'
+  else if (/PRIMAX|DYNAMIC\s*DIESEL/i.test(t)) out.station = 'Petronas'
+  else if (/BLAZE|TURBO\s*DIESEL/i.test(t)) out.station = 'Petron'
 
   // Fuel product → Description
   if (/\bDIESEL|DYNAMIC\s*DIESEL|EURO\s*5|FUELSAVE\s*DIESEL|B10|B20/i.test(t)) out.product = 'Diesel'
-  else if (/PRIMAX|V-?POWER|RON\s*9[57]|BLAZE\s*9[57]|FUELSAVE\s*95|PETROL/i.test(t)) out.product = 'Petrol'
+  else if (/PRIMAX|V-?POWER|RON\s*9[57]|BLAZE\s*9[57]|FUEL\s*SAVE\s*9|PETROL|\bBUDI/i.test(t)) out.product = 'Petrol'
 
   // Payment: subsidised diesel goes through the fleet card (KPDN / SKDS)
-  if (/FLEET\s*CARD|FLEETCARD|SUBSID|KPDN|SKDS|DIESEL\s*SUBSIDI|KAD\s*FLEET/i.test(t)) out.payment = 'fleet_card'
+  // BUDI95 (RON95 subsidy on the person's MyKad, paid by their own card or cash) is not a fleet card
+  const budi = /\bBUDI/i.test(t)
+  if (!budi && /FLEET\s*CARD|FLEETCARD|SUBSID|KPDN|SKDS|DIESEL\s*SUBSIDI|KAD\s*FLEET/i.test(t)) out.payment = 'fleet_card'
+  else if (budi) out.payment = 'cash'
   else if (/\bCASH\b|TUNAI/i.test(t)) out.payment = 'cash'
 
   return out
@@ -1062,6 +1267,31 @@ export function parseReceipt(text) {
 /** Scan one receipt file → draft line fields; `_text` is what was read, `_error` why it failed. */
 export async function scanReceipt(file) {
   try {
+    // A photo: read the cleaned-up receipt first; what it misses (amount, litres,
+    // receipt no., date) is filled in from a second read of the plain photo.
+    if (file?.type?.startsWith('image/')) {
+      let cleanText = ''
+      let clean = {}
+      try {
+        const w = await getWorker()
+        cleanText = (await w.recognize(await cleanReceipt(file))).data?.text || ''
+        clean = parseReceipt(cleanText)
+      } catch {
+        // could not decode / clean the photo: the plain read below
+      }
+      const missing = ['amount', 'litres', 'receipt_no', 'fill_date'].some((k) => clean[k] == null)
+      if (!missing) {
+        console.info('[receipt scan]', file.name, clean, cleanText)
+        return { ...clean, _text: cleanText }
+      }
+      const plainText = await readReceiptText(file)
+      const plain = parseReceipt(plainText)
+      const draft = { ...plain, ...Object.fromEntries(Object.entries(clean).filter(([, v]) => v != null)) }
+      // the price follows the amount and litres actually chosen
+      if (draft.amount && draft.litres) draft.unit_price = Math.round((draft.amount / draft.litres) * 1000) / 1000
+      console.info('[receipt scan]', file.name, draft, cleanText, plainText)
+      return { ...draft, _text: cleanText + '\n----\n' + plainText }
+    }
     const text = await readReceiptText(file)
     const draft = parseReceipt(text)
     console.info('[receipt scan]', file.name, draft, text)
