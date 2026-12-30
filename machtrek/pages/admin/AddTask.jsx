@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { addManualTask, listAreas, listOperators, listMachines, listCompanies, listPieceRates, kerjaJamRate } from '../../db/repo.js'
+import { addManualTask, listAreas, listOperators, listMachines, listCompanies, listPieceRates, workChoices } from '../../db/repo.js'
 import { getMeta } from '../../db/database.js'
 import { CreatedBy, GpsSource } from '../../db/models.js'
 import { fromLocalInput, toLocalInput, formatMoney, formatRate, formatLatLng, parseLatLng, personName } from '../../lib/format.js'
@@ -178,9 +178,9 @@ export default function AddTask() {
     [shared.machineId],
     []
   )
-  // "Kerja jam" (the machine's hourly rate) is offered with the machine's rates.
+  // The machine's own piece rates (Kerja jam only for a machine without an hour rate)
   const rateOptions = useMemo(
-    () => (shared.machineId ? [kerjaJamRate((machines || []).find((m) => m.id === shared.machineId), rates), ...(rates || [])] : []),
+    () => workChoices((machines || []).find((m) => m.id === shared.machineId), rates),
     [shared.machineId, machines, rates]
   )
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { addManualTask, listAreas, listOperators, listMachines, listCompanies, listPieceRates, kerjaJamRate, KERJA_JAM_ID } from '../../db/repo.js'
+import { addManualTask, listAreas, listOperators, listMachines, listCompanies, listPieceRates, workChoices, KERJA_JAM_ID } from '../../db/repo.js'
 import { getMeta } from '../../db/database.js'
 import { CreatedBy, GpsSource } from '../../db/models.js'
 import { fromLocalInput, toLocalInput, formatMoney, formatLatLng, parseLatLng, personName } from '../../lib/format.js'
@@ -240,7 +240,7 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
   const areaCompany = machine?.companyId || operator?.companyId || companyId
   const areas = useLiveQuery(() => (areaCompany ? listAreas({ companyId: areaCompany }) : Promise.resolve([])), [areaCompany], [])
   const rates = useLiveQuery(() => (mId ? listPieceRates({ machineId: mId }) : Promise.resolve([])), [mId], [])
-  const rateChoices = useMemo(() => (machine ? [kerjaJamRate(machine, rates), ...(rates || [])] : []), [machine, rates])
+  const rateChoices = useMemo(() => workChoices(machine, rates), [machine, rates])
 
   const setRow = (key, patch) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)))
   // choosing the work also sets its unit (still changeable)

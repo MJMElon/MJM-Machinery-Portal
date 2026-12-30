@@ -16,7 +16,7 @@ import {
 } from './models.js'
 import { uuid } from '../lib/uuid.js'
 import { dayKeyOf, monthKeyOf, minRetainedMonthKey } from '../lib/format.js'
-import { isDistanceUnit } from '../lib/dashboard.js'
+import { isDistanceUnit, isHourUnit } from '../lib/dashboard.js'
 import { minutesBetween } from '../lib/duration.js'
 import { hashPin, normalizePin, pinHashCandidates } from '../lib/crypto.js'
 import { emitChange } from '../sync/bus.js'
@@ -577,6 +577,18 @@ export const KERJA_JAM_ID = 'kerja-jam'
 // Its price: the machine's hourly rate, else its own piece rate in hours (lib/claimRate.js).
 export function kerjaJamRate(machine, machineRates = []) {
   return { id: KERJA_JAM_ID, name: HOURLY_RATE_NAME, unit: HOURLY_RATE_UNIT, price: hourRateOf(machine, machineRates), active: true }
+}
+/**
+ * The work a record of this machine can be: the machine's OWN piece rates (Machinery Piece Rate).
+ * "Kerja jam" is added only for a machine that has no rate counted in hours of its own (else its
+ * own hour rate, e.g. "All Other Works · jam", is that work). `keepId`: a record already saved as
+ * Kerja jam keeps it in the list.
+ */
+export function workChoices(machine, machineRates = [], keepId = null) {
+  const own = machineRates || []
+  if (!machine) return []
+  const hasHour = own.some((r) => r.active !== false && isHourUnit(r.unit))
+  return !hasHour || keepId === KERJA_JAM_ID ? [kerjaJamRate(machine, own), ...own] : own
 }
 // The "Kerja jam" rate isn't a real row — its sentinel id must never reach the
 // task's piece_rate_id (a uuid column on the server). Store null but keep the
