@@ -157,7 +157,8 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
   const [noteText, setNoteText] = useState('')
   const [noteAt, setNoteAt] = useState(null) // where the remark's book icon is on the screen
   const [opId, setOpId] = useState(operatorId)
-  // The people ticked as operators in MachTrek → User setting of this company: only they are
+  // The operators of MachTrek → User setting of this company (Show on ticked, or a machine in
+  // their Machine list, e.g. an operator whose records the office keys in): only they are
   // offered as the operator (null = not known: no signal, or the list could not be read).
   const { user } = useAuth()
   const listCompany = companyId || user?.companyId || ''
@@ -167,7 +168,7 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
     setTicked(null)
     if (!supabase || !listCompany) return
     supabase.rpc('machinery_machtrek_users', { p_company: listCompany }).then(({ data, error }) => {
-      if (live && !error && Array.isArray(data)) setTicked(new Set(data.filter((u) => u.role === 'operator').map((u) => u.user_id)))
+      if (live && !error && Array.isArray(data)) setTicked(new Set(data.filter((u) => u.role === 'operator' || (u.machine_ids || []).length > 0).map((u) => u.user_id)))
     })
     return () => {
       live = false
@@ -441,7 +442,7 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
             <label className={`block ${byMachine ? 'sm:order-2' : ''}`}>
               <span className={label}>Operator</span>
               <select value={opId} onChange={(e) => setOpId(e.target.value)} disabled={Boolean(operatorId) || (byMachine && !mId)} className={input}>
-                <option value="">{byMachine && !mId ? 'Choose a machine first' : opChoices.length ? 'Choose operator…' : ticked ? 'No operator ticked in MachTrek User setting' : 'No operators'}</option>
+                <option value="">{byMachine && !mId ? 'Choose a machine first' : opChoices.length ? 'Choose operator…' : ticked ? 'No operator: give the person a machine in MachTrek User setting' : 'No operators'}</option>
                 {opChoices.map((o) => (
                   <option key={o.id} value={o.id}>
                     {plainName(o.name)}
