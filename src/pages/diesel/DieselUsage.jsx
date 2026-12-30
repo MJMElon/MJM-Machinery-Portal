@@ -163,6 +163,9 @@ export default function DieselUsage() {
   // The report follows the filters straight away; Search reloads the data.
   const draft = { cardF, driverF, vehicleF, typeF, machineF, locF, tankF, coF, from, to }
   const [printing, setPrinting] = useState(false)
+  const [setMenu, setSetMenu] = useState(null) // the combination whose Edit is open (press and hold)
+  const holdTimer = useRef(null)
+  const held = useRef(false)
   const [printOpen, setPrintOpen] = useState(false) // the Print button's list
   const [filtersOpen, setFiltersOpen] = useState(false) // the filter icon beside the driver tabs
   const [printStep, setPrintStep] = useState('') // 'Receipts 3/12…' while a printout is prepared
@@ -550,7 +553,9 @@ export default function DieselUsage() {
   // The dashboard (HQ chart view) is always the whole year of its Year box, not From / To.
   const hqChart = monthTab // the whole year of the Year box, not From / To
   // a combination tab: its drivers take the place of the Driver filter
-  const B = cardTab && activeSet ? { ...draft, driverF: activeSet.drivers || [] } : draft
+  // A combination: its drivers, across all companies. No combination ("This company"): this
+  // company only, unless companies are ticked in the filter.
+  const B = cardTab ? (activeSet ? { ...draft, driverF: activeSet.drivers || [] } : { ...draft, coF: draft.coF.length ? draft.coF : [company.id] }) : draft
   const A = hqChart ? { ...B, from: `${dashYear}-01-01`, to: `${dashYear}-12-31` } : B
   const dashYears = [...new Set([Number(today().slice(0, 4)), dashYear, ...fills.map((f) => Number(String(f.fill_date).slice(0, 4))).filter(Boolean)])].sort((a, b) => b - a)
   const inRange = (d) => (!A.from || d >= A.from) && (!A.to || d <= A.to)
@@ -688,7 +693,7 @@ export default function DieselUsage() {
 
   // printout title: the combination's name (e.g. HQ Vehicle; All Drivers when none) + Fuel Usage Record
   const recordTitle = `${activeSet ? activeSet.name : 'All Drivers'} Fuel Usage Record`
-  const tabName = cardTab ? `Fleet Card Vehicle${activeSet ? ` · ${activeSet.name}` : ' · All drivers'}` : 'Estate Machinery'
+  const tabName = cardTab ? `Fleet Card Vehicle${activeSet ? ` · ${activeSet.name}` : ' · This company'}` : 'Estate Machinery'
   const dashTitle = activeSet ? activeSet.name : 'Fleet Card Fuel Usage'
   const names = (vals, opts, all) => (vals.length ? vals.map((v) => opts.find((o) => o.value === v)?.label).filter(Boolean).join(', ') : all)
   const filterLines =
@@ -813,7 +818,7 @@ export default function DieselUsage() {
     try {
       await printElement(dashBox.current, {
         title: `${dashTitle} · ${year}`,
-        lines: [`${company.name} · ${activeSet ? activeSet.name : 'All drivers'} · January – December ${year}`, ...filterLines, `Printed ${day(today())}`],
+        lines: [`${company.name} · ${activeSet ? activeSet.name : company.name} · January – December ${year}`, ...filterLines, `Printed ${day(today())}`],
         css: [
           '.dash-screen { display: none !important; } .dash-print { display: block !important; } .dash-print > * { margin-bottom: 10px; }',
           '.dash-plot { width: auto !important; } .dash-plot svg { width: 100% !important; height: auto !important; }',
@@ -1053,30 +1058,52 @@ export default function DieselUsage() {
                   </div>
                 )}
                 </span>
-                {/* All is always there: ticked by itself whenever no combination is ticked */}
-                {(
-                <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-white p-0.5 shadow-sm" role="tablist" aria-label="Driver combinations">
-                  {[{ id: 'all', name: 'All' }, ...sets].map((x) => (
-                    <button
-                      key={x.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={(activeSet?.id || 'all') === x.id}
-                      onClick={() => setSetId(x.id === 'all' || activeSet?.id === x.id ? 'all' : x.id)}
-                      title={x.id === 'all' ? 'Every driver (no combination)' : activeSet?.id === x.id ? 'Click again to untick: back to All' : undefined}
-                      className={`inline-flex h-8 items-center gap-1 rounded-lg px-3 text-xs font-semibold ${(activeSet?.id || 'all') === x.id ? 'bg-sky-100 text-sky-800 ring-1 ring-sky-300' : 'text-slate-600 hover:bg-slate-100'}`}
-                    >
-                      {(activeSet?.id || 'all') === x.id && <span aria-hidden="true">✓</span>}
-                      {x.name}
-                    </button>
-                  ))}
+                {/* This company is always there: ticked by itself whenever no combination is ticked.
+                    Each one its own button. Press and hold a combination (or right-click it) for Edit. */}
+                <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Driver combinations">
+                  {[{ id: 'all', name: 'This company' }, ...sets].map((x) => {
+                    const on = (activeSet?.id || 'all') === x.id
+                    const hold = x.id === 'all' ? {} : {
+                      onPointerDown: () => {
+                        held.current = false
+                        clearTimeout(holdTimer.current)
+                        holdTimer.current = setTimeout(() => ((held.current = true), setSetMenu(x.id)), 500)
+                      },
+                      onPointerUp: () => clearTimeout(holdTimer.current),
+                      onPointerLeave: () => clearTimeout(holdTimer.current),
+                      onContextMenu: (e) => (e.preventDefault(), setSetMenu(x.id))
+                    }
+                    return (
+                      <span key={x.id} className="relative">
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={on}
+                          {...hold}
+                          onClick={() => {
+                            if (held.current) return (held.current = false) // the long press opened Edit
+                            setSetId(x.id === 'all' || activeSet?.id === x.id ? 'all' : x.id)
+                          }}
+                          title={x.id === 'all' ? `Every driver of ${company.name}` : 'Press and hold (or right-click) to edit or delete'}
+                          className={`inline-flex h-9 select-none items-center gap-1 rounded-lg border px-3 text-xs font-semibold shadow-sm ${on ? 'border-sky-300 bg-sky-100 text-sky-800' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'}`}
+                        >
+                          {on && <span aria-hidden="true">✓</span>}
+                          {x.name}
+                        </button>
+                        {setMenu === x.id && (
+                          <span className="absolute left-0 top-full z-30 mt-1 flex gap-1 rounded-lg border border-slate-200 bg-white p-1 shadow-xl" onMouseLeave={() => setSetMenu(null)}>
+                            <button type="button" onClick={() => (setSetMenu(null), setEditSet(x))} className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-md px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100">
+                              <IconPencil width={13} height={13} /> Edit
+                            </button>
+                            <button type="button" onClick={() => setSetMenu(null)} className="h-8 rounded-md px-2 text-xs text-slate-400 hover:bg-slate-100" aria-label="Close">
+                              ×
+                            </button>
+                          </span>
+                        )}
+                      </span>
+                    )
+                  })}
                 </div>
-                )}
-                {activeSet && !monthTab && (
-                  <Button size="sm" variant="secondary" onClick={() => setEditSet(activeSet)} title="Change the drivers or the name of this combination">
-                    <IconPencil width={14} height={14} /> Edit
-                  </Button>
-                )}
                 <Button size="sm" variant="secondary" onClick={() => setEditSet({})} title="Tick fleet card drivers and save them as a combination with a name">
                   <IconPlus width={14} height={14} /> New combination
                 </Button>
@@ -1110,7 +1137,7 @@ export default function DieselUsage() {
             )}
 
             {view === 'table' ? (
-              monthTab ? <div ref={monthBox}><MonthTable rows={monthRows} year={dashYear} title={activeSet ? activeSet.name : 'All drivers'} /></div> : hq ? <VehicleTable groups={detailGroups} total={detailTotal} title={activeSet ? activeSet.name : 'All drivers'} /> : <DetailTable groups={detailGroups} total={detailTotal} hq={false} F={F} />
+              monthTab ? <div ref={monthBox}><MonthTable rows={monthRows} year={dashYear} title={activeSet ? activeSet.name : company.name} /></div> : hq ? <VehicleTable groups={detailGroups} total={detailTotal} title={activeSet ? activeSet.name : company.name} /> : <DetailTable groups={detailGroups} total={detailTotal} hq={false} F={F} />
             ) : (
             <div ref={dashBox}>
             {hq && (
