@@ -3,7 +3,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { getOperator, getCompany, getMonthTasks, setCompanySigners, getClaim, saveClaimIncentives, isMonthLocked, listMachines, listPieceRates } from '../../db/repo.js'
 import { TaskStatus } from '../../db/models.js'
-import { isKerjaJam, liveAmount, liveRate, rateBook } from '../../lib/claimRate.js'
+import { isKerjaJam, liveAmount, liveRate, rateBook, liveUnit } from '../../lib/claimRate.js'
 import { monthKeyOf, monthLabel, claimPdfName, personName } from '../../lib/format.js'
 import PageHeader from '../../components/PageHeader.jsx'
 import { Button, Spinner } from '../../components/ui.jsx'
@@ -72,7 +72,7 @@ export default function ClaimForm() {
       if (!map.has(k)) {
         const work = t.pieceRateName || 'Work'
         const loc = (t.areaName || '').trim()
-        map.set(k, { desc: loc ? `${work} (${loc})` : work, work, loc, unit: t.unit || '', rate: book ? liveRate(t, book) : t.unitPrice || 0, qty: 0, amount: 0 })
+        map.set(k, { desc: loc ? `${work} (${loc})` : work, work, loc, unit: liveUnit(t, book), rate: book ? liveRate(t, book) : t.unitPrice || 0, qty: 0, amount: 0 })
       }
       const r = map.get(k)
       r.qty += Number(t.quantity) || 0

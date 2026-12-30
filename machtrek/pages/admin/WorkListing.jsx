@@ -67,10 +67,13 @@ export default function WorkListing() {
   }, [rows, book])
   const atCurrent = monthKey >= monthKeyOf(new Date())
 
+  // the unit of a record: its piece rate's own unit (Machinery Piece Rate), else what it carried
+  const rateUnit = useMemo(() => new Map((allRates || []).map((x) => [x.id, x.unit])), [allRates])
+  const unitOf = (r) => String((r.pieceRateId && rateUnit.get(r.pieceRateId)) || r.unit || '').trim()
   // the total of each unit (trips with trips, metres with metres)
   const totals = useMemo(() => {
     const m = new Map()
-    for (const r of rows) if (r.status === TaskStatus.COMPLETED && r.quantity != null) m.set(r.unit || '', (m.get(r.unit || '') || 0) + Number(r.quantity))
+    for (const r of rows) if (r.status === TaskStatus.COMPLETED && r.quantity != null) m.set(unitOf(r), (m.get(unitOf(r)) || 0) + Number(r.quantity))
     return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]))
   }, [rows])
 
@@ -181,7 +184,7 @@ export default function WorkListing() {
                         {/* where the work was done: the plot, e.g. loading soil at U10 */}
                         {plotOf(r.areaName) && <span className="block text-xs font-semibold text-slate-500">Plot {plotOf(r.areaName)}</span>}
                       </td>
-                      <td className="px-3 py-2.5 text-right font-semibold tabular-nums text-slate-900">{done && r.quantity != null ? qtyText(r.quantity, r.unit || '') : '—'}</td>
+                      <td className="px-3 py-2.5 text-right font-semibold tabular-nums text-slate-900">{done && r.quantity != null ? qtyText(r.quantity, unitOf(r)) : '—'}</td>
                       <td className="break-words px-3 py-2.5 text-slate-700">{r.areaName || '—'}</td>
                     </tr>
                   )
