@@ -11,7 +11,7 @@ import {
   listMachines,
   listCompanies,
   isMonthLocked,
-  kerjaJamRate,
+  workChoices,
   listTaskTracks,
   KERJA_JAM_ID
 } from '../../db/repo.js'
@@ -161,10 +161,10 @@ export default function EditTask() {
     () => (operators || []).find((o) => o.id === f?.operatorId) || null,
     [operators, f?.operatorId]
   )
-  // "Kerja jam" (the machine's hourly rate) is offered with the machine's rates.
+  // The machine's own piece rates (Kerja jam only for a machine without an hour rate, or a record saved as it)
   const rateOptions = useMemo(
-    () => (f?.machineId ? [kerjaJamRate((machines || []).find((m) => m.id === f.machineId), rates), ...(rates || [])] : []),
-    [f?.machineId, machines, rates]
+    () => workChoices((machines || []).find((m) => m.id === f?.machineId), rates, f?.rateId),
+    [f?.machineId, machines, rates, f?.rateId]
   )
   const rate = useMemo(() => rateOptions.find((r) => r.id === f?.rateId) || null, [rateOptions, f?.rateId])
   // Limit to the machines assigned to this operator in Settings (their ticked
