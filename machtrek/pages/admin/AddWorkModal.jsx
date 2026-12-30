@@ -380,14 +380,22 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
     }
   }
 
+  const rateUnits = useMemo(() => {
+    const seen = []
+    for (const x of rateChoices) {
+      const u = String(x.unit || '').trim()
+      if (u && !seen.includes(u)) seen.push(u)
+    }
+    return seen.length ? seen : UNITS.map(([v]) => v)
+  }, [rateChoices])
+  const unitChoices = (cur) => (cur && !rateUnits.includes(cur) ? [cur, ...rateUnits] : rateUnits)
   const unitSelect = (r) => (
     <select value={r.unit} onChange={(e) => setRow(r.key, { unit: e.target.value })} className={input} aria-label="Unit">
       <option value="" />
-      {/* the work's own unit first (e.g. trip), then the usual ones */}
-      {r.unit && !UNITS.some(([v]) => v === r.unit) && <option value={r.unit}>{r.unit}</option>}
-      {UNITS.map(([v, l]) => (
-        <option key={v} value={v}>
-          {l}
+      {/* the units of this machine's own piece rates, written as in Machinery Piece Rate (trip, jam, m …) */}
+      {unitChoices(r.unit).map((u) => (
+        <option key={u} value={u}>
+          {u}
         </option>
       ))}
     </select>
