@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { viewFile } from './fileViewer.js'
 import { supabase, DIESEL } from './supabase.js'
-import { FUEL_SECTIONS, topupApproveFor, usePerms } from './perms.js'
+import { FUEL_SECTIONS, forOthersFor, topupApproveFor, usePerms } from './perms.js'
 
 // Diesel Manage: vehicles, cash fuel claims (receipt photos), fleet cards
 // (reloads + card fill-ups), reports and user access — all per company.
@@ -69,6 +69,8 @@ export function useDieselAccess(companyId) {
     approvesNamed: p.approvesNamed,
     fuelAdmin: p.adminOf('fuel'),
     approveFor: p.approveFor,
+    // the people this user may submit claims for (none named = anyone)
+    forOthersFor: p.super ? [] : forOthersFor(p.perms),
     approvesTopup: p.approvesTopup,
     topupApprover: p.super || (p.can('topup', 'approve') && topupApproveFor(p.perms).length > 0),
     // Procurement role: may see fleet card web login passwords (eye button)

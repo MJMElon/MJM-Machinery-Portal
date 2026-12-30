@@ -219,6 +219,8 @@ export const ROLE_MODEL = [
 ]
 
 export const approveFor = (perms) => (Array.isArray(perms?.approve_for) ? perms.approve_for : [])
+// Fuel claims for another person: perms.claims 'for_others' + perms.for_others_for = [user ids] (none = anyone)
+export const forOthersFor = (perms) => (Array.isArray(perms?.for_others_for) ? perms.for_others_for : [])
 // Fleet card top-up requests: perms.topup = ['approve'] and perms.topup_approve_for = [user ids].
 // Only the people named: an 'approve' tick with nobody named approves nobody (super admins: everyone).
 export const topupApproveFor = (perms) => (Array.isArray(perms?.topup_approve_for) ? perms.topup_approve_for : [])
@@ -418,6 +420,7 @@ export async function savePerms(companyId, userId, perms, { modules } = {}) {
   const clean = Object.fromEntries(Object.entries(perms).filter(([k, v]) => Array.isArray(v) && (v.length || k === 'approve_for')))
   if (!has(clean, 'claims', 'approve')) delete clean.approve_for
   if (!has(clean, 'topup', 'approve')) delete clean.topup_approve_for
+  if (!has(clean, 'claims', 'for_others')) delete clean.for_others_for
   if (modules) {
     for (const m of modules) {
       const { error } = await supabase.rpc('machinery_save_module_perms', { p_company: companyId, p_user: userId, p_module: m, p_perms: clean })

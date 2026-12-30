@@ -3,7 +3,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import PageHeader from '../../components/PageHeader.jsx'
 import { Badge, Button, Card, Spinner } from '../../components/ui.jsx'
 import { listPortalPeople, userLabel } from '../../lib/cmms.js'
-import { MODULE_ADMIN_LABEL, ROLE_MODEL, adminModules, approveFor, getUserPerms, savePerms, usePerms } from '../../lib/perms.js'
+import { MODULE_ADMIN_LABEL, ROLE_MODEL, adminModules, approveFor, forOthersFor, getUserPerms, savePerms, usePerms } from '../../lib/perms.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 
@@ -66,6 +66,7 @@ export default function UserAccessEdit() {
       if (!on && opt.key === 'view') list.clear()
       const next = { ...p, [section]: [...list] }
       if (section === 'claims' && !list.has('approve')) delete next.approve_for
+      if (section === 'claims' && !list.has('for_others')) delete next.for_others_for
       return next
     })
   const setModule = (m, on) =>
@@ -73,6 +74,7 @@ export default function UserAccessEdit() {
       const next = { ...p }
       for (const page of m.pages) next[page.section] = on ? [...new Set(page.options.flatMap((o) => o.actions))] : []
       if (!on) delete next.approve_for
+      if (!on) delete next.for_others_for
       return next
     })
   const moduleOn = (m) => m.sections.some((s) => acts(s).length > 0)
@@ -81,6 +83,14 @@ export default function UserAccessEdit() {
       const list = new Set(approveFor(p))
       list.has(id) ? list.delete(id) : list.add(id)
       return { ...p, approve_for: [...list] }
+    })
+  const toggleForOther = (id) =>
+    setPerms((p) => {
+      const list = new Set(forOthersFor(p))
+      list.has(id) ? list.delete(id) : list.add(id)
+      const next = { ...p, for_others_for: [...list] }
+      if (!list.size) delete next.for_others_for
+      return next
     })
 
   const dirty = perms && JSON.stringify(perms) !== saved
@@ -236,6 +246,31 @@ export default function UserAccessEdit() {
                           })}
                         </div>
                         <p className="mt-2 text-[11px] text-slate-500">Tick names to limit this approver to those people; no names = anyone.</p>
+                      </div>
+                    )}
+                    {page.section === 'claims' && acts('claims').includes('for_others') && !person?.is_super_admin && (
+                      <div className="mt-3 rounded-xl bg-slate-50 p-3">
+                        <p className="mb-2 text-xs text-slate-600">
+                          Submits claims for: {forOthersFor(perms).length === 0 && <span className="font-medium">everyone in {current.name}</span>}
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {others.map((p) => {
+                            const sel = forOthersFor(perms).includes(p.user_id)
+                            return (
+                              <button
+                                key={p.user_id}
+                                type="button"
+                                disabled={readOnly}
+                                onClick={() => toggleForOther(p.user_id)}
+                                className={`rounded-full border px-2.5 py-1 text-xs ${sel ? 'border-brand bg-brand-light text-brand-dark' : 'border-slate-200 bg-white text-slate-600 hover:border-brand/50'}`}
+                              >
+                                {sel ? '✓ ' : ''}
+                                {userLabel(p)}
+                              </button>
+                            )
+                          })}
+                        </div>
+                        <p className="mt-2 text-[11px] text-slate-500">Tick names to let this person submit claims only for them; no names = anyone.</p>
                       </div>
                     )}
                   </Card>
