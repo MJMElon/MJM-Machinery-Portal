@@ -29,7 +29,7 @@ import { useAuth } from '../../auth/AuthContext.jsx'
 // and Update stays on top while scrolling. Module
 // admins are set in CMMS 2 user access, not here.
 // Fuel Manage parts of a person's rights in a company
-const FUEL_KEYS = ['claims', 'usage', 'cards', 'report', 'fuel_record', 'topup', 'fuel_role', 'fuel_off', 'fuel_limit', 'approve_for', 'topup_approve_for']
+const FUEL_KEYS = ['claims', 'usage', 'cards', 'report', 'fuel_record', 'topup', 'fuel_role', 'fuel_off', 'fuel_limit', 'approve_for', 'topup_approve_for', 'for_others_for']
 // Fuel Manage admin of this company (CMMS 2 → User Access → module admin)
 const isFuelAdmin = (perms) => Array.isArray(perms?.admin) && perms.admin.includes('fuel')
 const stripFuel = (perms) => Object.fromEntries(Object.entries(perms || {}).filter(([k]) => !FUEL_KEYS.includes(k)))

@@ -55,7 +55,9 @@ export default function ClaimEdit() {
       const may = isSuperAdmin || access?.can?.('claims', 'for_others')
       if (!may) return
       const p = await listPeople(co.id).catch(() => [])
-      if (active) setPeople(p.filter((x) => x.user_id && (x.can_claim || x.has_access || x.user_id === user.id)))
+      // only the people named for this user in User Access (none named: anyone)
+      const only = new Set(access?.forOthersFor || [])
+      if (active) setPeople(p.filter((x) => x.user_id && (x.can_claim || x.has_access || x.user_id === user.id) && (!only.size || only.has(x.user_id))))
     })()
     return () => {
       active = false
