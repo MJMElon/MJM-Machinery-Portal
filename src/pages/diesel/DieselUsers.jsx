@@ -30,6 +30,8 @@ import { useAuth } from '../../auth/AuthContext.jsx'
 // admins are set in CMMS 2 user access, not here.
 // Fuel Manage parts of a person's rights in a company
 const FUEL_KEYS = ['claims', 'usage', 'cards', 'report', 'fuel_record', 'topup', 'fuel_role', 'fuel_off', 'fuel_limit', 'approve_for', 'topup_approve_for']
+// Fuel Manage admin of this company (CMMS 2 → User Access → module admin)
+const isFuelAdmin = (perms) => Array.isArray(perms?.admin) && perms.admin.includes('fuel')
 const stripFuel = (perms) => Object.fromEntries(Object.entries(perms || {}).filter(([k]) => !FUEL_KEYS.includes(k)))
 // Given Fuel Manage access here: any Fuel right, role or limit (only "everything Off" does not count)
 const inFuel = (perms) => FUEL_KEYS.filter((k) => k !== 'fuel_off').some((k) => Array.isArray(perms?.[k]) && perms[k].length > 0)
@@ -86,7 +88,7 @@ export default function DieselUsers() {
   // Someone MJM Intranet opens Fuel for in this company is in the list at once (the Intranet icon
   // already lets them in), unless removed here ("Remove from this company": every page Off).
   const removedHere = (pm) => ['claims', 'usage', 'cards'].every((k) => (pm?.fuel_off || []).includes(k))
-  const people = pool.filter((p) => added.has(p.user_id) || inFuel(perms[p.user_id]) || named.has(p.user_id) || (scoped && !removedHere(perms[p.user_id])))
+  const people = pool.filter((p) => added.has(p.user_id) || inFuel(perms[p.user_id]) || named.has(p.user_id) || isFuelAdmin(perms[p.user_id]) || (scoped && !removedHere(perms[p.user_id])))
   const others = pool.filter((p) => !people.includes(p))
   const addUser = (p) => {
     setAdded((a) => new Set([...a, p.user_id]))
@@ -303,6 +305,13 @@ export default function DieselUsers() {
                           <Badge color={role === 'user' ? 'slate' : 'blue'}>{roleInfo[1]}</Badge>
                         )}
                         {!p.is_super_admin && role === 'accountant' && <p className="mt-1.5 text-xs text-slate-500">Can see all users&apos; submitted claims</p>}
+                        {/* set in CMMS 2 → User Access (not here): shown so it is known who the admins are */}
+                        {!p.is_super_admin && (isFuelAdmin(perms[p.user_id]) || has(perms[p.user_id], 'claims', 'for_others')) && (
+                          <div className="mt-1.5 flex flex-wrap gap-1" title="Set in CMMS 2 → User Access">
+                            {isFuelAdmin(perms[p.user_id]) && <Badge color="violet">Fuel Manage admin</Badge>}
+                            {has(perms[p.user_id], 'claims', 'for_others') && <Badge color="amber">Claims for others</Badge>}
+                          </div>
+                        )}
                       </td>
                                       <td className="px-3 py-3">
                         <PageChips
