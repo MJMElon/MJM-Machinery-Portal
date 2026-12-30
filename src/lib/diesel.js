@@ -1297,3 +1297,20 @@ export async function setCardPassword(cardId, password) {
   const { error } = await supabase.rpc('machinery_set_card_password', { p_card: cardId, p_password: password })
   if (error) throw friendly(error)
 }
+
+// ---- a claim for another person (Fuel Manage → System setting) ------------------------------
+/** Whether Fuel Manage admins of the company may submit claims for another person. */
+export async function getClaimForOthers(companyId) {
+  const { data, error } = await supabase.from('machinery_companies').select('diesel_claim_for_others').eq('id', companyId).maybeSingle()
+  if (error) return false // older database: off
+  return Boolean(data?.diesel_claim_for_others)
+}
+export async function setClaimForOthers(companyId, on) {
+  const { error } = await supabase.rpc('machinery_set_claim_for_others', { p_company: companyId, p_on: on })
+  if (error) throw ['PGRST202', '42883'].includes(error.code) ? new Error('Database not up to date. Run 20270313130000_claim_for_another_person.sql in Supabase.') : friendly(error)
+}
+/** A new claim the admin made becomes `userId`'s claim; submitted when `submit`, else their draft. */
+export async function handOverClaim(claimId, userId, submit) {
+  const { error } = await supabase.rpc('machinery_claim_hand_over', { p_claim: claimId, p_user: userId, p_submit: submit })
+  if (error) throw ['PGRST202', '42883'].includes(error.code) ? new Error('Database not up to date. Run 20270313130000_claim_for_another_person.sql in Supabase.') : friendly(error)
+}

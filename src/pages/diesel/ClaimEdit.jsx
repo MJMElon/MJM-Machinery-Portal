@@ -3,7 +3,7 @@ import { useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import PageHeader from '../../components/PageHeader.jsx'
 import { ErrorBox, Loading } from '../../components/diesel/shared.jsx'
 import { ClaimForm } from '../../components/diesel/ClaimForm.jsx'
-import { getClaim, getClaimLines, listClaimCards, listClaimVehicles, listSharedVehicles } from '../../lib/diesel.js'
+import { getClaim, getClaimForOthers, getClaimLines, listClaimCards, listClaimVehicles, listPeople, listSharedVehicles } from '../../lib/diesel.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import { claimNo } from './DieselClaims.jsx'
 
@@ -12,8 +12,10 @@ import { claimNo } from './DieselClaims.jsx'
 // fleet card receipt of another company (the driver used that company's card then) is claimed
 // by going to that company: the fleet card check goes by the receipt's month (ClaimForm).
 export default function ClaimEdit() {
-  const { company } = useOutletContext()
-  const { user } = useAuth()
+  const { company, access } = useOutletContext()
+  const { user, isSuperAdmin } = useAuth()
+  // a new claim for another person: super admins, or Fuel Manage admins when System setting allows it
+  const [people, setPeople] = useState(null) // null: the Name is the user's own, nothing to choose
   const { id } = useParams()
   const navigate = useNavigate()
   // the company of the claim, with its vehicles and fleet cards (loaded together)
@@ -46,8 +48,22 @@ export default function ClaimEdit() {
       active = false
     }
   }, [co.id, id, user.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (id) return
+    let active = true
+    ;(async () => {
+      const may = isSuperAdmin || (access?.fuelAdmin && (await getClaimForOthers(co.id)))
+      if (!may) return
+      const p = await listPeople(co.id).catch(() => [])
+      if (active) setPeople(p.filter((x) => x.user_id && (x.can_claim || x.has_access || x.user_id === user.id)))
+    })()
+    return () => {
+      active = false
+    }
+  }, [co.id, id, isSuperAdmin, access?.fuelAdmin, user.id])
 
-  const saved = (savedId) => navigate(`/diesel/claims/${savedId}`, { replace: true })
+  // a claim handed to another person is theirs now: back to the list
+  const saved = (savedId, opts) => navigate(opts?.handedOver ? '/diesel/claims' : `/diesel/claims/${savedId}`, { replace: true })
 
   return (
     <div className="space-y-4">
@@ -67,6 +83,7 @@ export default function ClaimEdit() {
           cards={data.cards}
           claim={claim}
           lines={lines}
+          people={people}
           onSaved={saved}
           onCancel={() => navigate('/diesel/claims')}
         />
