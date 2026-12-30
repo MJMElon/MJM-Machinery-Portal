@@ -5,7 +5,7 @@ import { getMeta } from '../../db/database.js'
 import { CreatedBy, GpsSource } from '../../db/models.js'
 import { fromLocalInput, toLocalInput, formatMoney, formatLatLng, parseLatLng, personName } from '../../lib/format.js'
 import { minutesBetween, hoursQty } from '../../lib/duration.js'
-import { isHourUnit, isDistanceUnit } from '../../lib/dashboard.js'
+import { isHourUnit } from '../../lib/dashboard.js'
 import { evalExpr, isExpression } from '../../lib/expr.js'
 import { compressImage } from '../../lib/image.js'
 import { readExif } from '../../lib/photoMeta.js'
@@ -120,8 +120,6 @@ export const UNITS = [
   ['unit', 'Unit'],
   ['jam', 'Hour']
 ]
-// a rate's own unit as one of the three choices
-const unitOf = (u) => (isDistanceUnit(u) ? 'm' : isHourUnit(u) ? 'jam' : u ? 'unit' : '')
 
 // up to 5 photos a row, in this order
 export const PHOTO_SLOTS = [
@@ -244,11 +242,11 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
 
   const setRow = (key, patch) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)))
   // choosing the work also sets its unit (still changeable)
-  const pickRate = (key, rateId) => setRow(key, { rateId, unit: unitOf(rateChoices.find((r) => r.id === rateId)?.unit) })
+  const pickRate = (key, rateId) => setRow(key, { rateId, unit: String(rateChoices.find((r) => r.id === rateId)?.unit || '').trim() })
   const shown = rows
 
   // The quantity shown and saved: what was typed, or (hour work not typed into) the duration.
-  const hourWork = (r) => r.unit === 'jam' || r.rateId === KERJA_JAM_ID
+  const hourWork = (r) => isHourUnit(r.unit) || r.rateId === KERJA_JAM_ID
   const qtyText = (r, duration) => (r.qtyTyped || !hourWork(r) ? r.quantity : duration != null && duration > 0 ? String(duration) : r.quantity)
   // One date, the start and end meter; the duration is end meter less start meter.
   const meter = (v) => (String(v ?? '').trim() === '' ? null : Number(String(v).replace(/,/g, '')))
@@ -385,6 +383,8 @@ export default function AddWorkModal({ operatorId = '', machineId = '', companyI
   const unitSelect = (r) => (
     <select value={r.unit} onChange={(e) => setRow(r.key, { unit: e.target.value })} className={input} aria-label="Unit">
       <option value="" />
+      {/* the work's own unit first (e.g. trip), then the usual ones */}
+      {r.unit && !UNITS.some(([v]) => v === r.unit) && <option value={r.unit}>{r.unit}</option>}
       {UNITS.map(([v, l]) => (
         <option key={v} value={v}>
           {l}

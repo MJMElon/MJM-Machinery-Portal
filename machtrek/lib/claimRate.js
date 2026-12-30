@@ -49,3 +49,9 @@ export const liveAmount = (t, book) => {
   const q = Number(t.quantity)
   return Number.isFinite(q) ? Math.round(q * liveRate(t, book) * 100) / 100 : 0
 }
+
+/** The unit of one record now: its piece rate's own unit (trip, polibeg …), else what it carried. */
+export function liveUnit(t, book) {
+  const r = book && t.pieceRateId ? book.rateById.get(t.pieceRateId) : null
+  return String(r?.unit || t.unit || '').trim()
+}
