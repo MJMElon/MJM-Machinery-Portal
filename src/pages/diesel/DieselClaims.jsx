@@ -16,6 +16,15 @@ import { useAuth } from '../../auth/AuthContext.jsx'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 
 export const claimNo = (c, i) => (c.claim_no != null ? String(c.claim_no).padStart(3, '0') : String(i + 1))
+/** Claim lists: by claim number, latest first (a row without a number by when it was made). */
+export const byClaimNoDesc = (a, b) => {
+  const na = a.claim_no != null ? Number(a.claim_no) : null
+  const nb = b.claim_no != null ? Number(b.claim_no) : null
+  if (na != null && nb != null && na !== nb) return nb - na
+  const ta = a.created_at || a.submitted_on || a.fill_date || ''
+  const tb = b.created_at || b.submitted_on || b.fill_date || ''
+  return ta < tb ? 1 : ta > tb ? -1 : 0
+}
 
 // A draft is kept 30 days from its last save, then deleted for good (not a
 // draft made from an approved top-up request: migration 20261218)
@@ -114,12 +123,8 @@ export default function DieselClaims() {
     return { n: ls.length, litres, amount }
   }
   const linesOf = (id) => lines.filter((l) => l.claim_id === id)
-  // Latest first: submission date, then creation.
-  const rows = [...claims].sort((a, b) => {
-    const da = a.submitted_on || a.fill_date
-    const db = b.submitted_on || b.fill_date
-    return da < db ? 1 : da > db ? -1 : (a.created_at || '') < (b.created_at || '') ? 1 : -1
-  })
+  // Latest first: by claim number
+  const rows = [...claims].sort(byClaimNoDesc)
   // Rows not yet rejected count towards the dashboard (a card reload is not fuel: the fuel shows when the card is used)
   const liveLines = lines.filter((l) => !isReload(l) && !['rejected', 'draft'].includes(claims.find((c) => c.id === l.claim_id)?.status))
 

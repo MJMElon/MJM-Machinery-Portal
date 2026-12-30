@@ -8,7 +8,7 @@ import { printClaim } from '../../components/diesel/ClaimPrint.js'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { money, today } from '../../lib/format.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
-import { claimNo } from './DieselClaims.jsx'
+import { claimNo, byClaimNoDesc } from './DieselClaims.jsx'
 import { RejectModal } from '../../components/diesel/RejectModal.jsx'
 import { ClaimsTable } from '../../components/diesel/ClaimsTable.jsx'
 import { MarkPaidModal } from '../../components/diesel/PaymentDocs.jsx'
@@ -105,7 +105,8 @@ export default function ClaimReview() {
     return (id) => m.get(id) || []
   }, [lines])
 
-  const sorted = [...claims].sort((a, b) => ((a.submitted_on || a.fill_date) < (b.submitted_on || b.fill_date) ? 1 : -1))
+  // by claim number, latest first
+  const sorted = [...claims].sort(byClaimNoDesc)
   // Top-up requests waiting for me, shown as rows of the same table
   const cardLabel = (id) => {
     const card = tu.cById.get(id)
@@ -127,9 +128,7 @@ export default function ClaimReview() {
     }))
   // Pending approval: only the claims of the people I am named to approve (also for super admins);
   // a super admin approves any other claim from All claims.
-  const pending = [...sorted.filter((c) => c.status === 'pending' && canApprove(c) && access.approvesNamed(c.claimant_id)), ...topupRows].sort((a, b) =>
-    (a.submitted_on || a.fill_date || '') < (b.submitted_on || b.fill_date || '') ? 1 : -1
-  )
+  const pending = [...sorted.filter((c) => c.status === 'pending' && canApprove(c) && access.approvesNamed(c.claimant_id)), ...topupRows].sort(byClaimNoDesc)
   const noOf = (c, i) => (c.kind === 'topup' ? topupNo(c.topup) : claimNo(c, i))
   // To pay: approved claims, and approved top-ups still waiting for the voucher / the reload receipt
   const toPay = sorted.filter((c) => (c.status === 'approved' || isTopupDraft(c)) && canPay(c))
