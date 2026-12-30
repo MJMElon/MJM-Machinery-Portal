@@ -4,7 +4,7 @@ import PageHeader from '../../components/PageHeader.jsx'
 import { Badge, Button, Card, Modal } from '../../components/ui.jsx'
 import { IconPencil, IconPlus, IconTrash } from '../../components/icons.jsx'
 import { Empty, ErrorBox, F, Loading, inputCls } from '../../components/diesel/shared.jsx'
-import { deleteTank, getClaimForOthers, listTanks, saveTank, setClaimForOthers, tankLitres, tanksFor } from '../../lib/diesel.js'
+import { deleteTank, listTanks, saveTank, tankLitres, tanksFor } from '../../lib/diesel.js'
 import { listLocations } from '../../lib/companies.js'
 import { num } from '../../lib/format.js'
 
@@ -67,8 +67,6 @@ export default function DieselSettings() {
         }
       />
       <ErrorBox>{error}</ErrorBox>
-
-      <ClaimForOthersSetting companyId={company.id} onError={setError} />
 
       <Card>
         {loading ? (
@@ -477,36 +475,3 @@ function Formula() {
   )
 }
 
-// Fuel claims: may the company's Fuel Manage admins submit a claim for another person (e.g. a
-// driver who is away)? Super admins always may. New fuel claim → Name then lists the people.
-function ClaimForOthersSetting({ companyId, onError }) {
-  const [on, setOn] = useState(null)
-  const [busy, setBusy] = useState(false)
-  useEffect(() => {
-    getClaimForOthers(companyId).then(setOn)
-  }, [companyId])
-  async function change(v) {
-    setBusy(true)
-    try {
-      await setClaimForOthers(companyId, v)
-      setOn(v)
-    } catch (e) {
-      onError(e.message)
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <Card className="p-4">
-      <label className="flex cursor-pointer items-start gap-3">
-        <input type="checkbox" className="mt-0.5 h-5 w-5" checked={Boolean(on)} disabled={on === null || busy} onChange={(e) => change(e.target.checked)} />
-        <span>
-          <span className="block text-sm font-semibold text-slate-800">Admins may submit fuel claims for another person</span>
-          <span className="block text-xs text-slate-500">
-            New fuel claim → Name shows the user’s own name first; a Fuel Manage admin can choose another person, e.g. to help a driver who is away. The claim then goes to that person’s claims. Super admins always can.
-          </span>
-        </span>
-      </label>
-    </Card>
-  )
-}

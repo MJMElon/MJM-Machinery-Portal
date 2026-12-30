@@ -3,7 +3,7 @@ import { useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import PageHeader from '../../components/PageHeader.jsx'
 import { ErrorBox, Loading } from '../../components/diesel/shared.jsx'
 import { ClaimForm } from '../../components/diesel/ClaimForm.jsx'
-import { getClaim, getClaimForOthers, getClaimLines, listClaimCards, listClaimVehicles, listPeople, listSharedVehicles } from '../../lib/diesel.js'
+import { getClaim, getClaimLines, listClaimCards, listClaimVehicles, listPeople, listSharedVehicles } from '../../lib/diesel.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import { claimNo } from './DieselClaims.jsx'
 
@@ -14,7 +14,7 @@ import { claimNo } from './DieselClaims.jsx'
 export default function ClaimEdit() {
   const { company, access } = useOutletContext()
   const { user, isSuperAdmin } = useAuth()
-  // a new claim for another person: super admins, or Fuel Manage admins when System setting allows it
+  // a new claim for another person: super admins, or CMMS 2 User Access → Fuel Claims → "Submit claims for another person"
   const [people, setPeople] = useState(null) // null: the Name is the user's own, nothing to choose
   const { id } = useParams()
   const navigate = useNavigate()
@@ -52,7 +52,7 @@ export default function ClaimEdit() {
     if (id) return
     let active = true
     ;(async () => {
-      const may = isSuperAdmin || (access?.fuelAdmin && (await getClaimForOthers(co.id)))
+      const may = isSuperAdmin || access?.can?.('claims', 'for_others')
       if (!may) return
       const p = await listPeople(co.id).catch(() => [])
       if (active) setPeople(p.filter((x) => x.user_id && (x.can_claim || x.has_access || x.user_id === user.id)))
@@ -60,7 +60,7 @@ export default function ClaimEdit() {
     return () => {
       active = false
     }
-  }, [co.id, id, isSuperAdmin, access?.fuelAdmin, user.id])
+  }, [co.id, id, isSuperAdmin, access, user.id])
 
   // a claim handed to another person is theirs now: back to the list
   const saved = (savedId, opts) => navigate(opts?.handedOver ? '/diesel/claims' : `/diesel/claims/${savedId}`, { replace: true })
