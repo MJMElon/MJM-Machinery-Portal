@@ -44,6 +44,7 @@ export function ClaimsTable({
   onApprove,
   onReject,
   onPay,
+  onPaper, // accountant: the signed paper form is in (Pending → Pending for reimbursement)
   onVoucher, // (claim) attach the payment slip of an approved top-up
   onComplete, // (claim) a top-up whose reload receipt is right: finished (Paid) with no further window
   onSendBack, // (claim) a top-up claim whose reload receipt is not right
@@ -141,6 +142,8 @@ export function ClaimsTable({
     const pics = receiptsOf(c)
     const approveHere = c.status === 'pending' && canApprove(c)
     const payHere = !c.kind && c.status === 'approved' && canPay(c)
+    // a submitted claim (not a top-up) the accountant may move on from the signed form
+    const paperHere = Boolean(onPaper) && !c.kind && !c.topup_request_id && c.status === 'pending' && !isCancelled(c) && canPay(c)
     const topup = c.kind === 'topup'
     // an approved top-up whose reload receipt is not in yet (its claim is a draft)
     const waiting = !c.kind && isTopupDraft(c)
@@ -252,6 +255,17 @@ export function ClaimsTable({
                 </button>
               </Tip>
             </>
+          )}
+          {paperHere && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onPaper(c)}
+              className="flex h-9 items-center justify-center whitespace-nowrap rounded-full border border-sky-300 bg-sky-50 px-3 text-xs font-semibold text-sky-800 shadow-sm hover:bg-sky-100 disabled:opacity-50"
+              title="The signed claim form (hard copy) is received: move to Pending for reimbursement"
+            >
+              Signed form received
+            </button>
           )}
           {payHere && c.topup_request_id && onComplete ? (
             // a top-up: the voucher is in already; the receipt is right → finished
@@ -536,6 +550,13 @@ function StatusLine({ claim, nameOf }) {
     )
   const verb = { approved: 'Approved', rejected: 'Rejected', paid: 'Paid' }[claim.status]
   if (!verb || !claim.reviewed_at) return null
+  // approved on the signed paper form: the day the hard copy was received, and who took it in
+  if (claim.status === 'approved' && claim.paper_approved_on)
+    return (
+      <span className="mt-1 block pl-2 text-xs leading-snug text-slate-500" title={claim.review_note || ''}>
+        Signed form received <span className="whitespace-nowrap">on {day(claim.paper_approved_on)}</span> · by {nameOf(claim.reviewed_by)}
+      </span>
+    )
   return (
     <span className="mt-1 block pl-2 text-xs leading-snug text-slate-500" title={claim.review_note || ''}>
       {verb} by {nameOf(claim.reviewed_by)} <span className="whitespace-nowrap">on {day(claim.reviewed_at.slice(0, 10))}</span>

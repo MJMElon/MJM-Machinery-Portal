@@ -2,11 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useOutletContext, useSearchParams } from 'react-router-dom'
 import { Card } from '../../components/ui.jsx'
 import { Empty, ErrorBox, Loading } from '../../components/diesel/shared.jsx'
-import { decideTopup, isReload, isTopupDraft, ownClaimHint, sendBackTopupClaim, undoTopup, listCardData, listClaimCards, listClaimLines, listClaimVehicles, listClaims, listPaymentDocs, listPeople, listTopups, listVehicles, personLabel, reviewClaim, topupNo } from '../../lib/diesel.js'
+import { approveOnPaper, decideTopup, isReload, isTopupDraft, ownClaimHint, sendBackTopupClaim, undoTopup, listCardData, listClaimCards, listClaimLines, listClaimVehicles, listClaims, listPaymentDocs, listPeople, listTopups, listVehicles, personLabel, reviewClaim, topupNo } from '../../lib/diesel.js'
 import { printTopupRequest } from '../../components/diesel/TopupPrint.js'
 import { printClaim } from '../../components/diesel/ClaimPrint.js'
 import { useCompany } from '../../lib/CompanyContext.jsx'
-import { money } from '../../lib/format.js'
+import { money, today } from '../../lib/format.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import { claimNo } from './DieselClaims.jsx'
 import { RejectModal } from '../../components/diesel/RejectModal.jsx'
@@ -41,6 +41,7 @@ export default function ClaimReview() {
   const [busy, setBusy] = useState(false)
   const [rejecting, setRejecting] = useState(null) // claim
   const [paying, setPaying] = useState(null) // claims to mark paid
+  const [papering, setPapering] = useState(null) // the claim whose signed form is in: { claim, date }
   const [vouchering, setVouchering] = useState(null) // approved top-up (its draft claim) getting the payment slip
   const [sendingBack, setSendingBack] = useState(null) // top-up claim whose reload receipt is not right
   const [docs, setDocs] = useState({}) // payment documents by claim
@@ -56,7 +57,7 @@ export default function ClaimReview() {
   // (Reports access alone is not enough).
   const claimsUser = approver || accountant
   const allowed = claimsUser || topupApprover
-  const TABS = [(approver || topupApprover) && ['pending', 'Pending approval'], accountant && ['topay', 'To pay'], claimsUser && ['all', 'All claims']].filter(Boolean)
+  const TABS = [(approver || topupApprover) && ['pending', 'Pending approval'], accountant && ['paper', 'Waiting signed form'], accountant && ['topay', 'To pay'], claimsUser && ['all', 'All claims']].filter(Boolean)
   const wanted = params.get('tab') === 'topup' ? 'pending' : params.get('tab')
   const [tab, setTab] = useState(TABS.some(([k]) => k === wanted) ? wanted : TABS[0]?.[0])
   const [tu, setTu] = useState({ topups: [], cById: new Map(), vById: new Map() }) // top-up requests I may approve
@@ -139,7 +140,10 @@ export default function ClaimReview() {
   const inMyList = (c) => accountant || isSuperAdmin || access.approves(c.claimant_id)
   // a draft the claimant has not submitted is not shown (an approved top-up waiting for its receipt is)
   const all = sorted.filter((c) => inMyList(c) && (c.status !== 'draft' || c.kind === 'topup' || isTopupDraft(c)) && (!status || c.status === status) && (!t || nameOf(c.claimant_id).toLowerCase().includes(t) || claimNo(c, 0).includes(t)))
-  const rows = tab === 'pending' ? pending : tab === 'topay' ? toPay : all
+  // Waiting signed form (accountants): submitted claims with money to pay back, not yet approved.
+  // The claimant prints it, the superior signs, the hard copy comes to accounts.
+  const paper = sorted.filter((c) => c.status === 'pending' && !c.topup_request_id && !c.cancelled_at && canPay(c))
+  const rows = tab === 'pending' ? pending : tab === 'paper' ? paper : tab === 'topay' ? toPay : all
 
   // Small notice at the top right after approve / reject / mark paid (counts down, then goes)
   const [notice, notify] = useNotice()
@@ -296,6 +300,7 @@ export default function ClaimReview() {
             onApprove={(list) => act(list, 'approved')}
             onReject={setRejecting}
             onPay={(list) => list.length && setPaying(list)}
+            onPaper={accountant ? (c) => setPapering({ claim: c, date: today() }) : undefined}
             onVoucher={(c) => setVouchering(c)}
             onComplete={(c) => window.confirm(`Top-up claim ${claimNo(c, 0)}: the reload receipt is right, mark it as complete?`) && act([c], 'paid')}
             onSendBack={setSendingBack}
@@ -311,10 +316,52 @@ export default function ClaimReview() {
             onSearch={setQ}
             statusFilter={status}
             onStatusFilter={setStatus}
-            empty={tab === 'pending' ? 'Nothing waiting for your approval.' : tab === 'topay' ? 'Nothing waiting for payment.' : 'No claims found.'}
+            empty={tab === 'pending' ? 'Nothing waiting for your approval.' : tab === 'paper' ? 'No submitted claim is waiting for its signed form.' : tab === 'topay' ? 'Nothing waiting for payment.' : 'No claims found.'}
           />
         )}
       </Card>
+
+      {papering && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onMouseDown={(e) => e.target === e.currentTarget && setPapering(null)}>
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl" role="dialog" aria-label="Signed form received">
+            <p className="text-base font-bold text-slate-800">Signed form received</p>
+            <p className="mt-1 text-sm text-slate-600">
+              Claim {claimNo(papering.claim, 0)} · {nameOf(papering.claim.claimant_id)} · {money(payableOf(papering.claim))}. It moves to Pending for reimbursement.
+            </p>
+            <label className="mt-3 block text-sm font-semibold text-slate-700">
+              Approved on (the day the signed hard copy was received)
+              <input type="date" value={papering.date} max={today()} onChange={(e) => setPapering((p) => ({ ...p, date: e.target.value }))} className="mt-1 h-10 w-full rounded-lg border border-slate-300 px-3 text-sm focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-200" />
+            </label>
+            <div className="mt-4 flex justify-end gap-2">
+              <button type="button" onClick={() => setPapering(null)} className="h-10 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-100">
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busy || !papering.date}
+                onClick={async () => {
+                  const { claim, date } = papering
+                  setPapering(null)
+                  setBusy(true)
+                  setError('')
+                  try {
+                    await approveOnPaper(claim.id, date)
+                    notify(`Claim ${claimNo(claim, 0)}: signed form received`, `${nameOf(claim.claimant_id)} · now Pending for reimbursement`, 'green', () => undo([claim], 'approved'))
+                  } catch (e) {
+                    setError(ownClaimHint(e.message, isSuperAdmin))
+                  } finally {
+                    await load()
+                    setBusy(false)
+                  }
+                }}
+                className="h-10 rounded-xl bg-sky-600 px-4 text-sm font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
+              >
+                Confirm
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {paying && (
         <MarkPaidModal claims={paying} payableOf={payableOf} claimNo={claimNo} nameOf={nameOf} onPaid={(list) => act(list, 'paid')} onClose={() => setPaying(null)} />
