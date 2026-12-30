@@ -18,7 +18,8 @@ export const ACTION_LABELS = {
   send: 'Send to supplier',
   view_all: 'See all users’ claims',
   approve: 'Approve / reject',
-  pay: 'Mark paid'
+  pay: 'Mark paid',
+  for_others: 'Submit claims for another person'
 }
 
 export const MODULES = [
@@ -62,7 +63,7 @@ export const MODULES = [
         key: 'claims',
         label: 'Fuel Claims',
         actions: ['view', 'add', 'edit', 'delete'],
-        special: ['view_all', 'approve', 'pay'],
+        special: ['view_all', 'approve', 'pay', 'for_others'],
         hint: 'View / add / edit / delete apply to the person’s own claims'
       },
       { key: 'usage', label: 'Reports', actions: ['view', 'add', 'delete'], special: [] },
@@ -148,7 +149,8 @@ export const ROLE_MODEL = [
           { key: 'own', label: 'Own claims (submit, edit, delete)', actions: ['view', 'add', 'edit', 'delete'] },
           { key: 'all', label: 'View all users’ claims', actions: ['view_all'] },
           { key: 'approve', label: 'Approve claims', actions: ['approve'], approvers: true },
-          { key: 'pay', label: 'Accountant: mark paid', actions: ['pay'] }
+          { key: 'pay', label: 'Accountant: mark paid', actions: ['pay'] },
+          { key: 'for_others', label: 'Submit claims for another person (e.g. a driver who is away)', actions: ['for_others'] }
         ]
       },
       {
