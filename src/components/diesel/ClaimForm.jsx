@@ -88,8 +88,9 @@ function Unit({ unit, left, children }) {
 
 export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: initialLines, people = null, onSaved, onCancel }) {
   // Name: the user's own; an admin (people given) may choose another person, e.g. a driver who is away
-  const [forId, setForId] = useState(user.id)
-  const forOther = !claim && forId !== user.id
+  const owner = claim?.claimant_id || user.id // whose claim it is now
+  const [forId, setForId] = useState(owner)
+  const forOther = forId !== owner // new claim for another person, or a claim moved to another person on edit
   // Vehicle list: the vehicles this person drives (Machinery Profile →
   // drivers), whichever company they belong to, plus the general-use vehicles
   // of this company and those of other companies shared with it (Machinery
@@ -484,7 +485,8 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
       const id = claim
         ? (await updateClaimWithLines(claim.id, header, prepared), claim.id)
         : await createClaimWithLines(company.id, user.id, forOther ? { ...header, status: 'draft' } : header, prepared)
-      if (forOther) {
+      if (forOther && claim) await handOverClaim(id, forId, false) // edit: the claim moves, its status stays
+      else if (forOther) {
         try {
           await handOverClaim(id, forId, status === 'pending')
         } catch (e) {
@@ -577,9 +579,10 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
               <input value={company.name} disabled className={inputCls} />
             </F>
             <F label="Name" hint={forOther ? 'Submitted for this person: the claim goes to their claims' : null}>
-              {people && !claim ? (
+              {people ? (
                 <select value={forId} onChange={(e) => setForId(e.target.value)} className={inputCls}>
                   <option value={user.id}>{user.fullName || user.email} (me)</option>
+                  {owner !== user.id && !people.some((p) => p.user_id === owner) && <option value={owner}>Current claimant</option>}
                   {[...people]
                     .filter((p) => p.user_id !== user.id)
                     .sort((a, b) => (a.full_name || a.email || '').localeCompare(b.full_name || b.email || ''))

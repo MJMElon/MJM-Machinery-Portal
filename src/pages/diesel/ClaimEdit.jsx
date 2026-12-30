@@ -49,8 +49,7 @@ export default function ClaimEdit() {
     }
   }, [co.id, id, user.id]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (id) return
-    let active = true
+    let active = true // the Name list: new claims and edits of one's own claims
     ;(async () => {
       const may = isSuperAdmin || access?.can?.('claims', 'for_others')
       if (!may) return
