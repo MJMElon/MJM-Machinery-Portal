@@ -248,6 +248,16 @@ export async function reviewClaim(id, status, note) {
 }
 
 /**
+ * The accountant moves a submitted claim on from the signed paper form: Pending → Pending for
+ * reimbursement, with the day the hard copy was received (no digital approval needed).
+ */
+export async function approveOnPaper(id, receivedOn) {
+  const { data, error } = await supabase.from(DIESEL.claims).update({ status: 'approved', paper_approved_on: receivedOn }).eq('id', id).select().single()
+  if (error) throw /paper_approved_on|schema cache/.test(error.message || '') ? new Error('Run the SQL 20270318120000_claim_paper_approval.sql in Supabase first.') : friendly(error)
+  return data
+}
+
+/**
  * Email about a claim (Edge Function claim-notify): new claim → its approvers;
  * approved / rejected / paid → the claimant (approved also → accountants).
  * Never blocks or fails the save: before the function is set up it does nothing.
