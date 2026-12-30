@@ -164,8 +164,18 @@ export default function DieselUsage() {
   const draft = { cardF, driverF, vehicleF, typeF, machineF, locF, tankF, coF, from, to }
   const [printing, setPrinting] = useState(false)
   const [setMenu, setSetMenu] = useState(null) // the combination whose Edit is open (press and hold)
-  const holdTimer = useRef(null)
-  const held = useRef(false)
+  // a click anywhere else closes that list
+  useEffect(() => {
+    if (!setMenu) return
+    const away = (e) => !e.target.closest?.(`[data-setmenu="${setMenu}"]`) && setSetMenu(null)
+    const esc = (e) => e.key === 'Escape' && setSetMenu(null)
+    document.addEventListener('mousedown', away)
+    document.addEventListener('keydown', esc)
+    return () => {
+      document.removeEventListener('mousedown', away)
+      document.removeEventListener('keydown', esc)
+    }
+  }, [setMenu])
   const [printOpen, setPrintOpen] = useState(false) // the Print button's list
   const [filtersOpen, setFiltersOpen] = useState(false) // the filter icon beside the driver tabs
   const [printStep, setPrintStep] = useState('') // 'Receipts 3/12…' while a printout is prepared
@@ -1063,40 +1073,37 @@ export default function DieselUsage() {
                 <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Driver combinations">
                   {[{ id: 'all', name: 'This company' }, ...sets].map((x) => {
                     const on = (activeSet?.id || 'all') === x.id
-                    const hold = x.id === 'all' ? {} : {
-                      onPointerDown: () => {
-                        held.current = false
-                        clearTimeout(holdTimer.current)
-                        holdTimer.current = setTimeout(() => ((held.current = true), setSetMenu(x.id)), 500)
-                      },
-                      onPointerUp: () => clearTimeout(holdTimer.current),
-                      onPointerLeave: () => clearTimeout(holdTimer.current),
-                      onContextMenu: (e) => (e.preventDefault(), setSetMenu(x.id))
-                    }
                     return (
-                      <span key={x.id} className="relative">
+                      <span key={x.id} className="relative inline-flex" data-setmenu={x.id}>
                         <button
                           type="button"
                           role="tab"
                           aria-selected={on}
-                          {...hold}
-                          onClick={() => {
-                            if (held.current) return (held.current = false) // the long press opened Edit
-                            setSetId(x.id === 'all' || activeSet?.id === x.id ? 'all' : x.id)
-                          }}
-                          title={x.id === 'all' ? `Every driver of ${company.name}` : 'Press and hold (or right-click) to edit or delete'}
-                          className={`inline-flex h-9 select-none items-center gap-1 rounded-lg border px-3 text-xs font-semibold shadow-sm ${on ? 'border-sky-300 bg-sky-100 text-sky-800' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'}`}
+                          onClick={() => setSetId(x.id === 'all' || activeSet?.id === x.id ? 'all' : x.id)}
+                          onContextMenu={x.id === 'all' ? undefined : (e) => (e.preventDefault(), setSetMenu(x.id))}
+                          title={x.id === 'all' ? `Every driver of ${company.name}` : undefined}
+                          className={`inline-flex h-9 select-none items-center gap-1 border px-3 text-xs font-semibold shadow-sm ${x.id === 'all' ? 'rounded-lg' : 'rounded-l-lg border-r-0'} ${on ? 'border-sky-300 bg-sky-100 text-sky-800' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'}`}
                         >
                           {on && <span aria-hidden="true">✓</span>}
                           {x.name}
                         </button>
+                        {/* the arrow of a combination: its list (Edit: rename, change the drivers, delete) */}
+                        {x.id !== 'all' && (
+                          <button
+                            type="button"
+                            onClick={() => setSetMenu((m) => (m === x.id ? null : x.id))}
+                            aria-haspopup="menu"
+                            aria-expanded={setMenu === x.id}
+                            aria-label={`${x.name}: options`}
+                            className={`inline-flex h-9 w-7 items-center justify-center rounded-r-lg border text-[10px] shadow-sm ${on ? 'border-sky-300 bg-sky-100 text-sky-800 hover:bg-sky-200' : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-100'}`}
+                          >
+                            ▾
+                          </button>
+                        )}
                         {setMenu === x.id && (
-                          <span className="absolute left-0 top-full z-30 mt-1 flex gap-1 rounded-lg border border-slate-200 bg-white p-1 shadow-xl" onMouseLeave={() => setSetMenu(null)}>
-                            <button type="button" onClick={() => (setSetMenu(null), setEditSet(x))} className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-md px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100">
+                          <span className="absolute left-0 top-full z-30 mt-1 min-w-full rounded-lg border border-slate-200 bg-white p-1 shadow-xl" role="menu">
+                            <button type="button" role="menuitem" onClick={() => (setSetMenu(null), setEditSet(x))} className="flex h-8 w-full items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100">
                               <IconPencil width={13} height={13} /> Edit
-                            </button>
-                            <button type="button" onClick={() => setSetMenu(null)} className="h-8 rounded-md px-2 text-xs text-slate-400 hover:bg-slate-100" aria-label="Close">
-                              ×
                             </button>
                           </span>
                         )}
@@ -1713,15 +1720,21 @@ function MonthTable({ rows, year, title }) {
         <table className="w-full min-w-[1180px] border-collapse text-sm">
           <thead>
             <tr className="bg-slate-100 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
-              <th className={c}>Company</th>
-              <th className={c}>Vehicle</th>
-              <th className={c}>Driver</th>
+              <th rowSpan={2} className={c}>Company</th>
+              <th rowSpan={2} className={c}>Vehicle</th>
+              <th rowSpan={2} className={c}>Driver</th>
               {MONTHS.map((m) => (
                 <th key={m} className={c}>
                   {m}
                 </th>
               ))}
-              <th className={`${c} bg-amber-50 text-amber-900`} title="Fuel limit set in User access, litres a month (all companies together)">Maximum usage (L / month)</th>
+              <th rowSpan={2} className={`${c} bg-amber-50 text-amber-900`} title="Fuel limit set in User access, litres a month (all companies together)">Maximum usage (L / month)</th>
+            </tr>
+            {/* one cell under January – December: what the figures are */}
+            <tr className="bg-slate-100 text-[11px] font-semibold tracking-wide text-slate-600">
+              <th colSpan={12} className={c}>
+                (Litre)
+              </th>
             </tr>
           </thead>
           <tbody>
