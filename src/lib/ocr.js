@@ -1169,7 +1169,20 @@ export function parseReceipt(text) {
   const subsidyLine = lines.find((l) => /GOVERNMENT\s*SUBSID|SUBSID\w*\s*\(|BUDI\w*\s+SUBSID|SUBSID\w*\s+BUDI|MADANI\)?\s*\d/i.test(l) && moneyIn(l).length)
   const subsidyRM = subsidyLine ? moneyIn(subsidyLine).pop() : null
   const readL = litresCandidates.find((x) => x > 0 && x < 2000)
-  if (out.amount && subsidyRM && readL) {
+  // The receipt proves itself: litres × pump price is a total printed on it. Then the person
+  // paid litres × subsidy price, whatever the reader made of the subsidy RM or the paid line
+  // (a "55.48" read as "65.48" used to give RM 70.00 and RM 1.741 a litre).
+  let settled = false
+  if (pumpPrice && subsidyPrice && pumpPrice > subsidyPrice && readL) {
+    const everyRM = lines.flatMap(moneyIn)
+    const gross = Math.round(readL * pumpPrice * 100) / 100
+    const paid = Math.round(readL * subsidyPrice * 100) / 100
+    if (everyRM.some((x) => Math.abs(x - gross) < 0.03)) {
+      out.amount = everyRM.find((x) => Math.abs(x - paid) < 0.03) ?? paid
+      settled = true
+    }
+  }
+  if (!settled && out.amount && subsidyRM && readL) {
     // what the person paid, as printed ("IPT 80.00", "Paid", "Bayaran")
     const paidPrinted = lines.filter((l) => /^\W*(?:IPT|PAID|AMOUNT\s*PAID|BAYARAN|DIBAYAR)\b/i.test(l)).flatMap(moneyIn)
     const net = Math.round((out.amount - subsidyRM) * 100) / 100
