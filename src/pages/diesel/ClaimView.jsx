@@ -52,6 +52,9 @@ import { AdminLineActions, ClaimLineAudit, EditLineModal, MatchLineModal, Unmatc
 // review buttons there (Approve / Reject, Mark paid, …). Print opens the
 // print dialog in place with the claim form (cash receipts only); ?print=1
 // does so as soon as the claim has loaded.
+// the claim last shown under its own company (kept while the page is loaded again on a company change)
+let shownUnder = { id: null, company: null }
+
 export default function ClaimView() {
   const { company, access } = useOutletContext()
   const { user, isSuperAdmin } = useAuth()
@@ -114,14 +117,23 @@ export default function ClaimView() {
   // against Fuel Records (the "Checked" line under Payment method).
   const shownLines = lines
   const { allCompanies: companies } = useCompany()
-  // The company is changed (top bar) while a claim is open: this claim is not of the new company,
-  // so go back to the list it was opened from (now showing the new company).
-  const openedIn = useRef(company.id)
+  // A claim shows only under its own company.
+  //   * It was open under its company and the company is changed (top bar): back to the list it
+  //     was opened from, now showing the new company. (The page is loaded again on a company
+  //     change, so this goes by the claim's own company, not by what the page remembers.)
+  //   * Opened by a link while another company is chosen: change to the claim's company, when it
+  //     is one of the person's; else back to the list.
+  const { select, companies: myCompanies } = useCompany()
   useEffect(() => {
-    if (openedIn.current === company.id) return
-    openedIn.current = company.id
-    navigate(params.get('from') === 'review' ? '/diesel/claims/review' : '/diesel/claims', { replace: true })
-  }, [company.id]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (!claim?.company_id) return
+    if (claim.company_id === company.id) {
+      shownUnder = { id: claim.id, company: company.id }
+      return
+    }
+    const list = params.get('from') === 'review' ? '/diesel/claims/review' : '/diesel/claims'
+    if (shownUnder.id !== claim.id && (myCompanies || []).some((c) => c.id === claim.company_id)) return select(claim.company_id)
+    navigate(list, { replace: true })
+  }, [claim?.id, claim?.company_id, company.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const billName = (id) => {
     const c = (companies || []).find((x) => x.id === id)
     return c ? c.short_name || c.name : 'another company'
@@ -196,6 +208,8 @@ export default function ClaimView() {
     })
 
   if (loading) return <Loading />
+  // not this company's claim: nothing of it is shown while the page moves on (see the effect above)
+  if (claim && claim.company_id && claim.company_id !== company.id) return <Loading />
 
   // Someone else's claim: only the review buttons (approver: approve / reject; accountant: mark paid).
   const reviewButtons = !claim || (own && !isSuperAdmin) ? null : claim.status === 'pending' && canApprove ? (
