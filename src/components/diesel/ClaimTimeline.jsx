@@ -5,7 +5,7 @@ import { day } from '../../lib/format.js'
 // The status bar of a fuel claim (View claim, above the rows): its steps from
 // left to right, each with who did it and when. It stays after the claim is
 // complete.
-//   an ordinary claim   Claim submitted → Approved → Payment paid → Complete
+//   an ordinary claim   Claim submitted → Waiting approval / Approved → Pending reimbursement → Payment made
 //                       (saving a draft is not submitting)
 //   a fleet card top-up Claim submitted (the top-up request) → Approved →
 //                       Payment made (payment slip) → Receipt attached → Complete
@@ -58,11 +58,14 @@ export function claimSteps(claim, t, nameOf = () => '') {
   } else {
     // a cancelled claim keeps what happened before it was cancelled (approved by, paid by)
     const gone = Boolean(k.cancelled_at)
+    const approved = ['approved', 'paid'].includes(s) || (gone && k.approved_at)
+    // approved on the signed paper form (accounts received the hard copy), or in the system
+    const paper = claim.paper_approved_on ? `Signed form received ${when(claim.paper_approved_on)}` : ''
     steps = [
       step('submitted', 'Claim submitted', s !== 'draft', s === 'draft' ? ['Draft: not submitted yet'] : [when(k.submitted_at)]),
-      step('approved', 'Approved', ['approved', 'paid'].includes(s) || (gone && k.approved_at), [k.approved_by_name, when(k.approved_at)]),
-      step('payment', 'Payment paid', s === 'paid' || (gone && k.paid_at), [k.paid_by_name, when(k.paid_at)]),
-      step('complete', 'Complete', s === 'paid', [when(k.paid_at)])
+      step('approved', approved ? 'Approved' : 'Waiting approval', approved, approved ? (paper ? [paper, k.approved_by_name] : [k.approved_by_name, when(k.approved_at)]) : s === 'pending' ? ['Signed form to accounts, or approval in the system'] : []),
+      step('reimburse', 'Pending reimbursement', s === 'paid' || (gone && k.paid_at), s === 'approved' ? ['Waiting for payment'] : []),
+      step('payment', 'Payment made', s === 'paid' || (gone && k.paid_at), [k.paid_by_name, when(k.paid_at)])
     ]
     if (gone) bad = { key: 'cancelled', label: 'Cancelled', lines: [k.cancelled_by_name, when(k.cancelled_at), k.review_note].filter(Boolean) }
     else if (s === 'rejected') bad = { key: 'rejected', label: 'Rejected', lines: [k.reviewed_by_name, when(k.reviewed_at), k.review_note].filter(Boolean) }
