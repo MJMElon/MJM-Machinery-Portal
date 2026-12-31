@@ -114,6 +114,14 @@ export default function ClaimView() {
   // against Fuel Records (the "Checked" line under Payment method).
   const shownLines = lines
   const { allCompanies: companies } = useCompany()
+  // The company is changed (top bar) while a claim is open: this claim is not of the new company,
+  // so go back to the list it was opened from (now showing the new company).
+  const openedIn = useRef(company.id)
+  useEffect(() => {
+    if (openedIn.current === company.id) return
+    openedIn.current = company.id
+    navigate(params.get('from') === 'review' ? '/diesel/claims/review' : '/diesel/claims', { replace: true })
+  }, [company.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const billName = (id) => {
     const c = (companies || []).find((x) => x.id === id)
     return c ? c.short_name || c.name : 'another company'
