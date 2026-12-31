@@ -404,7 +404,7 @@ export function ClaimsTable({
                     <input type="checkbox" checked={picked.has(c.id)} onChange={() => toggle(c.id)} className="h-4 w-4 shrink-0 rounded border-slate-300" aria-label={`Tick ${claimNo(c, 0)}`} />
                   )}
                   <span className="min-w-0">{p.no}</span>
-                  <span className="ml-auto shrink-0 tabular-nums text-slate-600">{day(c.submitted_on || c.fill_date)}</span>
+                  <span className="ml-auto shrink-0 tabular-nums text-slate-600">{day(submittedDay(c))}</span>
                 </div>
                 <div className="flex items-start justify-between gap-3">
                   <span className="min-w-0 break-words font-medium text-slate-800">
@@ -421,17 +421,18 @@ export function ClaimsTable({
           })}
         </ul>
         <div className="hidden overflow-x-auto md:block">
-          <table className="w-full min-w-[1080px] table-fixed text-sm">
+          <table className="w-full min-w-[1180px] table-fixed text-sm">
             <colgroup>
               <col style={{ width: 52 }} />
-              <col style={{ width: '8%' }} />
+              {/* the first columns narrow, so the status and the action buttons have their own room */}
+              <col style={{ width: '7%' }} />
+              <col style={{ width: '9%' }} />
+              <col style={{ width: '12%' }} />
+              <col style={{ width: '9%' }} />
               <col style={{ width: '10%' }} />
-              <col style={{ width: '13%' }} />
-              <col style={{ width: '11%' }} />
-              <col style={{ width: '11%' }} />
               <col />
-              {showStatus && <col style={{ width: '17%' }} />}
-              <col style={{ width: mode === 'pending' ? 130 : 170 }} />
+              {showStatus && <col style={{ width: '18%' }} />}
+              <col style={{ width: mode === 'pending' ? 150 : onPaper ? 250 : 180 }} />
             </colgroup>
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/80 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -445,7 +446,7 @@ export function ClaimsTable({
                 {showStatus && (
                   <th className="px-3 py-1.5">{mode === 'all' ? <StatusFilter value={statusFilter} onChange={onStatusFilter} /> : 'Status'}</th>
                 )}
-                <th className="py-2.5 pl-2 pr-4 text-right">Action</th>
+                <th className="py-2.5 pl-2 pr-4 text-center">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -459,7 +460,7 @@ export function ClaimsTable({
                       )}
                     </td>
                     <td className="px-3 py-2.5">{p.no}</td>
-                    <td className="whitespace-nowrap px-3 py-2.5 font-semibold tabular-nums text-slate-800">{day(c.submitted_on || c.fill_date)}</td>
+                    <td className="whitespace-nowrap px-3 py-2.5 font-semibold tabular-nums text-slate-800">{day(submittedDay(c))}</td>
                     <td className="truncate px-3 py-2.5 font-medium text-slate-800" title={nameOf(c.claimant_id)}>
                       {nameOf(c.claimant_id)}
                     </td>
@@ -468,7 +469,7 @@ export function ClaimsTable({
                     <td className="px-3 py-2.5">{p.receipts}</td>
                     {showStatus && <td className="px-3 py-2.5">{p.status}</td>}
                     <td className="py-2.5 pl-2 pr-4">
-                      <div className="flex items-center justify-end gap-1.5">{p.actions}</div>
+                      <div className="flex flex-wrap items-center justify-center gap-1.5">{p.actions}</div>
                     </td>
                   </tr>
                 )
@@ -539,6 +540,9 @@ export function Tip({ label, children }) {
     </span>
   )
 }
+
+/** The day the claim was really submitted (Malaysia time); a claim from before that was kept: its claim date. */
+const submittedDay = (c) => (c.submitted_at ? new Date(new Date(c.submitted_at).getTime() + 8 * 3600 * 1000).toISOString().slice(0, 10) : c.submitted_on || c.fill_date)
 
 /** Under the status: who did it and when ("Approved by Ahmad on 22 Nov 2026"). */
 function StatusLine({ claim, nameOf }) {
