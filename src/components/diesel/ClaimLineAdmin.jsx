@@ -55,7 +55,7 @@ export function AdminLineActions({ claim, line, check, onEdit, onMatch, onUnmatc
 
 const FIELDS = [
   ['fill_date', 'Date', (v) => day(v)],
-  ['litres', 'Litres', (v) => `${num(v, 2)} L`],
+  ['litres', 'Litres', (v) => `${num(v, 3, 3)} L`],
   ['amount', 'RM', (v) => money(v)],
   ['receipt_no', 'Receipt no.', (v) => v || '—'],
   ['remark', 'Remark', (v) => v || '—']
@@ -224,7 +224,7 @@ export function MatchLineModal({ line, cardPlate = () => '', cardNo = () => '', 
   const rows = after
     ? [
         ['fill_date', 'Date', line.fill_date, after.fill_date, (v) => day(v)],
-        ['litres', 'Litre', line.litres, after.litres, (v) => `${num(v, 2)} L`],
+        ['litres', 'Litre', line.litres, after.litres, (v) => `${num(v, 3, 3)} L`],
         ['amount', 'Final amount', line.amount, after.amount, (v) => money(v)]
       ]
     : []

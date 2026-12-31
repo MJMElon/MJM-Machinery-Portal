@@ -1310,6 +1310,16 @@ export async function setCardPassword(cardId, password) {
   if (error) throw friendly(error)
 }
 
+/**
+ * Fleet card station records (Fuel Records, from the card statement) of a company between two
+ * days, to check a claim row against. [] when the person may not read them or none are in yet.
+ */
+export async function fleetRecordsBetween(companyId, from, to) {
+  if (!companyId || !from || !to) return []
+  const { data, error } = await supabase.from(DIESEL.usage).select('id, card_id, fill_date, litres, amount, receipt_no, driver_id, named_driver_id, claim_line_id').eq('company_id', companyId).gte('fill_date', from).lte('fill_date', to).limit(2000)
+  return error ? [] : data || []
+}
+
 // ---- a claim for another person (User Access → Fuel Claims → Submit claims for another person) ------------------------------
 /** A new claim the admin made becomes `userId`'s claim; submitted when `submit`, else their draft. */
 export async function handOverClaim(claimId, userId, submit) {

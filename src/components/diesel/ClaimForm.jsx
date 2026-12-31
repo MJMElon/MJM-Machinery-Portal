@@ -4,6 +4,7 @@ import { IconBuilding, IconNotebook, IconPaperclip, IconPlus, IconTrash } from '
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { F, inputCls, opt } from './shared.jsx'
 import {
+  fleetRecordsBetween,
   PAYMENTS,
   PAYMENT_NOTE,
   cardLabel,
@@ -183,16 +184,18 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
   const addRow = () => setLines((ls) => [...ls, blankLine(mine)])
 
   // Keep litres × unit price = amount in step when two of them are typed.
-  // Litres and RM amounts are kept to 2 decimals, unit price to 3; the
-  // browser refuses to submit a box whose value has more decimals than its
-  // step, so rounding happens on autofill, on leaving the box and on save.
-  const DP = { litres: 2, unit_price: 3, pump_price: 3, amount: 2 }
+  // RM amounts are kept to 2 decimals, litres and the unit price to 3 (a receipt prints
+  // 56.582 L; the database keeps 3). Rounding happens on autofill, on leaving the box and on
+  // save. Litres are never worked out from the other boxes and are not padded with zeros:
+  // what was typed or read stays (56.582 stays 56.582, 56.5 stays 56.5).
+  const DP = { litres: 3, unit_price: 3, pump_price: 3, amount: 2 }
   const fixDp = (field, value) => {
     if (value === '' || value == null) return ''
     const n = Number(value)
     if (!Number.isFinite(n)) return ''
     const f = 10 ** DP[field]
-    return (Math.round(n * f) / f).toFixed(DP[field])
+    const r = Math.round(n * f) / f
+    return field === 'litres' ? String(r) : r.toFixed(DP[field])
   }
   const blurNumber = (l, field) => {
     const v = fixDp(field, l[field])
@@ -352,7 +355,7 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
       ...(draft.fill_date ? { fill_date: draft.fill_date } : {}),
       ...(draft.litres ? { litres } : {}),
       ...(card
-        ? { unit_price: subsidisedPrice(litres, amount), ...(draft.pump_price || draft.unit_price ? { pump_price: fixDp('pump_price', draft.pump_price || draft.unit_price) } : {}) }
+        ? { unit_price: subsidisedPrice(litres, amount), ...(draft.pump_price ? { pump_price: fixDp('pump_price', draft.pump_price) } : {}) } // pump price = the price printed, never amount ÷ litres
         : draft.unit_price ? { unit_price: fixDp('unit_price', draft.unit_price) } : {}),
       ...(amount !== row.amount ? { amount } : {}),
       ...(draft.receipt_no ? { receipt_no: draft.receipt_no } : {}),
@@ -362,6 +365,54 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
       ...(draft.product ? { description: draft.product } : {}),
       ...(draft.payment ? { payment: draft.payment, subsidised: draft.payment === 'fleet_card' } : {})
     }))
+    // how sure the reading is (kept apart from the boxes): a receipt no. read off a picture is
+    // always to be checked; a top-up receipt on a fill-up row is pointed out
+    update(row.key, { read: { image: Boolean(draft.from_image), noBad: Boolean(draft.receipt_no_bad), setel: draft.receipt_kind === 'setel', reload: Boolean(draft.reload) }, checked: false })
+  }
+
+  // A box filled from the receipt stays highlighted until the person changes it or presses
+  // "Checked" on the row.
+  const isAuto = (l, k) => !l.checked && l.auto && k in l.auto && l.auto[k] !== '' && l.auto[k] != null && String(l.auto[k]) === String(l[k])
+  const hi = (l, k) => (isAuto(l, k) ? ' !border-amber-400 !bg-amber-50 ring-2 ring-amber-200' : '')
+  const AUTO_KEYS = ['fill_date', 'receipt_no', 'litres', 'unit_price', 'pump_price', 'amount', 'payment']
+  const anyAuto = (l) => AUTO_KEYS.some((k) => isAuto(l, k))
+  // the receipt no. was read off a picture and is still as read
+  const noFromImage = (l) => Boolean(l.read?.image) && isAuto(l, 'receipt_no')
+
+  // Fleet card rows against the station records (Fuel Records) of the same company and day:
+  // a difference is pointed out before submitting; nothing is changed by itself.
+  const cardDays = lines.filter((l) => subsidisedLine(l) && l.fill_date).map((l) => l.fill_date).sort()
+  const daysKey = cardDays.length ? `${cardDays[0]}|${cardDays[cardDays.length - 1]}` : ''
+  const [stationRecs, setStationRecs] = useState([])
+  useEffect(() => {
+    if (!daysKey) return setStationRecs([])
+    let live = true
+    const [a, b] = daysKey.split('|')
+    fleetRecordsBetween(company.id, a, b).then((d) => live && setStationRecs(d))
+    return () => {
+      live = false
+    }
+  }, [daysKey, company.id])
+  const recordCheck = (l) => {
+    if (!subsidisedLine(l) || !l.fill_date || !(Number(l.litres) > 0)) return null
+    const day = stationRecs.filter((u) => u.fill_date === l.fill_date && u.claim_line_id !== l.id)
+    if (!day.length) return null
+    const L = Number(l.litres)
+    const A = Number(l.amount)
+    const key = receiptKey(l.receipt_no)
+    const same = day.find((u) => Math.abs(Number(u.litres) - L) < 0.0005)
+    const said = (u) => `the fleet card record of that day says ${num(u.litres, 3, 3)} L, RM ${Number(u.amount || 0).toFixed(2)}${u.receipt_no ? `, receipt no. ${u.receipt_no}` : ''}`
+    if (same) {
+      const out = []
+      if (A > 0 && Number(same.amount) > 0 && Math.abs(Number(same.amount) - A) > 0.01) out.push(`RM ${A.toFixed(2)} differs: ${said(same)}.`)
+      if (same.receipt_no && key.length >= 4 && receiptKey(same.receipt_no) !== key) out.push(`Receipt no. differs: ${said(same)}. Check every character.`)
+      const who = same.driver_id || same.named_driver_id
+      if (who && who !== (claim?.claimant_id || user.id)) out.push('The fleet card record of that day with these litres is under another driver.')
+      return out.length ? { text: out.join(' ') } : null
+    }
+    // no record with these litres: one with the same receipt no., or nearly the same litres, is the likely one
+    const near = day.find((u) => key.length >= 4 && u.receipt_no && receiptKey(u.receipt_no) === key) || day.find((u) => Math.abs(Number(u.litres) - L) < 1)
+    return near ? { text: `${num(L, 3, 3)} L differs: ${said(near)}. Check the litres on the receipt.` } : null
   }
 
   const total = lines.reduce((s, l) => s + (Number(l.amount) || 0), 0)
@@ -420,7 +471,14 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
     if (!(pump > 0 && per > pump + 0.005)) return null
     return { text: `RM ${Number(l.amount).toFixed(2)} is RM${per.toFixed(3)}/L, more than the pump price RM${pump.toFixed(3)}/L. A fleet card is charged the subsidised price: check the RM on the receipt.` }
   }
-  const warnings = lines.flatMap((l, i) => [priceCheck(l)].filter(Boolean).map((w) => ({ row: i + 1, ...w })))
+  const readCheck = (l) => {
+    const out = []
+    if (l.read?.reload && !isReload(l)) out.push('This looks like a top-up / reload receipt: choose the fleet card in the Vehicle box so it is claimed as a fleet card reload.')
+    if (l.read?.noBad && isAuto(l, 'receipt_no')) out.push('The receipt no. does not fit the Setel format (8-4-4-4-12, only 0-9 and a-f): type it from the receipt.')
+    else if (noFromImage(l)) out.push('The receipt no. was read off a picture: check every character against the receipt.')
+    return out.map((text) => ({ text }))
+  }
+  const warnings = lines.flatMap((l, i) => [priceCheck(l), recordCheck(l), ...readCheck(l)].filter(Boolean).map((w) => ({ row: i + 1, ...w })))
 
   const valid =
     dupeRows.length === 0 &&
@@ -670,16 +728,22 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
                     </td>
                     <td className="px-2 py-3">
                       <div className="space-y-1.5">
-                        <input type="date" required max={today()} value={l.fill_date} onChange={(e) => update(l.key, { fill_date: e.target.value })} className={cell} title="Receipt date" />
+                        <input type="date" required max={today()} value={l.fill_date} onChange={(e) => update(l.key, { fill_date: e.target.value })} className={`${cell}${hi(l, 'fill_date')}`} title="Receipt date" />
                         <input
                           value={l.receipt_no}
                           maxLength={60}
                           placeholder="Receipt no."
                           onChange={(e) => update(l.key, { receipt_no: e.target.value })}
-                          className={`${cell} ${dupeOf(l) ? '!border-red-500 !bg-red-50' : ''}`}
-                          title={dupeOf(l) || 'Receipt no.'}
+                          className={`${cell} ${dupeOf(l) ? '!border-red-500 !bg-red-50' : ''}${dupeOf(l) ? '' : hi(l, 'receipt_no')}`}
+                          title={dupeOf(l) || (noFromImage(l) ? 'Read off a picture: check every character' : 'Receipt no.')}
                         />
                         {dupeOf(l) && <p className="max-w-[11rem] text-[10px] font-semibold leading-tight text-red-600">{dupeOf(l)}</p>}
+                        {!dupeOf(l) && noFromImage(l) && <p className="max-w-[11rem] text-[10px] font-semibold leading-tight text-amber-700">{l.read?.noBad ? 'Not a valid Setel no.: type it from the receipt' : 'Read from a picture: check every character'}</p>}
+                        {anyAuto(l) && (
+                          <button type="button" onClick={() => update(l.key, { checked: true })} className="inline-flex h-6 items-center rounded-md border border-amber-300 bg-amber-50 px-2 text-[10px] font-bold text-amber-800 hover:bg-amber-100" title="I checked the highlighted boxes against the receipt">
+                            ✓ Checked
+                          </button>
+                        )}
                       </div>
                     </td>
                     <td className="px-2 py-3">
@@ -688,7 +752,7 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
                     <td className="px-2 py-3">
                       <div className="space-y-1.5">
                         <Unit unit="L">
-                          <input type="number" inputMode="decimal" min="0" step="any" placeholder={isReload(l) ? '—' : 'Litre'} disabled={isReload(l)} value={l.litres} onChange={(e) => setNumber(l, 'litres', e.target.value)} onBlur={() => blurNumber(l, 'litres')} className={`${cell} pr-8 text-right`} title="Litres" />
+                          <input type="number" inputMode="decimal" min="0" step="any" placeholder={isReload(l) ? '—' : 'Litre'} disabled={isReload(l)} value={l.litres} onChange={(e) => setNumber(l, 'litres', e.target.value)} onBlur={() => blurNumber(l, 'litres')} className={`${cell} pr-8 text-right${hi(l, 'litres')}`} title="Litres (up to 3 decimals, as on the receipt)" />
                         </Unit>
                         {subsidisedLine(l) ? (
                           <>
@@ -697,20 +761,20 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
                             </Unit>
                             <p className="-mt-1 text-right text-[10px] font-medium text-emerald-700">Subsidised RM/L</p>
                             <Unit unit="RM/L">
-                              <input type="number" inputMode="decimal" min="0" step="any" placeholder="Pump price" value={l.pump_price} onChange={(e) => setNumber(l, 'pump_price', e.target.value)} onBlur={() => blurNumber(l, 'pump_price')} className={`${cell} pr-12 text-right text-slate-500`} title="Pump price printed on the receipt (reference only, not used in any sum)" />
+                              <input type="number" inputMode="decimal" min="0" step="any" placeholder="Pump price" value={l.pump_price} onChange={(e) => setNumber(l, 'pump_price', e.target.value)} onBlur={() => blurNumber(l, 'pump_price')} className={`${cell} pr-12 text-right text-slate-500${hi(l, 'pump_price')}`} title="Pump price printed on the receipt (reference only, not used in any sum)" />
                             </Unit>
                             {priceCheck(l) && <p className="max-w-[9rem] text-right text-[10px] font-semibold leading-tight text-amber-700">RM/L above the pump price: check the RM</p>}
                           </>
                         ) : (
                           <Unit unit="RM/L">
-                            <input type="number" inputMode="decimal" min="0" step="any" placeholder={isReload(l) ? '—' : 'Unit price'} disabled={isReload(l)} value={l.unit_price} onChange={(e) => setNumber(l, 'unit_price', e.target.value)} onBlur={() => blurNumber(l, 'unit_price')} className={`${cell} pr-12 text-right`} title="Unit price" />
+                            <input type="number" inputMode="decimal" min="0" step="any" placeholder={isReload(l) ? '—' : 'Unit price'} disabled={isReload(l)} value={l.unit_price} onChange={(e) => setNumber(l, 'unit_price', e.target.value)} onBlur={() => blurNumber(l, 'unit_price')} className={`${cell} pr-12 text-right${hi(l, 'unit_price')}`} title="Unit price" />
                           </Unit>
                         )}
                       </div>
                     </td>
                     <td className="relative px-2 py-3">
                       <Unit unit="RM" left>
-                        <input type="number" inputMode="decimal" min="0" step="any" value={l.amount} onChange={(e) => setNumber(l, 'amount', e.target.value)} onBlur={() => blurNumber(l, 'amount')} className={`${tall} pl-10 text-right font-semibold ${l === topupRow && !topupOk ? 'border-red-400 ring-2 ring-red-200' : ''}`} title="Total fuel expenses" />
+                        <input type="number" inputMode="decimal" min="0" step="any" value={l.amount} onChange={(e) => setNumber(l, 'amount', e.target.value)} onBlur={() => blurNumber(l, 'amount')} className={`${tall} pl-10 text-right font-semibold ${l === topupRow && !topupOk ? 'border-red-400 ring-2 ring-red-200' : ''}${hi(l, 'amount')}`} title="Total fuel expenses" />
                       </Unit>
                       {l === topupRow && (
                         <p className={`absolute inset-x-2 top-[calc(50%+42px)] text-right text-[11px] font-medium leading-tight ${topupOk ? 'text-emerald-700' : 'text-red-600'}`}>Approved {money(topup.amount)}</p>
@@ -723,7 +787,7 @@ export function ClaimForm({ company, user, vehicles, cards = [], claim, lines: i
                     </td>
                     <td className="px-2 py-3">
                       <div className="space-y-1.5">
-                        <select value={l.payment} disabled={isReload(l)} onChange={(e) => setPayment(l, e.target.value)} className={cell} title={isReload(l) ? 'A reload is paid in cash and claimed back' : 'Payment method'}>
+                        <select value={l.payment} disabled={isReload(l)} onChange={(e) => setPayment(l, e.target.value)} className={`${cell}${hi(l, 'payment')}`} title={isReload(l) ? 'A reload is paid in cash and claimed back' : 'Payment method'}>
                           {opt(PAYMENTS)}
                         </select>
                         <p className={`flex h-9 items-center rounded-lg px-2 text-xs font-medium ${isReload(l) ? 'bg-sky-50 text-sky-700' : l.payment === 'fleet_card' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>

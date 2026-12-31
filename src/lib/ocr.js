@@ -522,6 +522,7 @@ export async function readPhotoWords(file) {
   }
 }
 
+let lastReadWasOcr = false // the last readReceiptText had to read a picture (no text layer)
 /** Reads the text from a receipt photo or PDF. Throws on failure. */
 export async function readReceiptText(file) {
   if (!file) return ''
@@ -539,6 +540,7 @@ export async function readReceiptText(file) {
       // e.g. HEIC the browser cannot decode: let Tesseract try the raw file
     }
   }
+  lastReadWasOcr = true
   const w = await getWorker()
   const { data } = await w.recognize(source)
   return data?.text || ''
@@ -1120,7 +1122,8 @@ export function parseReceipt(text) {
     return x.replace(/(\d)[Oo](?=\d|\b)/g, '$10')
   }
   // Price per litre: "RM3.470/L", "@RM1.990/ltr", "3.47/1"
-  const PER_L = /(?:RM)?\s*(\d\.\d{2,3})\s*\/\s*(?:L|LTR|LITRE|1|I|l)\b/i
+  // also "RM4.22 per litre" / "RM 4.22/litre" (Setel e-receipts)
+  const PER_L = /(?:RM)?\s*(\d\.\d{2,3})\s*(?:\/|PER)\s*(?:LITRES?|LITERS?|LTR|L|1|I|l)\b/i
   const priceOn = (re) => {
     const l = lines.find((x) => re.test(x))
     const m = l && fix2(l).match(/(\d\.\d{2,3})/)
@@ -1213,7 +1216,9 @@ export function parseReceipt(text) {
   const litres =
     litresCandidates.find((x) => okL(x) && agrees(x)) ?? pair ?? (byPrice != null && okL(byPrice) ? byPrice : null) ?? litresCandidates.find(okL) ?? worked[0]
   // worked out from a price (3 decimals at most): 2 decimals, e.g. 35.879 → 35.88
-  if (litres != null) out.litres = litres === byPrice || litres === byPump ? Math.round(litres * 100) / 100 : r3(litres)
+  // a figure read off the receipt is kept as printed (3 decimals); only one worked out here is cut to 2
+  const wasRead = litres != null && litresCandidates.includes(litres)
+  if (litres != null) out.litres = !wasRead && (litres === byPrice || litres === byPump) ? Math.round(litres * 100) / 100 : r3(litres)
 
   // Unit price: the price actually paid (subsidy price on a subsidised receipt), else as printed
   const up = fix2(t).match(PER_L) || fix2(t).match(/(?:UNIT\s*PRICE|PRICE|@|RATE)\s*[:=]?\s*(?:RM)?\s*(\d\.\d{2,3})/i)
@@ -1276,6 +1281,27 @@ export function parseReceipt(text) {
     if (m && !bad(m[1])) rn = m[1]
   }
   if (rn) out.receipt_no = rn
+  // Setel / SmartPay order number: 8-4-4-4-12 characters, only 0-9 and a-f. Looked for on the
+  // whole text (the reader may break the label's line), and letters a reader swaps for digits
+  // are turned back (O→0, I / l→1, S→5, Z→2). A number that still does not fit the format is
+  // kept as read and marked `receipt_no_bad`, so the form asks the person to check it.
+  {
+    const flat = t.replace(/[—–_]/g, '-').replace(/\s*-\s*/g, '-')
+    const HEXISH = '[0-9A-Za-z]'
+    const full = flat.match(new RegExp(`(?<![0-9A-Za-z])${HEXISH}{8}-${HEXISH}{4}-${HEXISH}{4}-${HEXISH}{4}-${HEXISH}{12}(?![0-9A-Za-z])`))
+    const unSwap = (x) => x.toLowerCase().replace(/o/g, '0').replace(/[il|]/g, '1').replace(/s/g, '5').replace(/z/g, '2')
+    const SETEL = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+    if (full) {
+      const fixed = unSwap(full[0])
+      out.receipt_no = SETEL.test(fixed) ? fixed : full[0]
+      out.receipt_kind = 'setel'
+      if (!SETEL.test(fixed)) out.receipt_no_bad = true
+    } else if (out.receipt_no && /^[0-9a-z]{6,10}-[0-9a-z]{3,5}-[0-9a-z]{3,5}/i.test(out.receipt_no)) {
+      // the start of such a number, cut short or broken up by the reader
+      out.receipt_kind = 'setel'
+      out.receipt_no_bad = true
+    }
+  }
 
   // Station brand
   const brand = t.match(/\b(PETRONAS|SHELL|PETRON|CALTEX|BHP|CHEVRON|ESSO)\b/i)
@@ -1292,7 +1318,12 @@ export function parseReceipt(text) {
   // Payment: subsidised diesel goes through the fleet card (KPDN / SKDS)
   // BUDI95 (RON95 subsidy on the person's MyKad, paid by their own card or cash) is not a fleet card
   const budi = /\bBUDI|MADANI/i.test(t)
-  if (!budi && /FLEET\s*CARD|FLEETCARD|SUBSID|KPDN|SKDS|DIESEL\s*SUBSIDI|KAD\s*FLEET/i.test(t)) out.payment = 'fleet_card'
+  // A top-up / reload of a fleet card (Setel: "Top-up", no litres): a reload, never a fill-up
+  const topUp = /\bTOP\s*-?\s*UP\b|\bRELOAD\b|TAMBAH\s*NILAI/i.test(t) && !out.litres
+  if (topUp) out.reload = true
+  // PETRONAS SmartPay = the fleet card (KPDN subsidised diesel)
+  if (!topUp && !budi && /SMART\s*PAY/i.test(t)) out.payment = 'fleet_card'
+  else if (!budi && /FLEET\s*CARD|FLEETCARD|SUBSID|KPDN|SKDS|DIESEL\s*SUBSIDI|KAD\s*FLEET/i.test(t)) out.payment = 'fleet_card'
   else if (budi) out.payment = 'cash'
   else if (/\bCASH\b|TUNAI/i.test(t)) out.payment = 'cash'
 
@@ -1305,6 +1336,11 @@ export function parseReceipt(text) {
 // the other); for the date, the one nearest today (never in the future).
 function mergeReads(a, b, ta, tb) {
   const out = { ...b, ...a }
+  // a Setel number that fits the format in one read beats one that does not in the other
+  if (a.receipt_no_bad && b.receipt_no && !b.receipt_no_bad) {
+    out.receipt_no = b.receipt_no
+    delete out.receipt_no_bad
+  }
   const seen = (v, text) => {
     if (v == null || !text) return false
     const n = Number(v)
@@ -1313,6 +1349,7 @@ function mergeReads(a, b, ta, tb) {
   }
   for (const k of ['amount', 'litres', 'unit_price', 'pump_price', 'receipt_no']) {
     if (a[k] == null || b[k] == null || a[k] === b[k]) continue
+    if (k === 'receipt_no' && Boolean(a.receipt_no_bad) !== Boolean(b.receipt_no_bad)) continue // settled above
     const inB = seen(a[k], tb)
     const inA = seen(b[k], ta)
     if (inA && !inB) out[k] = b[k]
@@ -1342,12 +1379,15 @@ export async function scanReceipt(file) {
       const plainText = await readReceiptText(file)
       const draft = mergeReads(parseReceipt(cleanText), parseReceipt(plainText), cleanText, plainText)
       console.info('[receipt scan]', file.name, draft, cleanText, plainText)
-      return { ...draft, _text: cleanText + '\n----\n' + plainText }
+      // read off a picture: every character may be wrong, so the form asks for a check
+      return { ...draft, from_image: true, _text: cleanText + '\n----\n' + plainText }
     }
+    lastReadWasOcr = false
     const text = await readReceiptText(file)
     const draft = parseReceipt(text)
     console.info('[receipt scan]', file.name, draft, text)
-    return { ...draft, _text: text }
+    // a PDF with its own text is read exactly; a scanned PDF (a picture inside) is read like a photo
+    return { ...draft, from_image: lastReadWasOcr, _text: text }
   } catch (e) {
     console.error('[receipt scan] failed', file?.name, e)
     return { _error: e?.message || 'Scan failed' }
