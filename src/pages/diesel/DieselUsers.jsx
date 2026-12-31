@@ -181,6 +181,21 @@ export default function DieselUsers() {
     edit(uid, next)
   }
   const changeRole = (p, role) => edit(p.user_id, withFuelRole(perms[p.user_id] || {}, role))
+  // Module admin of Fuel Manage (perms.admin has 'fuel'). Taking it away also takes away what only
+  // an admin may have: submitting claims under another person's name.
+  const setAdmin = (p, on) => {
+    const cur = perms[p.user_id] || {}
+    const admin = [...new Set([...(Array.isArray(cur.admin) ? cur.admin : []).filter((m) => m !== 'fuel'), ...(on ? ['fuel'] : [])])]
+    const next = { ...cur, admin }
+    if (!admin.length) delete next.admin
+    if (!on && Array.isArray(next.claims)) next.claims = next.claims.filter((a) => a !== 'for_others')
+    edit(p.user_id, next)
+  }
+  const setForOthers = (p, on) => {
+    const cur = perms[p.user_id] || {}
+    const claims = [...new Set([...(cur.claims || []).filter((a) => a !== 'for_others'), ...(on ? ['for_others'] : [])])]
+    edit(p.user_id, { ...cur, claims })
+  }
   const [picking, setPicking] = useState(null) // { person, kind: 'claims' | 'topup' }
   const [paging, setPaging] = useState(null) // person whose pages are being set
   const setPage = (uid, page, level) => edit(uid, withPageLevel(perms[uid] || {}, page, level))
@@ -305,13 +320,37 @@ export default function DieselUsers() {
                           <Badge color={role === 'user' ? 'slate' : 'blue'}>{roleInfo[1]}</Badge>
                         )}
                         {!p.is_super_admin && role === 'accountant' && <p className="mt-1.5 text-xs text-slate-500">Can see all users&apos; submitted claims</p>}
-                        {/* set in CMMS 2 → User Access (not here): shown so it is known who the admins are */}
-                        {!p.is_super_admin && (isFuelAdmin(perms[p.user_id]) || has(perms[p.user_id], 'claims', 'for_others')) && (
-                          <div className="mt-1.5 flex flex-wrap gap-1" title="Set in CMMS 2 → User Access">
-                            {isFuelAdmin(perms[p.user_id]) && <Badge color="violet">Fuel Manage admin</Badge>}
-                            {has(perms[p.user_id], 'claims', 'for_others') && <Badge color="amber">Claims for others</Badge>}
-                          </div>
-                        )}
+                        {/* Module admin of Fuel Manage (also set in CMMS 2 → User Access), with what it adds */}
+                        {!p.is_super_admin &&
+                          (canEdit && !isMe(p.user_id) ? (
+                            <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50/70 px-2 py-1.5">
+                              <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700" title="A module admin opens Fuel Manage for the people the Intranet lets in: sets their role and which pages they see">
+                                <input type="checkbox" disabled={saving} checked={isFuelAdmin(perms[p.user_id])} onChange={(e) => setAdmin(p, e.target.checked)} className="h-4 w-4 rounded border-slate-300" />
+                                Module admin
+                              </label>
+                              {isFuelAdmin(perms[p.user_id]) && (
+                                <ul className="mt-1.5 space-y-1 border-t border-slate-200 pt-1.5 text-[11px] text-slate-600">
+                                  <li className="flex items-start gap-2">
+                                    <span className="mt-0.5 inline-block h-3.5 w-3.5 shrink-0 rounded bg-violet-500 text-center text-[9px] font-bold leading-[14px] text-white">✓</span>
+                                    Set users&apos; role, add or remove their pages
+                                  </li>
+                                  <li>
+                                    <label className="flex cursor-pointer items-start gap-2">
+                                      <input type="checkbox" disabled={saving} checked={has(perms[p.user_id], 'claims', 'for_others')} onChange={(e) => setForOthers(p, e.target.checked)} className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300" />
+                                      Submit claims under another person&apos;s name
+                                    </label>
+                                  </li>
+                                </ul>
+                              )}
+                            </div>
+                          ) : (
+                            (isFuelAdmin(perms[p.user_id]) || has(perms[p.user_id], 'claims', 'for_others')) && (
+                              <div className="mt-1.5 flex flex-wrap gap-1">
+                                {isFuelAdmin(perms[p.user_id]) && <Badge color="violet">Module admin</Badge>}
+                                {has(perms[p.user_id], 'claims', 'for_others') && <Badge color="amber">Claims for others</Badge>}
+                              </div>
+                            )
+                          ))}
                       </td>
                                       <td className="px-3 py-3">
                         <PageChips
