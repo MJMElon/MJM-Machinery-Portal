@@ -103,6 +103,19 @@ export function viewFile({ url, name = 'Attachment', pdf }) {
     if (closed) return
     body.replaceChildren(el('p', 'py-16 text-center text-sm text-red-600', e?.message || 'The file could not be opened.'))
   }
+  // a video (a case's phone clip): played here; a kind the browser cannot play: Download
+  const isVideo = /\.(mp4|mov|webm|3gp|m4v)($|\?)/i.test(name) || /\.(mp4|mov|webm|3gp|m4v)($|\?)/i.test(url)
+  if (isVideo) {
+    prn.remove()
+    const vid = el('video', 'mx-auto block max-h-full max-w-full rounded bg-black shadow')
+    vid.controls = true
+    vid.playsInline = true
+    vid.preload = 'metadata'
+    vid.onloadedmetadata = () => !closed && body.replaceChildren(vid)
+    vid.onerror = () => fail(new Error('This video cannot play in the browser. Use Download to save it and play it on the computer.'))
+    vid.src = url
+    return close
+  }
   if (!isPdf) {
     const img = el('img', 'mx-auto block max-h-full max-w-full rounded bg-white object-contain shadow')
     img.alt = name
