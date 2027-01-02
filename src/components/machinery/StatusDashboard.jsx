@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { Spinner } from '../ui.jsx'
+import { CaseFiles } from '../CaseFiles.jsx'
 import { IconConsolidate, IconPencil, IconRefresh, IconSend, IconX } from '../icons.jsx'
 import { useCompany } from '../../lib/CompanyContext.jsx'
 import { caseNo, jobMessage } from '../../lib/cases.js'
@@ -558,6 +559,13 @@ export function Progress({ job, machine, company, onClose, onChanged, onEdit, li
                 <span className="w-32 shrink-0 font-semibold text-slate-700">Problem</span>
                 <span className="min-w-0 whitespace-pre-line break-words text-slate-800">{[job.category, job.problem].filter(Boolean).join(' · ') || '—'}</span>
               </div>
+              {/* the photos / videos sent with the case */}
+              {(job.attachments || []).length > 0 && (
+                <div className="flex flex-wrap items-start gap-2">
+                  <span className="w-32 shrink-0 pt-1 font-semibold text-slate-700">Files</span>
+                  <CaseFiles attachments={job.attachments} size="h-16 w-16" />
+                </div>
+              )}
               <div className="flex flex-wrap items-center gap-2">
                 <span className="w-32 shrink-0 font-semibold text-slate-700">Tag</span>
                 {Object.entries(WORK_TAGS).map(([k, label]) => (
