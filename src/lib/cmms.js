@@ -656,6 +656,19 @@ export async function listJobs(since) {
   return data || []
 }
 
+/** Service requests still open (not done yet), oldest first: the monitor's "Service" blocks. */
+export async function listOpenServices() {
+  const { data, error } = await supabase
+    .from('machinery_cases')
+    .select('*')
+    .eq('case_type', 'service_request')
+    .eq('status', 'pending')
+    .order('opened_at')
+    .limit(1000)
+  if (error) throw friendly(error)
+  return data || []
+}
+
 // ---- insurance companies (Master setting; chosen on an insurance renewal) ------------------
 
 // ---- Master Setting presets (one value each; one set for all companies)

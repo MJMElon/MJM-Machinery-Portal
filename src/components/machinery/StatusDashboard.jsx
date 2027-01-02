@@ -5,8 +5,8 @@ import { Spinner } from '../ui.jsx'
 import { CaseFiles } from '../CaseFiles.jsx'
 import { IconConsolidate, IconPencil, IconRefresh, IconSend, IconX } from '../icons.jsx'
 import { useCompany } from '../../lib/CompanyContext.jsx'
-import { caseNo, jobMessage } from '../../lib/cases.js'
-import { CASES_CHANGED, benchmarkOf, downtimeHours, daysText, hoursText, jobHours, jobStart, listBenchmarks, WORK_TAGS, supplierHandles, setCaseStopped, setCaseTag, addCaseNote, addCaseUpdate, caseStatusName, getMasterSetting, assignCase, closeCase, useCmmsAccess, listCaseActions, listFleet, listSuppliers, markCaseSent, listJobs, listLocationsOf } from '../../lib/cmms.js'
+import { caseNo, caseStage, caseSummary, jobMessage } from '../../lib/cases.js'
+import { CASES_CHANGED, benchmarkOf, downtimeHours, daysText, hoursText, jobHours, jobStart, listBenchmarks, WORK_TAGS, supplierHandles, setCaseStopped, setCaseTag, addCaseNote, addCaseUpdate, caseStatusName, getMasterSetting, assignCase, closeCase, useCmmsAccess, listCaseActions, listFleet, listSuppliers, markCaseSent, listJobs, listOpenServices, listLocationsOf } from '../../lib/cmms.js'
 
 // CMMS 2 main page → status dashboard, above the module boxes.
 //   Machinery status   running / all active machines (not inactive, not insurance only, no HQ
@@ -18,6 +18,9 @@ import { CASES_CHANGED, benchmarkOf, downtimeHours, daysText, hoursText, jobHour
 //   Machine in repair  one block per open repair request: machine, downtime so far and its
 //                      benchmark; click a block for its progress (reported, down, sent out,
 //                      notes, completed).
+//   Service            one block per service request still open, under its own company / location
+//                      (shown only where there is one). Not a repair: it does not change the
+//                      running count or the boxes on top.
 const ymd = (d) => d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kuala_Lumpur' })
 const dmy = (d) => new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kuala_Lumpur' })
 const yearStart = () => ymd(new Date()).slice(0, 5) + '01-01' // the KPI row counts this year
@@ -27,6 +30,7 @@ export function StatusDashboard() {
   const [all, setAll] = useState(() => localStorage.getItem('cmms.dash.all') === '1')
   const [fleet, setFleet] = useState(null)
   const [jobs, setJobs] = useState([])
+  const [services, setServices] = useState([]) // service requests still open
   const [bench, setBench] = useState([])
   const [locs, setLocs] = useState([])
   const [error, setError] = useState('')
@@ -49,13 +53,14 @@ export function StatusDashboard() {
     if (loadedFor.current !== ids) setFleet(null)
     loadedFor.current = ids
     setError('')
-    Promise.all([listFleet(ids.split(',')), listJobs(yearStart()), listBenchmarks().catch(() => []), listLocationsOf(ids.split(','))])
-      .then(([f, j, b, l]) => {
+    Promise.all([listFleet(ids.split(',')), listJobs(yearStart()), listBenchmarks().catch(() => []), listLocationsOf(ids.split(',')), listOpenServices()])
+      .then(([f, j, b, l, s]) => {
         if (!live) return
         setFleet(f)
         setJobs(j)
         setBench(b)
         setLocs(l)
+        setServices(s)
       })
       .catch((e) => live && (setError(e.message || 'Could not load the machinery status.'), setFleet([])))
     return () => {
@@ -100,7 +105,7 @@ export function StatusDashboard() {
     const add = (key, name, list) => {
       const set = new Set(list.map((m) => m.id))
       const jobsHere = open.filter((j) => set.has(j.machine_id)).sort((a, b) => isDown(b) - isDown(a) || jobStart(a) - jobStart(b))
-      columns.push({ key, name, company: all ? coName : '', total: list.length, running: list.filter((m) => !down.has(m.id)).length, jobs: jobsHere, machines: list })
+      columns.push({ key, name, company: all ? coName : '', total: list.length, running: list.filter((m) => !down.has(m.id)).length, jobs: jobsHere, services: services.filter((j) => set.has(j.machine_id)), machines: list })
     }
     if (!coLocs.length) {
       if (ms.length || all) add(co.id, all ? '' : 'All machines', ms)
@@ -113,10 +118,10 @@ export function StatusDashboard() {
     const none = ms.filter((m) => !coLocs.some((l) => l.id === m.location_id))
     if (none.length) add(`${co.id}-none`, 'No location', none)
   }
-  // All companies: the ones with a machine down first, then those with a repair, then the rest
+  // All companies: the ones with a machine down first, then those with a repair, then a service, then the rest
   // (each group keeps its own order), so what needs attention is seen first.
   if (all) {
-    const rank = (c) => (c.running < c.total ? 0 : c.jobs.length ? 1 : 2)
+    const rank = (c) => (c.running < c.total ? 0 : c.jobs.length ? 1 : c.services.length ? 2 : 3)
     columns.forEach((c, i) => (c.i = i))
     columns.sort((a, b) => rank(a) - rank(b) || a.i - b.i)
   }
@@ -176,6 +181,16 @@ export function StatusDashboard() {
                     ))}
                   </div>
                 )}
+                {col.services.length > 0 && (
+                  <>
+                    <p className="mb-2 mt-4 text-center text-[11px] font-bold uppercase tracking-wide text-slate-400">Service ({col.services.length})</p>
+                    <div className="space-y-2">
+                      {col.services.map((j) => (
+                        <ServiceRow key={j.id} job={j} machine={byId.get(j.machine_id)} onOpen={() => setOpenJob(j)} />
+                      ))}
+                    </div>
+                  </>
+                )}
               </div>
             ))}
           </div>
@@ -183,7 +198,7 @@ export function StatusDashboard() {
       )}
       {boardOf &&
         createPortal(
-          <ColumnBoard col={boardOf} onClose={() => setBoardOf(null)} onMachines={() => setListOf(boardOf)}>
+          <ColumnBoard col={boardOf} onClose={() => setBoardOf(null)} onMachines={() => setListOf(boardOf)} services={boardOf.services.map((j) => <ServiceRow key={j.id} job={j} machine={byId.get(j.machine_id)} onOpen={() => setOpenJob(j)} />)}>
             {boardOf.jobs.map((j) => (
               <RepairBlock key={j.id} job={j} machine={byId.get(j.machine_id)} bench={benchmarkOf(j, bench)} down={isDown(j)} onOpen={() => setOpenJob(j)} />
             ))}
@@ -256,8 +271,31 @@ function RepairRow({ job, machine, down, onOpen }) {
   )
 }
 
+// A service still open on the board: as a repair's row, with what service it is, where it stands
+// (waiting approval, approved, sent …) and how long ago it was asked. Click for the details.
+const STAGE_TONE = { red: 'bg-red-100 text-red-700', amber: 'bg-amber-100 text-amber-700', green: 'bg-emerald-100 text-emerald-700' }
+function ServiceRow({ job, machine, onOpen }) {
+  const h = jobHours(job)
+  const stage = caseStage(job, machine)
+  return (
+    <button type="button" onClick={onOpen} className="flex w-full items-center justify-between gap-3 rounded-xl border border-white bg-white px-3 py-2.5 text-left shadow-sm transition hover:border-brand/30 hover:shadow-md">
+      <span className="min-w-0">
+        {job.case_no != null && <span className="block text-[11px] font-semibold tabular-nums text-slate-400">{caseNo(job)}</span>}
+        <span className="block truncate text-sm font-bold text-slate-900">{machine?.name || machine?.reg_no || job.machine_name || 'Machine'}</span>
+        <span className="block truncate text-xs text-slate-500">{(machine?.name && machine?.reg_no !== machine.name && machine?.reg_no) || '—'}</span>
+        <span className="block text-xs text-slate-500">{caseSummary(job, machine)}</span>
+        <span className={`mt-0.5 inline-block rounded-full px-1.5 py-0.5 text-[10px] font-bold ${STAGE_TONE[stage.color] || 'bg-slate-100 text-slate-700'}`}>{stage.label}</span>
+      </span>
+      <span className="shrink-0 text-right">
+        <span className="block text-lg font-extrabold tabular-nums text-slate-900">{hoursText(h)}</span>
+        {daysText(h) && <span className="block text-xs font-medium text-slate-400">{daysText(h)}</span>}
+      </span>
+    </button>
+  )
+}
+
 // The float window of one company / location: its own dashboard (more to come here).
-function ColumnBoard({ col, onClose, onMachines, children }) {
+function ColumnBoard({ col, onClose, onMachines, services, children }) {
   useEffect(() => {
     const esc = (e) => e.key === 'Escape' && onClose()
     document.addEventListener('keydown', esc)
@@ -281,6 +319,12 @@ function ColumnBoard({ col, onClose, onMachines, children }) {
           </div>
           <p className="mb-2 mt-5 text-center text-[11px] font-bold uppercase tracking-wide text-slate-400">Machine in repair ({col.jobs.length})</p>
           {col.jobs.length === 0 ? <p className="rounded-xl border border-dashed border-slate-300 px-3 py-4 text-center text-sm text-slate-500">All running</p> : <div className="grid gap-3 sm:grid-cols-2">{children}</div>}
+          {services.length > 0 && (
+            <>
+              <p className="mb-2 mt-5 text-center text-[11px] font-bold uppercase tracking-wide text-slate-400">Service ({services.length})</p>
+              <div className="grid gap-3 sm:grid-cols-2">{services}</div>
+            </>
+          )}
         </div>
       </div>
     </div>
@@ -556,8 +600,8 @@ export function Progress({ job, machine, company, onClose, onChanged, onEdit, li
                 ))}
               </div>
               <div className="flex gap-2">
-                <span className="w-32 shrink-0 font-semibold text-slate-700">Problem</span>
-                <span className="min-w-0 whitespace-pre-line break-words text-slate-800">{[job.category, job.problem].filter(Boolean).join(' · ') || '—'}</span>
+                <span className="w-32 shrink-0 font-semibold text-slate-700">{job.case_type === 'service_request' ? 'Service' : 'Problem'}</span>
+                <span className="min-w-0 whitespace-pre-line break-words text-slate-800">{(job.case_type === 'service_request' ? caseSummary(job, machine) : [job.category, job.problem].filter(Boolean).join(' · ')) || '—'}</span>
               </div>
               {/* the photos / videos sent with the case */}
               {(job.attachments || []).length > 0 && (
