@@ -55,3 +55,14 @@ export function liveUnit(t, book) {
   const r = book && t.pieceRateId ? book.rateById.get(t.pieceRateId) : null
   return String(r?.unit || t.unit || '').trim()
 }
+
+/**
+ * The location of a record's area, without the plot / block (claim forms and payroll):
+ *   "UNN 1 · U7" → "UNN 1",  "UNE · UNE 1 · -" → "UNE 1",  "BNN" → "BNN"
+ * The same work at one location is one row, whatever the plot.
+ */
+export function areaLocation(areaName) {
+  const parts = String(areaName || '').split('·').map((x) => x.trim()).filter(Boolean)
+  if (parts.length > 1) parts.pop() // the plot / block
+  return parts[parts.length - 1] || ''
+}
