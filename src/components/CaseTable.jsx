@@ -200,14 +200,14 @@ export function CaseTableRow({ c, urls, machine, supplier, suppliers = [], compa
             ))}
             {photos.length > 2 && <span className="text-xs font-medium text-slate-500">+{photos.length - 2}</span>}
             {files > 0 && (
-              // one file: it opens; more: the case opens, with all its files
+              // the files open in the viewer, ‹ › from one to the next
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation()
-                  files === 1 ? openCaseFile(c.attachments, 0) : open()
+                  openCaseFile(c.attachments, 0)
                 }}
-                title={files === 1 ? 'Open the file' : 'Open the case to see its files'}
+                title={files === 1 ? 'Open the file' : 'Open the files (‹ › for the next)'}
                 className="inline-flex min-h-7 items-center gap-1 rounded-md px-1 text-xs text-brand hover:bg-brand-light hover:underline"
               >
                 <IconImage width={13} height={13} /> {files} file{files === 1 ? '' : 's'}
