@@ -3,7 +3,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { getCompany, getMonthTasks, listOperators, isMonthLocked, listMachines, listPieceRates } from '../../db/repo.js'
 import { TaskStatus } from '../../db/models.js'
-import { isKerjaJam, liveAmount, liveRate, rateBook, liveUnit } from '../../lib/claimRate.js'
+import { isKerjaJam, liveAmount, liveRate, rateBook, liveUnit, areaLocation } from '../../lib/claimRate.js'
 import { monthKeyOf, monthLabel, claimPdfName, personName } from '../../lib/format.js'
 import PageHeader from '../../components/PageHeader.jsx'
 import { Button, Spinner, EmptyState } from '../../components/ui.jsx'
@@ -26,11 +26,12 @@ function buildAutoRows(tasks, book = null) {
   for (const t of tasks) {
     // Kerja jam is the machine's own hour rate, so it is a row per machine
     const rateKey = t.pieceRateId || `name:${t.pieceRateName || 'Work'}${isKerjaJam(t) ? `:${t.machineId || ''}` : ''}`
-    const areaKey = t.areaId || `name:${(t.areaName || '').trim().toLowerCase()}`
+    // one row per work and LOCATION (UNE 1, UNN 2 …): the plots of a location are summed
+      const areaKey = `loc:${areaLocation(t.areaName).toLowerCase()}`
     const k = `${rateKey}__${areaKey}`
     if (!map.has(k)) {
       const work = t.pieceRateName || 'Work'
-      const loc = (t.areaName || '').trim()
+      const loc = areaLocation(t.areaName)
       map.set(k, { desc: loc ? `${work} (${loc})` : work, work, loc, unit: liveUnit(t, book), rate: book ? liveRate(t, book) : t.unitPrice || 0, qty: 0, amount: 0 })
     }
     const r = map.get(k)
