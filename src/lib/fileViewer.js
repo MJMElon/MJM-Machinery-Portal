@@ -19,8 +19,10 @@ const el = (tag, cls, text) => {
 /** True for an event inside the file viewer (a panel that opened the file keeps open on it). */
 export const viewerOpen = (e) => Boolean(e?.target?.closest?.('[data-file-viewer]'))
 
-export function viewFile({ url, name = 'Attachment', pdf }) {
+export function viewFile({ url, name = 'Attachment', pdf, items, index = 0 }) {
   if (current) current.close()
+  // items: [{ url, name }] of the same case / claim: ‹ › (and the arrow keys) go to the next one
+  const many = Array.isArray(items) && items.length > 1
   const isPdf = pdf ?? (/\.pdf$/i.test(name) || /\.pdf($|\?)/i.test(url) || url.startsWith('data:application/pdf'))
   const wrap = el('div', 'fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/70 p-0 sm:p-6')
   wrap.setAttribute('role', 'dialog')
@@ -41,6 +43,33 @@ export function viewFile({ url, name = 'Attachment', pdf }) {
   const note = el('p', 'py-16 text-center text-sm text-slate-500', 'Loading…')
   body.append(note)
   head.append(title, prn, save, shut)
+  const go = (i) => {
+    const n = (i + items.length) % items.length
+    viewFile({ ...items[n], items, index: n })
+  }
+  if (many) {
+    const nav = el('div', 'flex items-center gap-1')
+    const prev = el('button', 'flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-lg text-slate-700 hover:bg-slate-50', '‹')
+    const next = el('button', 'flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-lg text-slate-700 hover:bg-slate-50', '›')
+    prev.type = next.type = 'button'
+    prev.setAttribute('aria-label', 'Previous')
+    next.setAttribute('aria-label', 'Next')
+    prev.onclick = () => go(index - 1)
+    next.onclick = () => go(index + 1)
+    nav.append(prev, el('span', 'min-w-12 text-center text-xs font-semibold tabular-nums text-slate-500', `${index + 1} / ${items.length}`), next)
+    head.insertBefore(nav, prn)
+    // big arrows at the sides of the picture
+    body.classList.add('relative')
+    const side = (label, dir, cls) => {
+      const b = el('button', `absolute top-1/2 z-10 flex h-12 w-12 -translate-y-1/2 items-center justify-center rounded-full bg-black/45 text-2xl text-white hover:bg-black/65 ${cls}`, label)
+      b.type = 'button'
+      b.setAttribute('aria-label', dir < 0 ? 'Previous' : 'Next')
+      b.onclick = () => go(index + dir)
+      return b
+    }
+    win.classList.add('relative')
+    win.append(side('‹', -1, 'left-3'), side('›', 1, 'right-3'))
+  }
   win.append(head, body)
   wrap.append(win)
 
@@ -48,6 +77,11 @@ export function viewFile({ url, name = 'Attachment', pdf }) {
   const before = document.body.style.overflow
   // Esc closes only the viewer (a panel under it stays open)
   const key = (e) => {
+    if (many && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      e.stopPropagation()
+      e.preventDefault()
+      return go(index + (e.key === 'ArrowLeft' ? -1 : 1))
+    }
     if (e.key !== 'Escape') return
     e.stopPropagation()
     close()

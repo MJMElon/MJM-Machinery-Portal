@@ -8,14 +8,20 @@ import { IconImage } from './icons.jsx'
 export const filePath = (a) => (typeof a === 'string' ? a : a?.path) || ''
 const fileName = (path, i) => `Case file ${i + 1}${(path.match(/\.[a-z0-9]{2,5}$/i) || [''])[0]}`
 
+// every file of the case in the viewer, so ‹ › go from one to the next
+const gallery = (paths, urls, index) => {
+  const items = paths.map((p, i) => ({ url: urls[p], name: fileName(p, i) })).filter((x) => x.url)
+  return { items, index: Math.max(0, items.findIndex((x) => x.url === urls[paths[index]])) }
+}
+
 /** Open one of a case's files in the viewer. */
 export async function openCaseFile(attachments, index = 0) {
   const paths = (attachments || []).map(filePath).filter(Boolean)
   const path = paths[index]
   if (!path) return
-  const urls = await signCaseFiles([path])
+  const urls = await signCaseFiles(paths)
   if (!urls[path]) return window.alert('The file could not be opened.')
-  viewFile({ url: urls[path], name: fileName(path, index) })
+  viewFile({ url: urls[path], name: fileName(path, index), ...gallery(paths, urls, index) })
 }
 
 export function CaseFiles({ attachments, size = 'h-20 w-20' }) {
@@ -38,7 +44,7 @@ export function CaseFiles({ attachments, size = 'h-20 w-20' }) {
           type="button"
           onClick={(e) => {
             e.stopPropagation()
-            if (urls[p]) viewFile({ url: urls[p], name: fileName(p, i) })
+            if (urls[p]) viewFile({ url: urls[p], name: fileName(p, i), ...gallery(paths, urls, i) })
           }}
           title={isVideo(p) ? 'Play the video' : 'Open the photo'}
           className={`relative flex ${size} shrink-0 items-center justify-center overflow-hidden rounded-xl bg-slate-100 text-slate-500 ring-1 ring-slate-200 hover:ring-brand`}
